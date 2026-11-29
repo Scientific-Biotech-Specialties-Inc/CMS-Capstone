@@ -7,12 +7,33 @@ namespace App\Http\Controllers\Api\V1\Documents;
 use App\Http\Controllers\Controller;
 use App\Models\Contract;
 use App\Models\Document;
+use App\Services\MalwareScannerService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 
 final class DownloadController extends Controller
 {
+    public function __construct(
+        private readonly MalwareScannerService $scanner,
+    ) {}
+
+    /**
+     * Block infected files always; block pending files only while ClamAV is running.
+     */
+    public static function scanGateError(Document $document, MalwareScannerService $scanner): ?JsonResponse
+    {
+        if ($document->scan_status === 'infected') {
+            return response()->json(['message' => 'File quarantined due to security threat.'], 403);
+        }
+
+        if ($document->scan_status === 'pending' && $scanner->isAvailable()) {
+            return response()->json(['message' => 'File is still being scanned for malware. Try again shortly.'], 409);
+        }
+
+        return null;
+    }
+
     /**
      * Sales/Employee may only download documents belonging to contracts they
      * created (mirrors ContractController::show/update). Documents not linked
@@ -53,6 +74,10 @@ final class DownloadController extends Controller
             return $denied;
         }
 
+        if ($blocked = self::scanGateError($document, $this->scanner)) {
+            return $blocked;
+        }
+
         $disk = config('filesystems.default', 'local');
 
         if (!$document->file_path || !Storage::disk($disk)->exists($document->file_path)) {
@@ -71,6 +96,10 @@ final class DownloadController extends Controller
 
         if ($denied = $this->forbidUnlessOwned($request, $document)) {
             return $denied;
+        }
+
+        if ($blocked = self::scanGateError($document, $this->scanner)) {
+            return $blocked;
         }
 
         $disk = config('filesystems.default', 'local');

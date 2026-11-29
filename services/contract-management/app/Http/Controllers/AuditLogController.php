@@ -189,6 +189,8 @@ class AuditLogController extends Controller
                 ? ($log->performed_at instanceof Carbon ? $log->performed_at->toIso8601String() : Carbon::parse($log->performed_at)->toIso8601String())
                 : now()->toIso8601String();
 
+            unset($old_data['ip_address'], $new_data['ip_address']);
+
             $merged[] = [
                 'id' => 'cms-' . $log->audit_id,
                 'source' => 'cms',
@@ -199,8 +201,8 @@ class AuditLogController extends Controller
                 'action' => $action,
                 'entity_type' => $log->entity_type,
                 'description' => $description,
-                'old_data' => $log->old_data,
-                'new_data' => $log->new_data,
+                'old_data' => !empty($old_data) ? $old_data : null,
+                'new_data' => !empty($new_data) ? $new_data : null,
                 'performed_at' => $performedAtStr,
             ];
         }

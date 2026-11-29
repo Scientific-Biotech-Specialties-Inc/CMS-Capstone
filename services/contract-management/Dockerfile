@@ -10,7 +10,8 @@ RUN chmod +x /usr/local/bin/install-php-extensions && sync && \
     install-php-extensions mongodb zip
 
 RUN echo "upload_max_filesize = 12M" > /usr/local/etc/php/conf.d/uploads-limit.ini \
-    && echo "post_max_size = 15M" >> /usr/local/etc/php/conf.d/uploads-limit.ini
+    && echo "post_max_size = 15M" >> /usr/local/etc/php/conf.d/uploads-limit.ini \
+    && echo "expose_php = Off" > /usr/local/etc/php/conf.d/security.ini
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 

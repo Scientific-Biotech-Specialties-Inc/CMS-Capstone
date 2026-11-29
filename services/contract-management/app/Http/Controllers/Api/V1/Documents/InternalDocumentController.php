@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api\V1\Documents;
 
 use App\Http\Controllers\Controller;
 use App\Models\Document;
+use App\Services\MalwareScannerService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 
@@ -18,6 +19,10 @@ use Illuminate\Support\Facades\Storage;
  */
 final class InternalDocumentController extends Controller
 {
+    public function __construct(
+        private readonly MalwareScannerService $scanner,
+    ) {}
+
     /**
      * GET /internal/contracts/{contractId}/documents
      */
@@ -33,8 +38,13 @@ final class InternalDocumentController extends Controller
             return response()->json(['data' => []]);
         }
 
+        $allowedStatuses = ['clean', 'unavailable', 'skipped'];
+        if (!$this->scanner->isAvailable()) {
+            $allowedStatuses[] = 'pending';
+        }
+
         $documents = Document::where('contract_id', $numericId)
-            ->whereIn('scan_status', ['clean', 'unavailable'])
+            ->whereIn('scan_status', $allowedStatuses)
             ->get(['_id', 'file_name', 'file_type']);
 
         return response()->json([
@@ -54,6 +64,10 @@ final class InternalDocumentController extends Controller
         $document = Document::find($id);
         if (!$document) {
             return response()->json(['message' => 'Document not found.'], 404);
+        }
+
+        if ($blocked = DownloadController::scanGateError($document, $this->scanner)) {
+            return $blocked;
         }
 
         $disk = config('filesystems.default', 'local');
