@@ -23,8 +23,8 @@ function shouldRun(name) {
 
 async function waitStable(page, extraMs = 700) {
   await page.waitForLoadState('domcontentloaded');
-  await page.waitForLoadState('networkidle', { timeout: 18000 }).catch(() => {});
-  await page.evaluate(() => document.fonts?.ready).catch(() => {});
+  await page.waitForLoadState('networkidle', { timeout: 18000 }).catch(() => { });
+  await page.evaluate(() => document.fonts?.ready).catch(() => { });
   const start = Date.now();
   while (Date.now() - start < 18000) {
     const skel = await page.locator('.animate-pulse').count().catch(() => 0);
@@ -47,26 +47,44 @@ async function moveAndClick(page, locator, pauseAfter = 450) {
 async function loginState(browser, email, password, portal) {
   const context = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
   const page = await context.newPage();
-  page.setDefaultTimeout(60000);
-  await page.goto(`${BASE}/login`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  page.setDefaultTimeout(90000);
+  await page.goto(`${BASE}/login`, { waitUntil: 'domcontentloaded', timeout: 90000 });
+  await page.waitForSelector('#email', { timeout: 60000 });
   await waitStable(page, 400);
   await page.fill('#email', email);
   await page.fill('#password', password);
   await Promise.all([
-    page.waitForURL((u) => !u.pathname.endsWith('/login'), { timeout: 45000 }).catch(() => {}),
+    page.waitForURL((u) => !u.pathname.endsWith('/login'), { timeout: 60000 }).catch(() => { }),
     page.click('button[type="submit"]'),
   ]);
   await waitStable(page, 400);
   await page.goto(`${BASE}/cms/auth/callback?state=${encodeURIComponent(`/cms/${portal}/dashboard`)}`, {
     waitUntil: 'domcontentloaded',
-    timeout: 60000,
+    timeout: 90000,
   });
-  await page.waitForURL((u) => u.pathname.includes(`/cms/${portal}`), { timeout: 45000 }).catch(() => {});
-  await waitStable(page, 800);
+  await page.waitForURL((u) => u.pathname.includes('/cms/') && !u.pathname.includes('/auth/callback'), { timeout: 60000 }).catch(() => { });
+  await waitStable(page, 1000);
   const storageState = await context.storageState();
   await context.close();
   console.log(`[auth ok] ${portal} (${email})`);
   return storageState;
+}
+
+async function switchAccount(page, storageState, targetUrl) {
+  await page.context().clearCookies().catch(() => { });
+  if (storageState?.cookies?.length) {
+    await page.context().addCookies(storageState.cookies);
+  }
+  const lsEntries =
+    storageState?.origins?.find((o) => o.origin.startsWith(BASE))?.localStorage ??
+    storageState?.origins?.[0]?.localStorage ??
+    [];
+  await page.evaluate((entries) => {
+    localStorage.clear();
+    for (const { name, value } of entries) localStorage.setItem(name, value);
+  }, lsEntries);
+  await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 90000 });
+  await waitStable(page, 1200);
 }
 
 async function recordClip(browser, name, storageState, fn) {
@@ -103,7 +121,7 @@ async function recordClip(browser, name, storageState, fn) {
     const raw = await video.path();
     const out = resolve(CLIP_DIR, name);
     copyFileSync(raw, out);
-    try { unlinkSync(raw); } catch {}
+    try { unlinkSync(raw); } catch { }
     const idx = clipsManifest.findIndex((c) => c.file === name);
     const entry = { file: name, trimStartSec: Number(trimStartSec.toFixed(2)), durationSec: Number(durationSec.toFixed(2)) };
     if (idx >= 0) clipsManifest[idx] = entry;
@@ -115,20 +133,20 @@ async function recordClip(browser, name, storageState, fn) {
 async function main() {
   const browser = await chromium.launch({ headless: true });
   try {
-    // Warm up gateway & SPA
+    // Warm up gateway, Vite, & backend APIs (handles fresh Docker cold starts)
     const warm = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
     const wp = await warm.newPage();
-    await wp.goto(`${BASE}/login`, { waitUntil: 'domcontentloaded', timeout: 75000 }).catch(() => {});
-    await wp.goto(`${BASE}/cms/`, { waitUntil: 'domcontentloaded', timeout: 75000 }).catch(() => {});
+    await wp.goto(`${BASE}/login`, { waitUntil: 'networkidle', timeout: 90000 }).catch(() => { });
+    await wp.goto(`${BASE}/cms/`, { waitUntil: 'networkidle', timeout: 90000 }).catch(() => { });
     await warm.close();
 
-    const adminState = onlyFilter && !['clip-02', 'clip-03', 'clip-04', 'clip-05', 'clip-07', 'clip-10'].some(shouldRun)
+    const adminState = onlyFilter && !['clip-02', 'clip-03', 'clip-04', 'clip-05', 'clip-07', 'clip-09', 'clip-09b', 'clip-10'].some(shouldRun)
       ? null
       : await loginState(browser, 'sales-marketing-admin@example.com', 'password', 'admin');
     const managerState = onlyFilter && !['clip-06', 'clip-08', 'clip-09'].some(shouldRun)
       ? null
       : await loginState(browser, 'sales-marketing-manager@example.com', 'password', 'manager');
-    const ceoState = onlyFilter && !shouldRun('clip-09')
+    const ceoState = onlyFilter && !['clip-09', 'clip-09b'].some(shouldRun)
       ? null
       : await loginState(browser, 'ceo@example.com', 'password', 'admin').catch(() => null);
 
@@ -211,9 +229,9 @@ async function main() {
     await recordClip(browser, 'clip-04-ai-vendor.webm', adminState, async (page, { markStart, markEnd }) => {
       await page.goto(`${BASE}/cms/admin/vendor-suggestions`, { waitUntil: 'domcontentloaded' });
       await waitStable(page, 900);
-      await page.getByText('Loading…').waitFor({ state: 'detached', timeout: 15000 }).catch(() => {});
+      await page.getByText('Loading…').waitFor({ state: 'detached', timeout: 15000 }).catch(() => { });
       const checks = page.locator('input[type="checkbox"]');
-      await checks.first().waitFor({ timeout: 3500 }).catch(() => {});
+      await checks.first().waitFor({ timeout: 3500 }).catch(() => { });
 
       markStart();
       const hint = page.getByPlaceholder('e.g. clinical diagnostics');
@@ -225,7 +243,7 @@ async function main() {
       if ((await checks.count()) === 0) {
         const getBtn = page.getByRole('button', { name: /Get Suggestions/i }).first();
         if (await getBtn.count()) await moveAndClick(page, getBtn, 900);
-        await checks.first().waitFor({ timeout: 55000 }).catch(() => {});
+        await checks.first().waitFor({ timeout: 55000 }).catch(() => { });
       }
       await page.waitForTimeout(800);
 
@@ -247,7 +265,7 @@ async function main() {
       const acceptBtn = page.getByRole('button', { name: /Accept Selected/i }).first();
       if ((await acceptBtn.count()) && (await acceptBtn.isEnabled().catch(() => false))) {
         await moveAndClick(page, acceptBtn, 1100);
-        await page.waitForURL(/\/vendor-suggestions\/review/, { timeout: 15000 }).catch(() => {});
+        await page.waitForURL(/\/vendor-suggestions\/review/, { timeout: 15000 }).catch(() => { });
         await waitStable(page, 1000);
         const emailInput = page.getByPlaceholder('contact@company.com');
         if ((await emailInput.count()) && !(await emailInput.inputValue())) {
@@ -294,13 +312,13 @@ async function main() {
             await Promise.race([
               dialog.waitFor({ state: 'detached', timeout: 22000 }),
               page.getByText(/OCR scan completed/i).waitFor({ timeout: 22000 }),
-            ]).catch(() => {});
+            ]).catch(() => { });
             await page.waitForTimeout(450);
           }
         }
         const closeBtn = dialog.getByRole('button', { name: /Cancel/i }).first();
         if ((await dialog.isVisible().catch(() => false)) && (await closeBtn.count())) {
-          await closeBtn.click({ timeout: 5000 }).catch(() => {});
+          await closeBtn.click({ timeout: 5000 }).catch(() => { });
           await page.waitForTimeout(350);
         }
       }
@@ -312,9 +330,9 @@ async function main() {
         await bpInput.fill("St. Luke's Medical Center");
         const firstOpt = page.getByRole('button', { name: /St\. Luke/i }).first();
         if (await firstOpt.isVisible().catch(() => false)) {
-          await firstOpt.click({ timeout: 5000 }).catch(() => {});
+          await firstOpt.click({ timeout: 5000 }).catch(() => { });
         } else {
-          await bpInput.press('Tab').catch(() => {});
+          await bpInput.press('Tab').catch(() => { });
         }
       }
       const descInput = page.getByPlaceholder('e.g. Network Infrastructure', { exact: true });
@@ -369,20 +387,20 @@ async function main() {
       }
 
       // Wait for OCR upload scan before triggering generator / submit
-      await page.getByText(/Scanning file/i).waitFor({ state: 'detached', timeout: 15000 }).catch(() => {});
+      await page.getByText(/Scanning file/i).waitFor({ state: 'detached', timeout: 15000 }).catch(() => { });
 
       // C. Launch AI Contract Generator -> Editor -> Attach to Contract
       const genBtn = page.getByRole('button', { name: /Generate Contract|Edit Generated Contract/i }).first();
       if (await genBtn.count()) {
-        await genBtn.scrollIntoViewIfNeeded().catch(() => {});
+        await genBtn.scrollIntoViewIfNeeded().catch(() => { });
         await moveAndClick(page, genBtn, 850);
         const confirmDialog = page.locator('[role="dialog"]').last();
-        await confirmDialog.waitFor({ state: 'visible', timeout: 6000 }).catch(() => {});
+        await confirmDialog.waitFor({ state: 'visible', timeout: 6000 }).catch(() => { });
         const confirmGen = confirmDialog.getByRole('button', { name: /Generate Contract|Open Editor/i }).first();
         if (await confirmGen.isVisible().catch(() => false)) {
           await moveAndClick(page, confirmGen, 950);
-          await page.waitForURL(/\/contracts\/editor/, { timeout: 25000 }).catch(() => {});
-          await page.getByText(/Generating Contract Agreement/i).waitFor({ state: 'detached', timeout: 55000 }).catch(() => {});
+          await page.waitForURL(/\/contracts\/editor/, { timeout: 25000 }).catch(() => { });
+          await page.getByText(/Generating Contract Agreement/i).waitFor({ state: 'detached', timeout: 55000 }).catch(() => { });
           await waitStable(page, 1400);
           await page.mouse.wheel(0, 360);
           await page.waitForTimeout(750);
@@ -392,20 +410,20 @@ async function main() {
           const attachBtn = page.getByRole('button', { name: /Attach & Save Contract|Attach to Contract/i }).first();
           if ((await attachBtn.isVisible().catch(() => false)) && (await attachBtn.isEnabled().catch(() => false))) {
             await moveAndClick(page, attachBtn, 1600);
-            await page.waitForURL(/\/contracts\/create/, { timeout: 25000 }).catch(() => {});
+            await page.waitForURL(/\/contracts\/create/, { timeout: 25000 }).catch(() => { });
             await waitStable(page, 1200);
           }
         }
       }
 
       // D. Submit Create Contract
-      await page.getByText(/Scanning file/i).waitFor({ state: 'detached', timeout: 15000 }).catch(() => {});
+      await page.getByText(/Scanning file/i).waitFor({ state: 'detached', timeout: 15000 }).catch(() => { });
       const createBtn = page.getByRole('button', { name: /^Create Contract$/i }).first();
       if (await createBtn.count()) {
-        await createBtn.scrollIntoViewIfNeeded().catch(() => {});
+        await createBtn.scrollIntoViewIfNeeded().catch(() => { });
         if (await createBtn.isEnabled().catch(() => false)) {
           await moveAndClick(page, createBtn, 900);
-          await page.waitForURL(/\/admin\/contracts(?!\/create)/, { timeout: 20000 }).catch(() => {});
+          await page.waitForURL(/\/admin\/contracts(?!\/create)/, { timeout: 20000 }).catch(() => { });
           await waitStable(page, 1400);
         }
       }
@@ -478,57 +496,340 @@ async function main() {
       markEnd();
     });
 
-    // 9. Execution Workflow: Acceptance -> For Signing -> In-App E-Sign
+    // 9. Execution Workflow: SBSI Review -> Client Review -> For Signing (E-Sign) -> Signed -> Notarized PDF
     await recordClip(browser, 'clip-09-execution-signing.webm', managerState, async (page, { markStart, markEnd }) => {
-      await page.goto(`${BASE}/cms/manager/contracts/CTR-7DW2J9`, { waitUntil: 'domcontentloaded' });
+      const code = 'CTR-M3KIBN';
+      // Ensure CTR-M3KIBN is internally approved (Approved + SBSI Review) BEFORE recording begins
+      await page.goto(`${BASE}/cms/manager/contracts/${code}`, { waitUntil: 'domcontentloaded', timeout: 90000 });
+      await waitStable(page, 1400);
+
+      const headerApprove = page.getByRole('button', { name: /Approve Contract/i }).first();
+      const approveTaskBtn = page.locator('section[aria-labelledby="approval-actions-title"] button', { hasText: 'Approve' }).first();
+      await Promise.race([
+        headerApprove.waitFor({ state: 'visible', timeout: 12000 }),
+        approveTaskBtn.waitFor({ state: 'visible', timeout: 12000 }),
+        page.locator('span', { hasText: /^Approved$/ }).first().waitFor({ state: 'visible', timeout: 12000 }),
+      ]).catch(() => { });
+
+      if (await approveTaskBtn.isVisible().catch(() => false)) {
+        await approveTaskBtn.click();
+        const modalApprove = page.getByRole('dialog').getByRole('button', { name: /^Approve$/i }).first();
+        await modalApprove.waitFor({ state: 'visible', timeout: 8000 });
+        await modalApprove.click();
+      } else if (await headerApprove.isVisible().catch(() => false)) {
+        await headerApprove.click();
+        const modalConfirm = page.getByRole('dialog').getByRole('button', { name: /^Confirm$|^Approve$/i }).first();
+        await modalConfirm.waitFor({ state: 'visible', timeout: 8000 });
+        await modalConfirm.click();
+      }
+      await page.locator('span', { hasText: /^SBSI Review$/ }).first().waitFor({ state: 'visible', timeout: 25000 });
       await waitStable(page, 900);
+
+      // Start live multi-role capture at Approved + SBSI Review
+      await switchAccount(page, adminState, `${BASE}/cms/admin/contracts/${code}`);
+      await page.locator('span', { hasText: /^SBSI Review$/ }).first().waitFor({ state: 'visible', timeout: 20000 });
+      const submitSbsiBtn = page.getByRole('button', { name: /Submit SBSI Review/i }).first();
+      await submitSbsiBtn.waitFor({ state: 'visible', timeout: 15000 });
+
       markStart();
-
-      // Advance SBSI Review -> Client Review -> For Signing if actions available
-      for (const _step of [1, 2]) {
-        const submitExec = page.locator('section[aria-labelledby="execution-title"] button').first();
-        if (await submitExec.count()) {
-          await submitExec.scrollIntoViewIfNeeded();
-          await moveAndClick(page, submitExec, 600);
-          const dlgSubmit = page.getByRole('dialog').locator('button[type="submit"]').first();
-          if (await dlgSubmit.count()) {
-            await moveAndClick(page, dlgSubmit, 1200);
-            await waitStable(page, 600);
-          }
-          const confirmExec = page.getByRole('button', { name: /Confirm Submission/i }).first();
-          if (await confirmExec.count()) {
-            await moveAndClick(page, confirmExec, 600);
-            const dlgConf = page.getByRole('dialog').locator('button[type="submit"]').first();
-            if (await dlgConf.count()) {
-              await moveAndClick(page, dlgConf, 1200);
-              await waitStable(page, 600);
-            }
-          }
+      const clipT0 = Date.now();
+      const logAt = (msg) => console.log(`[clip-09 @ ${((Date.now() - clipT0) / 1000).toFixed(2)}s] ${msg}`);
+      const submitDialog = async (fillReason = null) => {
+        const dlg = page.getByRole('dialog').last();
+        await dlg.waitFor({ state: 'visible', timeout: 12000 });
+        if (fillReason) {
+          const ta = dlg.locator('textarea').first();
+          if (await ta.isVisible().catch(() => false)) await ta.fill(fillReason);
         }
-      }
+        const btn = dlg.locator('button[type="submit"]').first();
+        await moveAndClick(page, btn, 900);
+        await dlg.waitFor({ state: 'detached', timeout: 25000 }).catch(() => { });
+        await waitStable(page, 900);
+      };
 
-      // Open SignContract workspace on CTR-7DW2J9 (if For Signing) or show signed CTR-EFKN5B execution history
-      await page.goto(`${BASE}/cms/manager/contracts/CTR-7DW2J9/sign`, { waitUntil: 'domcontentloaded' });
-      await waitStable(page, 1200);
-      await page.screenshot({ path: resolve(SHOT_DIR, 'manager-sign-workspace-live.png') });
-      const nameField = page.getByPlaceholder('Enter your full name');
-      if (await nameField.count()) {
-        await nameField.fill('Maya Dela Cruz');
-        const canvas = page.locator('canvas').first();
-        const cbox = await canvas.boundingBox().catch(() => null);
-        if (cbox) {
-          await page.mouse.move(cbox.x + 30, cbox.y + cbox.height / 2);
-          await page.mouse.down();
-          await page.mouse.move(cbox.x + 95, cbox.y + cbox.height / 2 - 18, { steps: 8 });
-          await page.mouse.move(cbox.x + 170, cbox.y + cbox.height / 2 + 12, { steps: 8 });
-          await page.mouse.up();
-          await page.waitForTimeout(400);
-        }
-      }
-      await page.goto(`${BASE}/cms/manager/contracts/CTR-EFKN5B`, { waitUntil: 'domcontentloaded' });
-      await waitStable(page, 800);
-      await page.mouse.wheel(0, 520);
+      logAt('start at Approved + SBSI Review');
+      await page.waitForTimeout(900);
+
+      // 9.1 View Workflow Tracker -> Execution Stages tab
+      const trackerBtn = page.getByRole('button', { name: /View Workflow Tracker/i }).first();
+      await trackerBtn.waitFor({ state: 'visible', timeout: 10000 });
+      await moveAndClick(page, trackerBtn, 700);
+      logAt('tracker opened');
+      const execTab = page.getByRole('dialog').getByRole('button', { name: /Execution Stages/i }).first();
+      await execTab.waitFor({ state: 'visible', timeout: 8000 });
+      await moveAndClick(page, execTab, 1200);
+      const closeTracker = page.getByRole('button', { name: /Close workflow tracker/i }).first();
+      if (await closeTracker.isVisible().catch(() => false)) await moveAndClick(page, closeTracker, 500);
+
+      // 9.2 Owner submits SBSI Review completion
+      logAt('click Submit SBSI Review');
+      await moveAndClick(page, submitSbsiBtn, 550);
+      await submitDialog();
+      await page.getByText(/Awaiting Confirmation/i).first().waitFor({ state: 'visible', timeout: 12000 }).catch(() => { });
       await page.waitForTimeout(700);
+      logAt('SBSI Review submitted -> Awaiting Confirmation');
+
+      // 9.3 Manager previews Return Submission modal, then Confirms -> Client Review
+      await switchAccount(page, managerState, `${BASE}/cms/manager/contracts/${code}`);
+      const confirmSbsi = page.getByRole('button', { name: /Confirm Submission/i }).first();
+      await confirmSbsi.waitFor({ state: 'visible', timeout: 15000 });
+      logAt('manager loads pending SBSI Review');
+      const returnBtn = page.getByRole('button', { name: /Return Submission/i }).first();
+      if (await returnBtn.isVisible().catch(() => false)) {
+        await moveAndClick(page, returnBtn, 900);
+        logAt('preview Return Submission modal');
+        const cancelReturn = page.getByRole('dialog').getByRole('button', { name: /^Cancel$/i }).first();
+        if (await cancelReturn.isVisible().catch(() => false)) await moveAndClick(page, cancelReturn, 450);
+      }
+      logAt('manager confirms SBSI Review');
+      await moveAndClick(page, confirmSbsi, 500);
+      await submitDialog();
+      await page.locator('span', { hasText: /^Client Review$/ }).first().waitFor({ state: 'visible', timeout: 15000 });
+      await page.waitForTimeout(900);
+      logAt('stage updated -> Client Review');
+
+      // 9.4 Owner submits Client Acceptance -> Manager confirms -> For Signing
+      await switchAccount(page, adminState, `${BASE}/cms/admin/contracts/${code}`);
+      const submitClientBtn = page.getByRole('button', { name: /Submit Client Acceptance/i }).first();
+      await submitClientBtn.waitFor({ state: 'visible', timeout: 15000 });
+      logAt('click Submit Client Acceptance');
+      await moveAndClick(page, submitClientBtn, 500);
+      await submitDialog();
+      await page.getByText(/Awaiting Confirmation/i).first().waitFor({ state: 'visible', timeout: 12000 }).catch(() => { });
+      await page.waitForTimeout(600);
+      logAt('Client Review submitted -> Awaiting Confirmation');
+
+      await switchAccount(page, managerState, `${BASE}/cms/manager/contracts/${code}`);
+      const confirmClient = page.getByRole('button', { name: /Confirm Submission/i }).first();
+      await confirmClient.waitFor({ state: 'visible', timeout: 15000 });
+      logAt('manager confirms Client Review');
+      await moveAndClick(page, confirmClient, 500);
+      await submitDialog();
+      await page.locator('span', { hasText: /^For Signing$/ }).first().waitFor({ state: 'visible', timeout: 15000 });
+      await page.waitForTimeout(900);
+      logAt('stage updated -> For Signing');
+
+      // 9.5 Owner launches In-App E-Signing at For Signing
+      await switchAccount(page, adminState, `${BASE}/cms/admin/contracts/${code}`);
+      const submitSignBtn = page.getByRole('button', { name: /Submit Signed PDF/i }).first();
+      await submitSignBtn.waitFor({ state: 'visible', timeout: 15000 });
+      logAt('click Submit Signed PDF');
+      await moveAndClick(page, submitSignBtn, 600);
+      const esignRadio = page.getByText('Sign in the Application', { exact: true }).first();
+      await esignRadio.waitFor({ state: 'visible', timeout: 10000 });
+      await moveAndClick(page, esignRadio, 750);
+      logAt('selected Sign in the Application');
+      const contBtn = page.getByRole('button', { name: /Continue to Sign in the Application/i }).first();
+      await moveAndClick(page, contBtn, 800);
+      await page.waitForURL(/\/sign/, { timeout: 25000 });
+      await page.getByText(/Rendering contract PDF/i).waitFor({ state: 'detached', timeout: 45000 }).catch(() => { });
+      await waitStable(page, 900);
+      logAt('signing workspace opened');
+
+      const nameField = page.getByPlaceholder('Enter your full name');
+      await nameField.waitFor({ state: 'visible', timeout: 10000 });
+      await nameField.fill('Sales Marketing Administrator');
+
+      const sigPad = page.locator('canvas').first();
+      const cbox = await sigPad.boundingBox();
+      if (cbox) {
+        await page.mouse.move(cbox.x + 28, cbox.y + cbox.height * 0.58);
+        await page.mouse.down();
+        await page.mouse.move(cbox.x + 88, cbox.y + cbox.height * 0.35, { steps: 10 });
+        await page.mouse.move(cbox.x + 148, cbox.y + cbox.height * 0.65, { steps: 10 });
+        await page.mouse.move(cbox.x + 205, cbox.y + cbox.height * 0.42, { steps: 10 });
+        await page.mouse.up();
+        await page.waitForTimeout(500);
+        logAt('signature drawn');
+      }
+      const pdfCanvas = page.locator('.vue-pdf-embed canvas, .lg\\:col-span-7 canvas').first();
+      await pdfCanvas.waitFor({ state: 'visible', timeout: 25000 });
+      const pbox = await pdfCanvas.boundingBox();
+      if (pbox) {
+        await page.mouse.move(pbox.x + pbox.width * 0.58, pbox.y + pbox.height * 0.68, { steps: 12 });
+        await page.mouse.click(pbox.x + pbox.width * 0.58, pbox.y + pbox.height * 0.68);
+        await page.getByText(/Placed on Page/i).first().waitFor({ state: 'visible', timeout: 10000 });
+        await page.waitForTimeout(700);
+        logAt('signature placed on PDF');
+      }
+      await page.screenshot({ path: resolve(SHOT_DIR, 'manager-sign-workspace-live.png') });
+      const intentBox = page.getByText(/I confirm my intent to sign/i).first();
+      await moveAndClick(page, intentBox, 450);
+      const submitSigned = page.getByRole('button', { name: /Submit Signed PDF/i }).last();
+      await moveAndClick(page, submitSigned, 1200);
+      await page.waitForURL((u) => u.pathname.endsWith(`/contracts/${code}`), { timeout: 30000 });
+      await waitStable(page, 1000);
+      logAt('e-signed PDF submitted');
+
+      // 9.6 CEO confirms For Signing -> Signed
+      await switchAccount(page, ceoState, `${BASE}/cms/admin/contracts/${code}`);
+      const ceoConfirmSigned = page.getByRole('button', { name: /Confirm Submission/i }).first();
+      await ceoConfirmSigned.waitFor({ state: 'visible', timeout: 15000 });
+      logAt('CEO confirms e-signed contract');
+      await moveAndClick(page, ceoConfirmSigned, 600);
+      await submitDialog();
+      await page.locator('span', { hasText: /^Signed$/ }).first().waitFor({ state: 'visible', timeout: 15000 });
+      await page.waitForTimeout(1100);
+      logAt('stage updated -> Signed');
+
+      // 9.7 Owner submits Notarized PDF -> CEO confirms -> Notarized PDF
+      await switchAccount(page, adminState, `${BASE}/cms/admin/contracts/${code}`);
+      const submitNotarizedBtn = page.getByRole('button', { name: /Submit Notarized PDF/i }).first();
+      await submitNotarizedBtn.waitFor({ state: 'visible', timeout: 15000 });
+      logAt('click Submit Notarized PDF');
+      await moveAndClick(page, submitNotarizedBtn, 550);
+      const dlg = page.getByRole('dialog').last();
+      const fileIn = dlg.locator('input[type="file"]').first();
+      await fileIn.setInputFiles(SAMPLE_PDF);
+      await page.waitForTimeout(550);
+      await submitDialog();
+      logAt('notarized PDF uploaded');
+
+      await switchAccount(page, ceoState, `${BASE}/cms/admin/contracts/${code}`);
+      const ceoConfirmNotarized = page.getByRole('button', { name: /Confirm Submission/i }).first();
+      await ceoConfirmNotarized.waitFor({ state: 'visible', timeout: 15000 });
+      logAt('CEO confirms Notarized PDF');
+      await moveAndClick(page, ceoConfirmNotarized, 550);
+      await submitDialog();
+      await page.locator('span', { hasText: /^Notarized PDF$/ }).first().waitFor({ state: 'visible', timeout: 15000 });
+      await page.waitForTimeout(900);
+      logAt('stage updated -> Notarized PDF');
+
+      // 9.8 Expand Execution History & open final Workflow Tracker
+      const historySummary = page.getByText('Execution History', { exact: true }).first();
+      if (await historySummary.isVisible().catch(() => false)) {
+        await historySummary.scrollIntoViewIfNeeded().catch(() => { });
+        await moveAndClick(page, historySummary, 1100);
+        logAt('expanded Execution History');
+      }
+      await page.mouse.wheel(0, -600);
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: resolve(SHOT_DIR, 'manager-contract-detail.png') });
+      const finalTracker = page.getByRole('button', { name: /View Workflow Tracker/i }).first();
+      await finalTracker.waitFor({ state: 'visible', timeout: 10000 });
+      await moveAndClick(page, finalTracker, 700);
+      const execTabFinal = page.getByRole('dialog').getByRole('button', { name: /Execution Stages/i }).first();
+      await execTabFinal.waitFor({ state: 'visible', timeout: 8000 });
+      await moveAndClick(page, execTabFinal, 1100);
+      await page.screenshot({ path: resolve(SHOT_DIR, 'execution-tracker-complete-live.png') });
+      logAt('final tracker completed');
+      markEnd();
+    });
+
+    // 9b. Continue Execution Workflow from For Signing -> E-Sign Submit -> CEO Confirm Signed -> Notarized PDF -> History
+    await recordClip(browser, 'clip-09b-signed-notarized.webm', adminState, async (page, { markStart, markEnd }) => {
+      const code = 'CTR-M3KIBN';
+      await page.goto(`${BASE}/cms/admin/contracts/${code}/sign`, { waitUntil: 'domcontentloaded', timeout: 90000 });
+      await page.getByText(/Rendering contract PDF/i).waitFor({ state: 'detached', timeout: 45000 }).catch(() => {});
+      await waitStable(page, 1000);
+
+      markStart();
+      const clipT0 = Date.now();
+      const logAt = (msg) => console.log(`[clip-09b @ ${((Date.now() - clipT0) / 1000).toFixed(2)}s] ${msg}`);
+      const submitDialog = async () => {
+        const dlg = page.getByRole('dialog').last();
+        await dlg.waitFor({ state: 'visible', timeout: 12000 });
+        const btn = dlg.locator('button[type="submit"]').first();
+        await moveAndClick(page, btn, 900);
+        await dlg.waitFor({ state: 'detached', timeout: 45000 });
+        await waitStable(page, 900);
+      };
+
+      const nameField = page.getByPlaceholder('Enter your full name');
+      await nameField.waitFor({ state: 'visible', timeout: 12000 });
+      await nameField.fill('Sales Marketing Administrator');
+
+      const sigPad = page.locator('canvas').first();
+      const cbox = await sigPad.boundingBox();
+      if (cbox) {
+        await page.mouse.move(cbox.x + 28, cbox.y + cbox.height * 0.58);
+        await page.mouse.down();
+        await page.mouse.move(cbox.x + 88, cbox.y + cbox.height * 0.35, { steps: 10 });
+        await page.mouse.move(cbox.x + 148, cbox.y + cbox.height * 0.65, { steps: 10 });
+        await page.mouse.move(cbox.x + 205, cbox.y + cbox.height * 0.42, { steps: 10 });
+        await page.mouse.up();
+        await page.waitForTimeout(500);
+        logAt('signature drawn');
+      }
+      const pdfCanvas = page.locator('.vue-pdf-embed canvas, .lg\\:col-span-7 canvas').first();
+      await pdfCanvas.waitFor({ state: 'visible', timeout: 25000 });
+      const pbox = await pdfCanvas.boundingBox();
+      if (pbox) {
+        await page.mouse.move(pbox.x + pbox.width * 0.58, pbox.y + pbox.height * 0.68, { steps: 12 });
+        await page.mouse.click(pbox.x + pbox.width * 0.58, pbox.y + pbox.height * 0.68);
+        await page.getByText(/Placed on Page/i).first().waitFor({ state: 'visible', timeout: 10000 });
+        await page.waitForTimeout(700);
+        logAt('signature placed on PDF');
+      }
+      const intentCheck = page.locator('input[type="checkbox"]').first();
+      await intentCheck.scrollIntoViewIfNeeded().catch(() => {});
+      await intentCheck.check({ force: true });
+      await page.waitForTimeout(450);
+      await page.screenshot({ path: resolve(SHOT_DIR, 'manager-sign-workspace-live.png') });
+      const submitSigned = page.getByRole('button', { name: /Submit Signed PDF/i }).last();
+      logAt('click Submit Signed PDF');
+      await moveAndClick(page, submitSigned, 900);
+      await Promise.race([
+        page.waitForFunction((c) => window.location.pathname.endsWith(`/contracts/${c}`), code, { timeout: 60000 }),
+        page.getByText(/Contract signed successfully/i).waitFor({ state: 'visible', timeout: 60000 }),
+      ]);
+      if (page.url().endsWith('/sign')) {
+        await page.waitForFunction((c) => window.location.pathname.endsWith(`/contracts/${c}`), code, { timeout: 25000 }).catch(() => {});
+      }
+      await waitStable(page, 1100);
+      logAt('e-signed PDF submitted');
+
+      // CEO confirms For Signing -> Signed
+      await switchAccount(page, ceoState, `${BASE}/cms/admin/contracts/${code}`);
+      const ceoConfirmSigned = page.getByRole('button', { name: /Confirm Submission/i }).first();
+      await ceoConfirmSigned.waitFor({ state: 'visible', timeout: 15000 });
+      logAt('CEO confirms e-signed contract');
+      await moveAndClick(page, ceoConfirmSigned, 600);
+      await submitDialog();
+      await page.locator('span', { hasText: /^Signed$/ }).first().waitFor({ state: 'visible', timeout: 15000 });
+      await page.waitForTimeout(1100);
+      logAt('stage updated -> Signed');
+
+      // Owner submits Notarized PDF -> CEO confirms -> Notarized PDF
+      await switchAccount(page, adminState, `${BASE}/cms/admin/contracts/${code}`);
+      const submitNotarizedBtn = page.getByRole('button', { name: /Submit Notarized PDF/i }).first();
+      await submitNotarizedBtn.waitFor({ state: 'visible', timeout: 15000 });
+      logAt('click Submit Notarized PDF');
+      await moveAndClick(page, submitNotarizedBtn, 550);
+      const dlg = page.getByRole('dialog').last();
+      const fileIn = dlg.locator('input[type="file"]').first();
+      await fileIn.setInputFiles(SAMPLE_PDF);
+      await page.waitForTimeout(550);
+      await submitDialog();
+      logAt('notarized PDF uploaded');
+
+      await switchAccount(page, ceoState, `${BASE}/cms/admin/contracts/${code}`);
+      const ceoConfirmNotarized = page.getByRole('button', { name: /Confirm Submission/i }).first();
+      await ceoConfirmNotarized.waitFor({ state: 'visible', timeout: 15000 });
+      logAt('CEO confirms Notarized PDF');
+      await moveAndClick(page, ceoConfirmNotarized, 550);
+      await submitDialog();
+      await page.locator('span', { hasText: /^Notarized PDF$/ }).first().waitFor({ state: 'visible', timeout: 15000 });
+      await page.waitForTimeout(900);
+      logAt('stage updated -> Notarized PDF');
+
+      const historySummary = page.getByText('Execution History', { exact: true }).first();
+      if (await historySummary.isVisible().catch(() => false)) {
+        await historySummary.scrollIntoViewIfNeeded().catch(() => {});
+        await moveAndClick(page, historySummary, 1100);
+        logAt('expanded Execution History');
+      }
+      await page.mouse.wheel(0, -600);
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: resolve(SHOT_DIR, 'manager-contract-detail.png') });
+      const finalTracker = page.getByRole('button', { name: /View Workflow Tracker/i }).first();
+      await finalTracker.waitFor({ state: 'visible', timeout: 10000 });
+      await moveAndClick(page, finalTracker, 700);
+      const execTabFinal = page.getByRole('dialog').getByRole('button', { name: /Execution Stages/i }).first();
+      await execTabFinal.waitFor({ state: 'visible', timeout: 8000 });
+      await moveAndClick(page, execTabFinal, 1100);
+      await page.screenshot({ path: resolve(SHOT_DIR, 'execution-tracker-complete-live.png') });
+      logAt('final tracker completed');
       markEnd();
     });
 

@@ -1,5 +1,6 @@
 import React from 'react';
-import { TransitionSeries } from '@remotion/transitions';
+import { linearTiming, TransitionSeries } from '@remotion/transitions';
+import { slide } from '@remotion/transitions/slide';
 import { AbsoluteFill, interpolate, useCurrentFrame } from 'remotion';
 import type { SceneProps } from './components/EditedScene';
 import { DEMO_SCENES } from './script/scenes';
@@ -19,6 +20,8 @@ import { Scene13Outro } from './scenes/Scene13Outro';
 import { COLORS, MOTION } from './theme/tokens';
 
 export const FPS = 30;
+export const TRANSITION_FRAMES = 10;
+export const TRANSITION_COUNT = 10;
 
 export type SceneTiming = SceneProps & {
   readonly durationInFrames: number;
@@ -48,10 +51,10 @@ export const DEFAULT_SCENE_TIMINGS = Object.fromEntries(DEMO_SCENES.map((spec) =
   spec.id, { durationInFrames: spec.estimatedSeconds * FPS },
 ]));
 
-// This overlay spans a cut without asking both scenes to play at the same time.
+// Brand circular iris overlay across dark-brand chapter cuts (12 & 13).
 const ChapterWipe: React.FC = () => {
   const frame = useCurrentFrame();
-  const radius = interpolate(frame, [0, 10, 20], [0, 1220, 0], {
+  const radius = interpolate(frame, [0, 10, 20], [0, 1300, 0], {
     extrapolateRight: 'clamp', easing: MOTION.move,
   });
   return (
@@ -63,11 +66,14 @@ const ChapterWipe: React.FC = () => {
 
 export const CrmsFullDemo: React.FC<CrmsFullDemoProps> = ({ scenes }) => (
   <TransitionSeries>
-    {DEMO_SCENES.flatMap(({ id, title }) => {
+    {DEMO_SCENES.flatMap(({ id, title }, index) => {
       const Scene = SCENE_COMPONENTS[id];
       const { durationInFrames, ...props } = scenes[id] ?? DEFAULT_SCENE_TIMINGS[id];
+      const useSlide = index < TRANSITION_COUNT;
+      const useWipe = id === 'scene-12-ecosystem' || id === 'scene-13-outro';
+
       return [
-        ...(id === 'scene-12-ecosystem' ? [
+        ...(useWipe ? [
           <TransitionSeries.Overlay key={`${id}-wipe`} durationInFrames={20}>
             <ChapterWipe />
           </TransitionSeries.Overlay>,
@@ -75,6 +81,13 @@ export const CrmsFullDemo: React.FC<CrmsFullDemoProps> = ({ scenes }) => (
         <TransitionSeries.Sequence key={id} name={title} durationInFrames={durationInFrames}>
           <Scene {...props} />
         </TransitionSeries.Sequence>,
+        ...(useSlide ? [
+          <TransitionSeries.Transition
+            key={`${id}-slide`}
+            presentation={slide({ direction: 'from-right' })}
+            timing={linearTiming({ durationInFrames: TRANSITION_FRAMES })}
+          />,
+        ] : []),
       ];
     })}
   </TransitionSeries>

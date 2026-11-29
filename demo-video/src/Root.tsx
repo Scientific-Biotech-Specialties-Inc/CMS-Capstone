@@ -2,7 +2,14 @@ import React from 'react';
 import type { Caption } from '@remotion/captions';
 import { Composition, Folder, staticFile, type CalculateMetadataFunction } from 'remotion';
 import {
-  CrmsFullDemo, DEFAULT_SCENE_TIMINGS, FPS, SCENE_COMPONENTS, type CrmsFullDemoProps, type SceneTiming,
+  CrmsFullDemo,
+  DEFAULT_SCENE_TIMINGS,
+  FPS,
+  SCENE_COMPONENTS,
+  TRANSITION_COUNT,
+  TRANSITION_FRAMES,
+  type CrmsFullDemoProps,
+  type SceneTiming,
 } from './CrmsFullDemo';
 import type { SceneProps } from './components/EditedScene';
 import { DEMO_SCENES } from './script/scenes';
@@ -27,10 +34,12 @@ const loadTimings = async (ids: readonly string[]): Promise<Record<string, Scene
     readJson<ClipManifest>('clips/manifest.json'),
   ]);
 
+  const clipEnds = Object.fromEntries((footage ?? []).map((c) => [c.file, c.trimStartSec + c.durationSec]));
+
   return Object.fromEntries(await Promise.all(ids.map(async (id) => {
     const clip = footage?.find(({ file }) => file === EDITS[id]?.clip);
     const sourceEnd = clip ? clip.trimStartSec + clip.durationSec : undefined;
-    const fallback = { ...DEFAULT_SCENE_TIMINGS[id], sourceEnd };
+    const fallback = { ...DEFAULT_SCENE_TIMINGS[id], sourceEnd, clipEnds };
     const entry = voiceover?.[id];
     if (!entry) return [id, fallback] as const;
 
@@ -45,6 +54,7 @@ const loadTimings = async (ids: readonly string[]): Promise<Record<string, Scene
         voiceoverFile: entry.mp3,
         captions: transcript?.captions,
         sourceEnd,
+        clipEnds,
       }] as const;
     } catch {
       return [id, fallback] as const;
@@ -53,7 +63,10 @@ const loadTimings = async (ids: readonly string[]): Promise<Record<string, Scene
 };
 
 const sumDuration = (scenes: Record<string, SceneTiming>) =>
-  Object.values(scenes).reduce((sum, scene) => sum + scene.durationInFrames, 0);
+  Math.max(
+    FPS,
+    Object.values(scenes).reduce((sum, scene) => sum + scene.durationInFrames, 0) - TRANSITION_COUNT * TRANSITION_FRAMES,
+  );
 
 const DIMENSIONS = { fps: FPS, width: 1920, height: 1080 };
 

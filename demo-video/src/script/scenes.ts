@@ -126,7 +126,7 @@ export const DEMO_SCENES: SceneSpec[] = [
     chapter: 'Connected Suite',
     title: 'SBSI Ecosystem Integration',
     narration:
-      'CMS connects the entire SBSI suite: syncing burn rates and vendors with SERMS, sharing products, institutions, and closing outcomes with PRS, and feeding live contracted equipment and customer data straight to Technical Service.',
+      'CMS connects the entire SBSI suite: syncing burn rates and vendors with SERMS, sharing products, institutions, and closing outcomes with PRS, and feeding live contracted equipment and customer data straight to the Ticketing System.',
     estimatedSeconds: 20,
   },
   {

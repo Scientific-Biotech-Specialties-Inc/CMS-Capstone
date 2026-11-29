@@ -14,6 +14,7 @@ export type SceneProps = {
   readonly voiceoverFile?: string;
   readonly captions?: Caption[];
   readonly sourceEnd?: number;
+  readonly clipEnds?: Readonly<Record<string, number>>;
 };
 
 const ShotView: React.FC<{ readonly shot: Shot; readonly clip?: string; readonly sourceEnd?: number }> = ({
@@ -24,10 +25,11 @@ const ShotView: React.FC<{ readonly shot: Shot; readonly clip?: string; readonly
   const cue = shot.cue;
   const cueFrame = cue ? Math.round((cue.sourceTime - shot.source[0]) / (shot.rate ?? 1) * fps) : -1;
   const showCue = clip && cue && cueFrame >= 0 && cueFrame < durationInFrames && cue.sourceTime < (sourceEnd ?? Infinity);
-  const step = shot.steps?.filter(({ at }) => frame >= Math.round(at * fps)).at(-1);
+  const stepIndex = shot.steps?.filter(({ at }) => frame >= Math.round(at * fps)).length ?? 0;
+  const step = stepIndex > 0 ? shot.steps?.[stepIndex - 1] : undefined;
   const stepStart = Math.round((step?.at ?? 0) * fps);
-  const detailProgress = interpolate(frame, [stepStart, stepStart + 12], [0, 1], {
-    extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: MOTION.enter,
+  const detailProgress = interpolate(frame, [stepStart, stepStart + 14], [0, 1], {
+    extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: MOTION.overshoot,
   });
 
   return (
@@ -37,29 +39,49 @@ const ShotView: React.FC<{ readonly shot: Shot; readonly clip?: string; readonly
         position: 'absolute', top: -72, left: 0, right: 0, height: 64, overflow: 'hidden',
         display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 24,
       }}>
-        <KineticTitle color={COLORS.brandPrimary} size={44}>{shot.title}</KineticTitle>
+        <KineticTitle color={COLORS.brandPrimary} size={42}>{shot.title}</KineticTitle>
         {(step || shot.detail) && (
           <div style={{
-            flexShrink: 0, maxWidth: 560, borderLeft: `4px solid ${COLORS.brandAccent}`,
-            padding: '8px 16px', background: COLORS.brandBg, borderRadius: 8,
-            fontFamily: FONTS.secondary, fontSize: 22, lineHeight: 1.2, fontWeight: 600,
-            color: COLORS.brandPrimary, opacity: detailProgress, translate: `0 ${(1 - detailProgress) * 12}px`,
+            flexShrink: 0, maxWidth: 580, borderLeft: `4px solid ${COLORS.brandAccent}`,
+            padding: '8px 16px', background: COLORS.brandBg, borderRadius: 10,
+            display: 'flex', alignItems: 'center', gap: 12,
+            fontFamily: FONTS.secondary, fontSize: 21, lineHeight: 1.2, fontWeight: 600,
+            color: COLORS.brandPrimary,
+            opacity: Math.min(1, detailProgress * 1.2),
+            translate: `${(1 - detailProgress) * 18}px ${(1 - detailProgress) * 8}px`,
+            scale: String(0.95 + 0.05 * Math.min(1, detailProgress)),
           }}>
-            {step?.label ?? shot.detail}
+            <span style={{
+              width: 8, height: 8, borderRadius: '50%', flexShrink: 0,
+              background: COLORS.brandAccent,
+            }} />
+            <span>{step?.label ?? shot.detail}</span>
+            {shot.steps && shot.steps.length > 1 && (
+              <span style={{
+                marginLeft: 4, padding: '2px 8px', borderRadius: 999,
+                background: COLORS.surfaceWhite, fontSize: 13, fontFamily: FONTS.primary,
+                color: COLORS.brandPrimary, border: `1px solid ${COLORS.brandAccent}40`,
+              }}>
+                {stepIndex}/{shot.steps.length}
+              </span>
+            )}
           </div>
         )}
       </div>
-      {shot.reveal === 'scan' && <SfxCue name="whoosh" fromFrame={8} volume={0.1} />}
+      {shot.reveal === 'scan' && <SfxCue name="whoosh" fromFrame={8} volume={0.12} />}
       {shot.at > 0 && (shot.reveal === 'outline' || shot.reveal === 'chart') && (
         <SfxCue name="pop" fromFrame={Math.round(fps * 0.18)} volume={0.14} />
       )}
-      {showCue && <SfxCue name={cue.sound} fromFrame={cueFrame} volume={0.26} />}
+      {shot.steps?.slice(1).map((s) => (
+        <SfxCue key={s.at} name="pop" fromFrame={Math.round(s.at * fps)} volume={0.14} />
+      ))}
+      {showCue && <SfxCue name={cue.sound} fromFrame={cueFrame} volume={0.28} />}
     </>
   );
 };
 
 export const EditedScene: React.FC<SceneProps & { readonly id: string }> = ({
-  id, sourceEnd, voiceoverFile, captions,
+  id, sourceEnd, clipEnds, voiceoverFile, captions,
 }) => {
   const { fps, durationInFrames } = useVideoConfig();
   const edit = EDITS[id];
@@ -73,13 +95,15 @@ export const EditedScene: React.FC<SceneProps & { readonly id: string }> = ({
           const next = edit.shots[index + 1];
           const end = Math.min(durationInFrames, next ? Math.round(next.at * fps) : durationInFrames);
           if (end <= from) return null;
-          const clip = sourceEnd !== undefined && shot.source[0] < sourceEnd - 2 / fps
-            ? `clips/${edit.clip}`
+          const clipFile = shot.clip ?? edit.clip;
+          const effectiveEnd = (shot.clip ? clipEnds?.[shot.clip] : sourceEnd) ?? sourceEnd;
+          const clip = effectiveEnd !== undefined && shot.source[0] < effectiveEnd - 2 / fps
+            ? `clips/${clipFile}`
             : undefined;
 
           return (
             <Sequence key={shot.at} name={shot.title} from={from} durationInFrames={end - from} premountFor={Math.round(0.75 * fps)}>
-              <ShotView shot={shot} clip={clip} sourceEnd={sourceEnd} />
+              <ShotView shot={shot} clip={clip} sourceEnd={effectiveEnd} />
             </Sequence>
           );
         })}

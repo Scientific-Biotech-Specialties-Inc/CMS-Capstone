@@ -18,24 +18,30 @@ const Milestones: React.FC<{ readonly items: readonly Milestone[] }> = ({ items 
   const active = items.filter(({ at }) => frame >= Math.round(at * fps)).length - 1;
 
   return (
-    <div style={{ position: 'absolute', right: 16, top: 0, height: CHROME_HEIGHT, display: 'flex', gap: 16 }}>
+    <div style={{ position: 'absolute', right: 16, top: 0, height: CHROME_HEIGHT, display: 'flex', alignItems: 'center', gap: 10 }}>
       {items.map(({ at, label }, index) => {
         const start = Math.round(at * fps);
         const progress = interpolate(frame, [start, start + 14], [0, 1], {
-          extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: MOTION.enter,
+          extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: MOTION.overshoot,
         });
+        const isCurrent = index === active;
+        const isPast = index < active;
         return (
           <div key={label} style={{
-            position: 'relative', display: 'flex', alignItems: 'center',
-            fontFamily: FONTS.primary, fontSize: 17, fontWeight: 600,
-            color: index === active ? COLORS.brandPrimary : COLORS.darkSlate,
+            position: 'relative', display: 'flex', alignItems: 'center', gap: 6,
+            padding: '4px 12px', borderRadius: 999,
+            background: isCurrent ? COLORS.brandBg : isPast ? `${COLORS.successBg}` : 'transparent',
+            border: `1px solid ${isCurrent ? COLORS.brandAccent : isPast ? COLORS.successBorder : 'transparent'}`,
+            fontFamily: FONTS.primary, fontSize: 15, fontWeight: 600,
+            color: isCurrent ? COLORS.brandPrimary : isPast ? COLORS.success : COLORS.darkSlate,
+            opacity: frame >= start ? 1 : 0.45,
+            scale: String(isCurrent ? 0.96 + 0.04 * progress : 1),
           }}>
-            {label}
-            <div style={{
-              position: 'absolute', left: 0, right: 0, bottom: 4, height: 2, borderRadius: 2,
-              background: COLORS.brandAccent, scale: `${progress} 1`, transformOrigin: 'left',
-              opacity: index === active ? 1 : 0.28,
+            <span style={{
+              width: 6, height: 6, borderRadius: '50%',
+              background: isCurrent ? COLORS.brandAccent : isPast ? COLORS.success : COLORS.tableHeader,
             }} />
+            {label}
           </div>
         );
       })}
@@ -130,7 +136,7 @@ export const BrowserShot: React.FC<{
 }> = ({ shot, clip, sourceEnd }) => {
   const frame = useCurrentFrame();
   const { fps, durationInFrames } = useVideoConfig();
-  const reveal = interpolate(frame, [0, Math.round(fps * 0.33)], [0.958, 1], {
+  const reveal = interpolate(frame, [0, Math.round(fps * 0.35)], [0.955, 1], {
     extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: MOTION.enter,
   });
   const rate = shot.rate ?? 1;
@@ -142,6 +148,29 @@ export const BrowserShot: React.FC<{
     ? shot.cue?.point
     : undefined;
 
+  // Dynamic camera pan + zoom into focus region, plus subtle drift so UI stays alive
+  const drift = interpolate(frame, [0, Math.max(30, durationInFrames)], [0, 0.035], {
+    extrapolateLeft: 'clamp', extrapolateRight: 'clamp',
+  });
+  let camScale = 1 + drift;
+  let camTx = -(drift * 1920) * 0.5;
+  let camTy = -(drift * 1080) * 0.35;
+
+  if (shot.focus) {
+    const [fx, fy, fw, fh] = shot.focus;
+    const desiredScale = Math.min(1.36, Math.max(1.08, Math.min(1760 / fw, 920 / fh) * 0.92));
+    const zoomIn = interpolate(frame, [0, Math.round(fps * 0.72)], [0, 1], {
+      extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: MOTION.move,
+    });
+    camScale = 1 + (desiredScale - 1) * zoomIn + drift * 0.65;
+    const cx = fx + fw / 2;
+    const cy = fy + fh / 2;
+    const rawTx = 960 - camScale * cx;
+    const rawTy = 540 - camScale * cy;
+    camTx = Math.max(-(camScale - 1) * 1920, Math.min(0, rawTx));
+    camTy = Math.max(-(camScale - 1) * 1080, Math.min(0, rawTy));
+  }
+
   return (
     <div style={{
       position: 'absolute', top: CHROME_HEIGHT, left: 0, width: WIDTH, height: HEIGHT,
@@ -152,28 +181,34 @@ export const BrowserShot: React.FC<{
         position: 'absolute', top: 0, left: 0, width: 1920, height: 1080,
         scale: SCALE, transformOrigin: 'top left',
       }}>
-        {clip ? (
-          <Freeze frame={lastMotionFrame} active={frame >= lastMotionFrame}>
-            <Video
-              src={staticFile(clip)}
-              trimBefore={Math.round(start * fps)}
-              playbackRate={rate}
-              muted
-              objectFit="contain"
-              style={{ width: '100%', height: '100%', display: 'block' }}
+        <div style={{
+          position: 'absolute', inset: 0,
+          transform: `translate(${camTx}px, ${camTy}px) scale(${camScale})`,
+          transformOrigin: '0 0',
+        }}>
+          {clip ? (
+            <Freeze frame={lastMotionFrame} active={frame >= lastMotionFrame}>
+              <Video
+                src={staticFile(clip)}
+                trimBefore={Math.round(start * fps)}
+                playbackRate={rate}
+                muted
+                objectFit="contain"
+                style={{ width: '100%', height: '100%', display: 'block' }}
+              />
+            </Freeze>
+          ) : (
+            <Img src={staticFile(`captures/${shot.image}`)}
+              style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
+          )}
+          {(shot.focus || shot.reveal) && <FocusGraphic shot={shot} />}
+          {point && (
+            <CursorClick
+              fromX={point[0] - 104} fromY={point[1] - 64} toX={point[0]} toY={point[1]}
+              startFrame={Math.max(0, cueFrame - 14)} clickFrame={cueFrame} exitFrame={cueFrame + 18} playSfx={false}
             />
-          </Freeze>
-        ) : (
-          <Img src={staticFile(`captures/${shot.image}`)}
-            style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
-        )}
-        {(shot.focus || shot.reveal) && <FocusGraphic shot={shot} />}
-        {point && (
-          <CursorClick
-            fromX={point[0] - 104} fromY={point[1] - 64} toX={point[0]} toY={point[1]}
-            startFrame={Math.max(0, cueFrame - 14)} clickFrame={cueFrame} exitFrame={cueFrame + 18} playSfx={false}
-          />
-        )}
+          )}
+        </div>
       </div>
     </div>
   );
