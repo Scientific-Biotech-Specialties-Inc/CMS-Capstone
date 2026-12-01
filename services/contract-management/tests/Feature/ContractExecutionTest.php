@@ -185,6 +185,18 @@ final class ContractExecutionTest extends TestCase
         $this->stageAction('owner', 'submit', 'SBSI Review')->assertOk();
     }
 
+    public function test_execution_show_hides_confirm_from_submitter_when_enforce_sod_is_enabled(): void
+    {
+        config(['services.features.enforce_sod' => true]);
+        $this->stageAction('manager', 'submit', 'SBSI Review')->assertOk();
+
+        $this->withHeaders(['Authorization' => 'Bearer manager', 'Accept' => 'application/json'])
+            ->get('/api/contracts/'.$this->contract->getKey().'/execution')
+            ->assertOk()
+            ->assertJsonPath('data.awaiting_confirmation', true)
+            ->assertJsonPath('data.allowed.confirm', false);
+    }
+
     private function stageAction(string $token, string $action, string $stage, array $payload = []): TestResponse
     {
         return $this->withHeaders(['Authorization' => "Bearer {$token}", 'Accept' => 'application/json'])

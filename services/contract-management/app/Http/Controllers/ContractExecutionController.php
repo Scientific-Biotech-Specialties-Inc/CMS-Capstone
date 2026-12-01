@@ -36,7 +36,9 @@ final class ContractExecutionController extends Controller
         $paused = $contract->revision_paused_at !== null;
         $pending = $canAdvance ? $contract->executionEvents()->where('state', 'pending')->first() : null;
         $enforceSod = (bool) config('services.features.enforce_sod');
-        $canConfirmDecision = $reviewer && (!$enforceSod || $policy->hasBypass($request) || !$owner);
+        $actor = (int) $request->input('auth_id');
+        $selfSubmitted = $pending && (int) $pending->submitted_by === $actor;
+        $canConfirmDecision = $reviewer && (!$enforceSod || $policy->hasBypass($request) || (!$owner && !$selfSubmitted));
         $pendingDetails = null;
         if ($pending && $canSeeHistory) {
             $pendingDetails = $this->event($pending);
