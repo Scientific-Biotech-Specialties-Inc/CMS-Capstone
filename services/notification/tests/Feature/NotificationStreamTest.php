@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Models\Notification;
-use App\Services\AuthService;
 use App\Services\NotificationEventBroker;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Mockery;
 use Tests\TestCase;
 
@@ -17,7 +17,7 @@ final class NotificationStreamTest extends TestCase
 
     public function test_internal_push_publishes_event_to_broker(): void
     {
-        config(['services.internal_secret' => 'test-secret']);
+        config(['app.internal_service_secret' => 'test-secret']);
 
         $broker = Mockery::mock(NotificationEventBroker::class);
         $broker->shouldReceive('publish')
@@ -56,19 +56,16 @@ final class NotificationStreamTest extends TestCase
 
     public function test_stream_returns_sse_headers_and_filters_by_role_and_user(): void
     {
-        $authService = Mockery::mock(AuthService::class);
-        $authService->shouldReceive('verifyToken')
-            ->once()
-            ->with('valid-token')
-            ->andReturn([
+        Http::fake([
+            'http://auth-service:8000/api/internal/verify-token' => Http::response([
                 'valid' => true,
                 'user'  => [
                     'id'          => 7,
                     'role'        => 'Sales',
                     'permissions' => ['cms.contracts.view'],
                 ],
-            ]);
-        $this->app->instance(AuthService::class, $authService);
+            ], 200),
+        ]);
 
         $broker = Mockery::mock(NotificationEventBroker::class);
         $broker->shouldReceive('subscribe')
