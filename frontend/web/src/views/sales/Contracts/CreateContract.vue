@@ -633,11 +633,13 @@ interface PrsActivityOption {
 
 const prsActivities = ref<PrsActivityOption[]>([])
 const loadingPrsActivities = ref(false)
+const prsConnectionError = ref('')
 const showPrsDropdown = ref(false)
 const prsContainer = ref<HTMLElement | null>(null)
 
 async function fetchPrsActivities() {
   loadingPrsActivities.value = true
+  prsConnectionError.value = ''
   try {
     const apiBase = import.meta.env.VITE_PRS_API_URL || '/api/prs'
     const headers = {
@@ -658,9 +660,11 @@ async function fetchPrsActivities() {
         branch_id: item.branch_id ?? null,
         status: item.status
       }))
+    } else {
+      prsConnectionError.value = 'PRS is not connected right now — you can still enter an Activity ID or fill details manually.'
     }
-  } catch (err) {
-    console.error('Failed to fetch PRS activities:', err)
+  } catch {
+    prsConnectionError.value = 'PRS is not connected right now — you can still enter an Activity ID or fill details manually.'
   } finally {
     loadingPrsActivities.value = false
   }
@@ -791,6 +795,10 @@ onClickOutside(prsContainer, () => {
               />
               <p v-if="prefilledFromPrs" class="text-xs text-emerald-600 mt-1 font-medium">
                 ✓ Linked from PRS Activity #{{ form.prsActivityId }}
+              </p>
+              <p v-else-if="prsConnectionError && !loadingPrsActivities" class="text-[11px] text-amber-700 mt-1 flex items-center justify-between gap-2">
+                <span>{{ prsConnectionError }}</span>
+                <button type="button" @click="fetchPrsActivities" class="font-semibold text-brand-navy hover:text-brand-blue shrink-0">Retry</button>
               </p>
               <div
                 v-if="showPrsDropdown && prsActivities.length > 0"

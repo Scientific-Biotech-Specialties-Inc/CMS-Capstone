@@ -8,7 +8,7 @@ import { useSystemConfig } from '@/composables/useSystemConfig'
 
 const { success, error: errorToast } = useToast()
 
-const { cfg, loading, fetchConfig, saveConfig } = useSystemConfig()
+const { cfg, loading, saving, fetchConfig, saveConfig } = useSystemConfig()
 
 onMounted(async () => {
   await fetchConfig()
@@ -36,11 +36,11 @@ async function saveChanges() {
       </div>
       <button
         @click="saveChanges"
-        :disabled="loading"
+        :disabled="loading || saving"
         class="flex items-center gap-2 bg-brand-navy hover:bg-brand-dark text-white text-sm font-semibold px-4 py-2.5 rounded-lg transition-colors disabled:opacity-50"
       >
         <Save class="w-4 h-4" />
-        {{ loading ? 'Saving...' : 'Save Changes' }}
+        {{ saving ? 'Saving...' : 'Save Changes' }}
       </button>
     </div>
 

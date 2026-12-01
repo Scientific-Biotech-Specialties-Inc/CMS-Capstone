@@ -195,21 +195,57 @@ onMounted(async () => {
     return
   }
 
+  const findContractMatch = (list: any[] | null | undefined) =>
+    list?.find(
+      c => String(c.id) === contractId
+        || c.contractCode === contractId
+        || (c.contractDbId !== undefined && String(c.contractDbId) === contractId)
+    )
+
   // Try to find in cache first
-  const cached = cacheState.contracts?.find(c => String(c.id) === contractId)
+  const cached = findContractMatch(cacheState.contracts)
   if (cached) {
     contract.value = cached
     loading.value = false
     await fetchFileBlob()
   }
 
-  // Load fresh contract details
+  // Load fresh contract details (supports numeric DB IDs as well as contract codes)
   try {
+    const res = await fetch(`${apiBase}/contracts/${contractId}`, {
+      headers: {
+        'Authorization': `Bearer ${authState.token}`,
+        'Accept': 'application/json',
+      }
+    })
+    if (res.ok) {
+      const json = await res.json()
+      const d = json.data
+      if (d) {
+        contract.value = {
+          id: String(d.contract_code || d.contract_id || contractId),
+          contractCode: d.contract_code,
+          contractDbId: d.contract_db_id ? Number(d.contract_db_id) : (typeof d.contract_id === 'number' ? d.contract_id : undefined),
+          businessPartner: d.bp_name ?? '',
+          docs: (d.documents ?? []).map((doc: any) => ({
+            id: doc.document_id || doc._id,
+            name: doc.file_name,
+            type: doc.file_type,
+            size: doc.file_size ?? 0,
+            fileAvailable: doc.file_available,
+            fileStatus: doc.file_status,
+          })),
+        }
+        await fetchFileBlob()
+        return
+      }
+    }
+
     const isAdmin = route.path.startsWith('/admin')
     const isManager = route.path.startsWith('/manager')
     const userId = (isAdmin || isManager) ? undefined : authState.user?.id
-    await fetchContracts(userId, true) // force reload
-    const fresh = cacheState.contracts?.find(c => String(c.id) === contractId)
+    await fetchContracts(userId, true) // force reload fallback
+    const fresh = findContractMatch(cacheState.contracts)
     if (fresh) {
       contract.value = fresh
       await fetchFileBlob()

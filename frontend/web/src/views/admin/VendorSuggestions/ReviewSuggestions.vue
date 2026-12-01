@@ -36,6 +36,7 @@ const activeTabId = ref<number | null>(candidateIds[0] ?? null)
 const savingTabId = ref<number | null>(null)
 
 onMounted(async () => {
+  if (!Number.isFinite(batchId) || batchId <= 0) return
   await fetchBatch(batchId)
   if (!batch.value) return
 

@@ -1,3 +1,4 @@
+import { ref } from 'vue'
 import type { LocationQuery } from 'vue-router'
 import { useAuth } from './useAuth'
 
@@ -37,6 +38,7 @@ export function readPrsContractLink(query: LocationQuery) {
 
 export function usePrsContractHandoff() {
   const { state } = useAuth()
+  const catalogError = ref('')
 
   async function fetchCatalogProduct(productId: number) {
     const response = await fetch(`${import.meta.env.VITE_CONTRACT_API_URL}/products/${productId}`, {
@@ -58,33 +60,42 @@ export function usePrsContractHandoff() {
   }
 
   async function fetchCatalogProducts(search = ''): Promise<CatalogProduct[]> {
+    catalogError.value = ''
     const base = import.meta.env.VITE_CONTRACT_API_URL
     const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost'
     const url = new URL(`${base}/products`, origin)
     if (search.trim()) {
       url.searchParams.set('search', search.trim())
     }
-    const response = await fetch(url.toString(), {
-      headers: { Authorization: `Bearer ${state.token}`, Accept: 'application/json' },
-    })
-    if (!response.ok) return []
-    const json = await response.json()
-    return (json.data ?? []).map((d: Record<string, any>): CatalogProduct => ({
-      id: Number(d.product_id ?? d.id),
-      productId: Number(d.product_id ?? d.id),
-      productName: String(d.product_name ?? ''),
-      productCode: String(d.product_code ?? d.item_code ?? ''),
-      serialNumber: d.serial_number ? String(d.serial_number) : null,
-      sbu: d.sbu !== null && d.sbu !== undefined ? Number(d.sbu) : null,
-      sbuNumber: String(d.sbu_number ?? ''),
-      category: d.category ? String(d.category) : null,
-      manufacturer: d.manufacturer ? String(d.manufacturer) : null,
-      brand: d.brand ? String(d.brand) : null,
-      model: d.model ? String(d.model) : null,
-      description: d.description ? String(d.description) : null,
-      isActive: Boolean(d.is_active ?? true),
-    }))
+    try {
+      const response = await fetch(url.toString(), {
+        headers: { Authorization: `Bearer ${state.token}`, Accept: 'application/json' },
+      })
+      if (!response.ok) {
+        catalogError.value = 'Synced PRS product catalog is unavailable — you can still enter item details manually.'
+        return []
+      }
+      const json = await response.json()
+      return (json.data ?? []).map((d: Record<string, any>): CatalogProduct => ({
+        id: Number(d.product_id ?? d.id),
+        productId: Number(d.product_id ?? d.id),
+        productName: String(d.product_name ?? ''),
+        productCode: String(d.product_code ?? d.item_code ?? ''),
+        serialNumber: d.serial_number ? String(d.serial_number) : null,
+        sbu: d.sbu !== null && d.sbu !== undefined ? Number(d.sbu) : null,
+        sbuNumber: String(d.sbu_number ?? ''),
+        category: d.category ? String(d.category) : null,
+        manufacturer: d.manufacturer ? String(d.manufacturer) : null,
+        brand: d.brand ? String(d.brand) : null,
+        model: d.model ? String(d.model) : null,
+        description: d.description ? String(d.description) : null,
+        isActive: Boolean(d.is_active ?? true),
+      }))
+    } catch {
+      catalogError.value = 'PRS product catalog sync is unreachable — enter item details manually below.'
+      return []
+    }
   }
 
-  return { fetchCatalogProduct, fetchCatalogProducts }
+  return { fetchCatalogProduct, fetchCatalogProducts, catalogError }
 }
