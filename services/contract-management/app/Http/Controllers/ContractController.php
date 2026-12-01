@@ -81,6 +81,9 @@ class ContractController extends Controller
             'contract_code'   => $contract->contract_code,
             'bp_name'         => $contract->bp_name,
             'category'        => $contract->category?->category_name,
+            'has_category_workflow' => $contract->category
+                ? (bool) ($contract->category->getAttribute('has_active_workflow') ?? $contract->category->activeWorkflow()->exists())
+                : false,
             'approval_status' => $contract->approvalStatus?->status_name,
             'has_pending_approval_workflow' => $contract->has_pending_approval_workflow ?? $contract->pendingApprovalInstances()->exists(),
             'workflow_status' => $contract->workflowStatus?->status_name,
@@ -136,7 +139,7 @@ class ContractController extends Controller
     {
         $query = Contract::with([
             'documents',
-            'category',
+            'category' => fn ($q) => $q->withExists('activeWorkflow as has_active_workflow'),
             'approvalStatus',
             'workflowStatus',
             'region',
@@ -1154,7 +1157,7 @@ class ContractController extends Controller
     public function dashboardSummary(Request $request)
     {
         $query = Contract::with([
-            'category',
+            'category' => fn ($q) => $q->withExists('activeWorkflow as has_active_workflow'),
             'approvalStatus',
             'workflowStatus',
             'region',
@@ -1188,6 +1191,7 @@ class ContractController extends Controller
                     'contract_code'   => $c->contract_code,
                     'bp_name'         => $c->bp_name,
                     'category'        => $c->category?->category_name,
+                    'has_category_workflow' => (bool) ($c->category?->getAttribute('has_active_workflow') ?? false),
                     'approval_status' => $c->approvalStatus?->status_name,
                     'has_pending_approval_workflow' => (bool) ($c->has_pending_approval_workflow ?? false),
                     'workflow_status' => $c->workflowStatus?->status_name,
@@ -1217,7 +1221,7 @@ class ContractController extends Controller
     {
         $query = Contract::with([
             'documents',
-            'category',
+            'category' => fn ($q) => $q->withExists('activeWorkflow as has_active_workflow'),
             'approvalStatus',
             'workflowStatus',
             'region',
@@ -1265,7 +1269,7 @@ class ContractController extends Controller
     {
         $contract = Contract::with([
             'documents',
-            'category',
+            'category' => fn ($q) => $q->withExists('activeWorkflow as has_active_workflow'),
             'approvalStatus',
             'workflowStatus',
             'region',

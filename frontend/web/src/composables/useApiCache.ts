@@ -178,6 +178,7 @@ function mapApiContract(d: any, currentUserId: number | null, firstName?: string
     lifecycleStatus: d.lifecycle_status,
     executionRequired: d.execution_required,
     hasPendingApprovalWorkflow: d.has_pending_approval_workflow,
+    hasCategoryWorkflow: d.has_category_workflow,
     contractLink: '',
     createdBy,
     rejectionReason: d.rejection_reason ?? undefined,

@@ -56,6 +56,7 @@ export interface Contract {
   lifecycleStatus?: ContractLifecycleStatus
   executionRequired?: boolean
   hasPendingApprovalWorkflow?: boolean
+  hasCategoryWorkflow?: boolean
   contractLink:    string
   createdBy:       string
   docs:            UploadedDoc[]

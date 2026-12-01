@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { ArrowLeft, FileText, FilePenLine, Clock, AlertTriangle, Loader2, CheckCircle, CheckCircle2, XCircle, Workflow, Sparkles } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
-import { approvalStatusBadge, workflowStatusBadge } from '@/types/contract'
+import { approvalStatusBadge } from '@/types/contract'
 import type { StoredContract } from '@/composables/useContractStore'
 import type { RiskLevel } from '@/types/riskAssessment'
 import type { ExecutionAction, ExecutionState } from '@/composables/useContractExecution'
 import RiskFlagBadge from '@/components/shared/RiskFlagBadge.vue'
+import ContractWorkflowStatusBadge from '@/components/shared/ContractWorkflowStatusBadge.vue'
 import LockedStatusBadge from '@/components/shared/LockedStatusBadge.vue'
 import SourceSystemBadge from '@/components/shared/SourceSystemBadge.vue'
 
@@ -78,12 +79,13 @@ function daysDisplay(days: number) {
           <span class="px-3 py-1 text-xs font-semibold rounded-full border" :class="approvalStatusBadge[contract.approvalStatus]">
             {{ contract.approvalStatus }}
           </span>
-          <span v-if="contract.workflowStatus" class="px-3 py-1 text-xs font-semibold rounded-full border" :class="workflowStatusBadge[contract.workflowStatus]">
-            {{ contract.workflowStatus }}
-          </span>
-          <span v-else-if="contract.approvalStatus === 'Pending'" class="px-3 py-1 text-xs font-semibold rounded-full border bg-amber-50 text-amber-700 border-amber-200/60">
-            No Workflow
-          </span>
+          <ContractWorkflowStatusBadge
+            :workflow-status="contract.workflowStatus"
+            :approval-status="contract.approvalStatus"
+            :has-pending-approval-workflow="contract.hasPendingApprovalWorkflow || isEngineRouted"
+            :has-category-workflow="contract.hasCategoryWorkflow"
+            size="md"
+          />
           <span class="px-3 py-1 text-xs font-medium rounded-full border flex items-center gap-1.5"
             :class="daysDisplay(days).cls">
             <component :is="daysDisplay(days).icon" class="w-3.5 h-3.5" />
