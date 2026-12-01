@@ -323,7 +323,7 @@ function loadLocalContract() {
   }
 }
 
-async function loadContract(force = false) {
+async function loadContract(_force = false) {
   loadLocalContract()
   if (contract.value) {
     loadingContract.value = false
