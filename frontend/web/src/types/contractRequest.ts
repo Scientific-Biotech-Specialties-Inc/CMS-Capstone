@@ -1,4 +1,4 @@
-import type { UploadedDoc } from './contract'
+import type { EquipmentItem, UploadedDoc, SupportingExpenseSummary } from './contract'
 
 export type RequestStatus   = 'Pending' | 'Under Review' | 'Approved' | 'Rejected'
 export type RequestFilterTab = 'all' | 'pending' | 'reviewing' | 'approved' | 'rejected'
@@ -24,7 +24,15 @@ export interface ContractRequest {
   itemCode:         string
   serialNo:         string
   sbuNumber?:       string
+  sbsiBranch?:      string
+  equipmentName?:   string
+  brand?:           string
+  model?:           string
+  equipmentItems?:  EquipmentItem[]
   prsActivityId?:   number
+  sourceSystem?:    string | null
+  sourceReferenceId?: string | null
+  supportingExpenseSummary?: SupportingExpenseSummary | null
 }
 
 export const requestStatusBadge: Record<RequestStatus, string> = {

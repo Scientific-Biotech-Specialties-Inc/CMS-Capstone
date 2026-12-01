@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import type { Contract } from '@/types/contract'
 import TimeFilterBar from '@/components/shared/TimeFilterBar.vue'
 import YearFilterSelect from '@/components/shared/YearFilterSelect.vue'
-import { useTimeFilter, isWithinRange, dateRangeFor } from '@/composables/useTimeFilter'
+import { useTimeFilter, isWithinRange, dateRangeFor, yearRange, parseLocalDate } from '@/composables/useTimeFilter'
 import DashboardStats from './DashboardStats.vue'
 import ContractTrendChart from './ContractTrendChart.vue'
 import ContractStatusChart from './ContractStatusChart.vue'
@@ -18,7 +18,7 @@ import UsersList from './UsersList.vue'
 type Role   = 'Admin' | 'Manager' | 'Sales'
 type Status = 'Active' | 'Inactive'
 
-interface DashUser { id: string; name: string; email: string; role: Role; status: Status }
+interface DashUser { id: string; name: string; email: string; role: Role; status: Status; createdAt?: string | null }
 interface PartnerItem { id: string; name: string; region: string; status: string; type: 'Partner' | 'Supplier'; createdAt: string | null }
 interface AuditLog { action: string; user: string; timestamp: string; type: 'create' | 'update' | 'approve' | 'delete' }
 
@@ -29,7 +29,7 @@ const props = defineProps<{
   auditLogs: AuditLog[]
 }>()
 
-const { filter, setFilter } = useTimeFilter('month')
+const { filter, setFilter } = useTimeFilter('all')
 const selectedYear = ref<number | null>(null)
 
 function handleFilterChange(option: typeof filter.value) {
@@ -44,8 +44,8 @@ function handleYearChange(year: number | null) {
 const availableYears = computed(() => {
   const years = new Set<number>()
   props.contracts.forEach(c => {
-    if (!c.startDate) return
-    years.add(new Date(c.startDate).getFullYear())
+    const d = parseLocalDate(c.startDate)
+    if (d) years.add(d.getFullYear())
   })
   return Array.from(years).sort((a, b) => b - a)
 })
@@ -53,6 +53,13 @@ const availableYears = computed(() => {
 // Time-filtered contract subset feeding the KPI/status/region charts on this
 // tab. The trend chart below reads the same filter/year state directly.
 const scopedContracts = computed(() => {
+  if (selectedYear.value !== null) {
+    const range = yearRange(selectedYear.value)
+    return props.contracts.filter(c => isWithinRange(c.startDate, range))
+  }
+  if (filter.value === 'all') {
+    return props.contracts
+  }
   const range = dateRangeFor(filter.value)
   return props.contracts.filter(c => isWithinRange(c.startDate, range))
 })
@@ -64,13 +71,20 @@ const scopedContracts = computed(() => {
     <div class="flex items-center justify-between flex-wrap gap-3">
       <p class="text-sm text-black/40">System-wide contracts, vendors, and workflow analytics.</p>
       <div class="flex items-center gap-2.5">
-        <TimeFilterBar :model-value="filter" @update:model-value="handleFilterChange" />
+        <TimeFilterBar :model-value="selectedYear !== null ? null : filter" @update:model-value="handleFilterChange" />
         <YearFilterSelect :model-value="selectedYear" :available-years="availableYears" @update:model-value="handleYearChange" />
       </div>
     </div>
 
     <!-- Stats Summary cards (scoped to selected time window) -->
-    <DashboardStats :contracts="scopedContracts" :employees-count="users.length" />
+    <DashboardStats
+      :contracts="scopedContracts"
+      :all-contracts="contracts"
+      :users="users"
+      :employees-count="users.length"
+      :time-filter="filter"
+      :selected-year="selectedYear"
+    />
 
     <!-- Monthly Trend chart + Status donut chart -->
     <div class="grid grid-cols-1 xl:grid-cols-5 gap-6">

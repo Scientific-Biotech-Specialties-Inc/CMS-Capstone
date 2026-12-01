@@ -8,7 +8,8 @@ import { useAuth } from '@/composables/useAuth'
 import { useApiCache } from '@/composables/useApiCache'
 import { useRiskAssessment } from '@/composables/useRiskAssessment'
 import DocumentUpload from './DocumentUpload.vue'
-import type { ContractRegion, UploadedDoc } from '@/types/contract'
+import type { ContractRegion, EquipmentItem, UploadedDoc } from '@/types/contract'
+import EquipmentItemsInput from '@/components/shared/EquipmentItemsInput.vue'
 import { useCreateContractDraft } from '@/composables/useCreateContractDraft'
 import OcrImportDialog from '@/views/admin/Contracts/OcrImportDialog.vue'
 import type { OcrExtractedData } from '@/types/ocr'
@@ -16,6 +17,9 @@ import PrefixedNumberInput from '@/components/shared/PrefixedNumberInput.vue'
 import FormSelect from '@/components/shared/FormSelect.vue'
 import { useDocumentUpload } from '@/composables/useDocumentUpload'
 import { useContractTypes } from '@/composables/useContractTypes'
+import { useSbsiBranches } from '@/composables/useSbsiBranches'
+import { readPrsContractLink, usePrsContractHandoff, type CatalogProduct } from '@/composables/usePrsContractHandoff'
+import ProductCatalogSelect from '@/components/shared/ProductCatalogSelect.vue'
 
 import ConfirmationDialog from '@/components/shared/ConfirmationDialog.vue'
 
@@ -27,6 +31,8 @@ const { state: cacheState, fetchContracts, invalidateContracts, invalidateReques
 const { draft, saveDraft, restoreDraft, clearDraft } = useCreateContractDraft()
 const { triggerScan } = useRiskAssessment()
 const { contractTypes, fetchContractTypes } = useContractTypes()
+const { branches: sbsiBranches, fetchBranches: fetchSbsiBranches } = useSbsiBranches()
+const { fetchCatalogProduct } = usePrsContractHandoff()
 
 const canUseOcr = computed(() => hasPermission('cms.ai.ocr'))
 const canUseRiskAssessment = computed(() => hasPermission('cms.ai.risk_assessment'))
@@ -110,10 +116,18 @@ interface FormState {
   description:     string
   serialNo:        string
   sbuNumber:       string
+  sbsiBranch:      string
+  equipmentName:   string
+  brand:           string
+  model:           string
+  equipmentItems:  EquipmentItem[]
   region:          ContractRegion | ''
   startDate:       string
   endDate:         string
   prsActivityId:   number | ''
+  productId?: number
+  prsInstitutionId?: number
+  prsBranchId?: number
 }
 
 const form = reactive<FormState>({
@@ -123,6 +137,11 @@ const form = reactive<FormState>({
   description:     '',
   serialNo:        '',
   sbuNumber:       '',
+  sbsiBranch:      '',
+  equipmentName:   '',
+  brand:           '',
+  model:           '',
+  equipmentItems:  [{ equipmentName: '', brand: '', model: '' }],
   region:          '',
   startDate:       '',
   endDate:         '',
@@ -136,10 +155,18 @@ const touched = reactive<Record<keyof FormState, boolean>>({
   description:     false,
   serialNo:        false,
   sbuNumber:       false,
+  sbsiBranch:      false,
+  equipmentName:   false,
+  brand:           false,
+  model:           false,
+  equipmentItems:  false,
   region:          false,
   startDate:       false,
   endDate:         false,
   prsActivityId:   false,
+  productId:       false,
+  prsInstitutionId: false,
+  prsBranchId:     false,
 })
 
 const serverErrors = reactive({
@@ -193,6 +220,9 @@ const errors = computed(() => ({
     : touched.sbuNumber && !/^SBU-\d{3}$/.test(String(form.sbuNumber || '').trim())
     ? 'SBU number must start with SBU- followed by 3 digits (e.g., SBU-001).'
     : serverErrors.sbuNumber || '',
+  sbsiBranch:      touched.sbsiBranch      && !form.sbsiBranch                ? 'SBSI branch is required.' : '',
+  brand:           touched.brand           && !String(form.brand || '').trim() ? 'Brand is required.' : '',
+  model:           touched.model           && !String(form.model || '').trim() ? 'Model is required.' : '',
   region:          touched.region          && !form.region                    ? 'Region is required.' : '',
   startDate:       touched.startDate       && !form.startDate
     ? 'Start date is required.'
@@ -217,8 +247,63 @@ const categories = computed(() => contractTypes.value)
 
 const regions: ContractRegion[] = ['Luzon', 'Visayas', 'Mindanao']
 
+const equipmentTouched = ref<Array<{ brand: boolean; model: boolean }>>([{ brand: false, model: false }])
+
+watch(
+  () => form.equipmentItems,
+  (items) => {
+    const first = items[0]
+    form.equipmentName = first?.equipmentName ?? ''
+    form.brand = first?.brand ?? ''
+    form.model = first?.model ?? ''
+    while (equipmentTouched.value.length < items.length) {
+      equipmentTouched.value.push({ brand: false, model: false })
+    }
+  },
+  { deep: true }
+)
+
+const equipmentErrors = computed(() =>
+  form.equipmentItems.map((item, idx) => ({
+    brand: equipmentTouched.value[idx]?.brand && !String(item.brand || '').trim() ? 'Brand is required.' : '',
+    model: equipmentTouched.value[idx]?.model && !String(item.model || '').trim() ? 'Model is required.' : '',
+  }))
+)
+
+function handleEquipmentBlur(index: number, field: keyof EquipmentItem) {
+  if (field === 'brand' || field === 'model') {
+    if (!equipmentTouched.value[index]) {
+      equipmentTouched.value[index] = { brand: false, model: false }
+    }
+    equipmentTouched.value[index][field] = true
+  }
+}
+
+function handleAddEquipmentRow() {
+  equipmentTouched.value.push({ brand: false, model: false })
+}
+
+function handleRemoveEquipmentRow(index: number) {
+  equipmentTouched.value.splice(index, 1)
+}
+
+function handleProductSelect(p: CatalogProduct) {
+  form.productId = p.productId
+  form.itemCode = p.productCode
+  form.sbuNumber = p.sbuNumber
+  form.description = p.description || p.productName
+  if (p.serialNumber) form.serialNo = p.serialNumber
+  const existingFirst = form.equipmentItems[0] ?? { equipmentName: '', brand: '', model: '' }
+  form.equipmentItems[0] = {
+    equipmentName: p.productName,
+    brand: (p.brand || p.manufacturer) ? (p.brand ?? p.manufacturer ?? '') : existingFirst.brand,
+    model: p.model ? p.model : existingFirst.model,
+  }
+}
+
 function touchAll() {
   (Object.keys(touched) as (keyof FormState)[]).forEach(k => { touched[k] = true })
+  equipmentTouched.value = form.equipmentItems.map(() => ({ brand: true, model: true }))
 }
 
 function isValid() {
@@ -232,6 +317,9 @@ function isValid() {
     String(form.serialNo || '').trim() && /^SN-\d{4}-\d{4}$/.test(String(form.serialNo || '').trim()) &&
     !existingSerialNumbers.value.has(String(form.serialNo || '').trim().toLowerCase()) &&
     String(form.sbuNumber || '').trim() && /^SBU-\d{3}$/.test(String(form.sbuNumber || '').trim()) &&
+    form.sbsiBranch &&
+    form.equipmentItems.length > 0 &&
+    form.equipmentItems.every(item => String(item.brand || '').trim() && String(item.model || '').trim()) &&
     form.region &&
     form.startDate && form.startDate >= minDate && form.startDate <= maxDate &&
     form.endDate && form.endDate <= maxDate &&
@@ -312,12 +400,24 @@ async function confirmSubmit() {
       description:   form.description,
       serial_number: form.serialNo,
       sbu_number:    form.sbuNumber,
+      sbsi_branch:   form.sbsiBranch,
+      equipment_name: String(form.equipmentItems[0]?.equipmentName || '').trim() || null,
+      brand:         String(form.equipmentItems[0]?.brand || '').trim(),
+      model:         String(form.equipmentItems[0]?.model || '').trim(),
+      equipment_items: form.equipmentItems.map(item => ({
+        equipment_name: String(item.equipmentName || '').trim() || null,
+        brand: String(item.brand || '').trim(),
+        model: String(item.model || '').trim(),
+      })),
       region:        form.region,
       start_date:    form.startDate,
       end_date:      form.endDate,
       document_ids:  validDocIds,
       draft_document_id: draftId,
       prs_activity_id: form.prsActivityId ? Number(form.prsActivityId) : null,
+      product_id: form.productId,
+      prs_institution_id: form.prsInstitutionId,
+      prs_branch_id: form.prsBranchId,
     }
 
     const res = await fetch(`${import.meta.env.VITE_CONTRACT_API_URL}/contracts`, {
@@ -418,6 +518,7 @@ onMounted(() => {
   fetchPartnerNames()
   fetchPrsActivities()
   fetchContractTypes()
+  fetchSbsiBranches()
   if (!cacheState.contracts) {
     fetchContracts().catch(() => {})
   }
@@ -435,9 +536,9 @@ onMounted(() => {
   }
 
   // 2. Otherwise auto-populate fields from PRS integration query params
-  const prsIdParam = route.query.prs_activity_id
-  if (prsIdParam) {
-    form.prsActivityId = Number(prsIdParam)
+  const link = readPrsContractLink(route.query)
+  if (link.prsActivityId) {
+    form.prsActivityId = link.prsActivityId
     prefilledFromPrs.value = true
   }
   const partnerParam = route.query.partner
@@ -448,19 +549,34 @@ onMounted(() => {
   if (bpNameParam) {
     form.businessPartner = String(bpNameParam)
   }
-  const sbuParam = route.query.sbu
-  if (sbuParam) {
-    form.sbuNumber = String(sbuParam)
-  }
+  if (link.sbuNumber) form.sbuNumber = link.sbuNumber
   const itemCodeParam = route.query.item_code
-  if (itemCodeParam) {
+  if (typeof itemCodeParam === 'string' && /^ITM-\d{4}$/.test(itemCodeParam)) {
     form.itemCode = String(itemCodeParam)
   }
   const descParam = route.query.description
   if (descParam) {
     form.description = String(descParam)
   }
+  form.prsInstitutionId = link.prsInstitutionId ?? form.prsInstitutionId
+  form.prsBranchId = link.prsBranchId ?? form.prsBranchId
+  const productId = link.productId ?? form.productId
+  if (productId) void selectCatalogProduct(productId)
 })
+
+async function selectCatalogProduct(productId: number) {
+  form.productId = productId
+  try {
+    const product = await fetchCatalogProduct(productId)
+    if (form.productId !== productId) return
+    Object.assign(form, product)
+  } catch {
+    if (form.productId === productId) {
+      form.productId = undefined
+      error('Could not load the PRS product.')
+    }
+  }
+}
 
 function previewDocument(doc: UploadedDoc) {
   if (!doc.id) return
@@ -509,7 +625,9 @@ interface PrsActivityOption {
   sbu: string | null
   description: string | null
   activity_date: string | null
-  product_name: string | null
+  cms_product_id: number | null
+  institution_id: number | null
+  branch_id: number | null
   status: string
 }
 
@@ -535,7 +653,9 @@ async function fetchPrsActivities() {
         sbu: item.sbu,
         description: item.description,
         activity_date: item.activity_date,
-        product_name: item.product_name || (item.demo_submissions?.[0]?.product?.product_name) || null,
+        cms_product_id: item.cms_product_id ?? item.demo_submissions?.[0]?.product?.cms_product_id ?? null,
+        institution_id: item.institution_id ?? null,
+        branch_id: item.branch_id ?? null,
         status: item.status
       }))
     }
@@ -548,17 +668,22 @@ async function fetchPrsActivities() {
 
 function selectPrsActivity(activity: PrsActivityOption) {
   form.prsActivityId = activity.id
+  form.productId = undefined
+  form.itemCode = ''
+  form.prsInstitutionId = activity.institution_id ?? undefined
+  form.prsBranchId = activity.branch_id ?? undefined
   if (activity.institution) {
     form.businessPartner = String(activity.institution)
   }
   if (activity.sbu) {
-    form.sbuNumber = String(activity.sbu)
+    const number = String(activity.sbu).replace(/^SBU-/i, '')
+    form.sbuNumber = /^\d{1,3}$/.test(number) ? `SBU-${number.padStart(3, '0')}` : ''
   }
   if (activity.description) {
     form.description = String(activity.description)
   }
-  if (activity.product_name) {
-    form.itemCode = String(activity.product_name)
+  if (activity.cms_product_id) {
+    void selectCatalogProduct(activity.cms_product_id)
   }
   showPrsDropdown.value = false
 }
@@ -701,6 +826,11 @@ onClickOutside(prsContainer, () => {
       <!-- Section: Item Details -->
       <div class="px-6 py-5 border-b border-black/6">
         <h2 class="text-xs font-semibold text-black/40 uppercase tracking-widest mb-4">Item Details</h2>
+        <ProductCatalogSelect
+          :selected-product-id="form.productId"
+          @select="handleProductSelect"
+          @clear="form.productId = undefined"
+        />
         <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
 
           <!-- Item Code -->
@@ -765,13 +895,35 @@ onClickOutside(prsContainer, () => {
             <p v-if="errors.sbuNumber" class="text-xs text-red-500">{{ errors.sbuNumber }}</p>
           </div>
 
+          <!-- Equipment / Machine Name, Brand, Model (Repeatable Rows) -->
+          <EquipmentItemsInput
+            v-model="form.equipmentItems"
+            :errors="equipmentErrors"
+            @blur-field="handleEquipmentBlur"
+            @add-row="handleAddEquipmentRow"
+            @remove-row="handleRemoveEquipmentRow"
+          />
+
         </div>
       </div>
 
       <!-- Section: Schedule & Location -->
       <div class="px-6 py-5 border-b border-black/6">
         <h2 class="text-xs font-semibold text-black/40 uppercase tracking-widest mb-4">Schedule & Location</h2>
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+
+          <!-- SBSI Branch -->
+          <div class="flex flex-col gap-1.5">
+            <label class="text-xs font-semibold text-black/55">SBSI Branch <span class="text-red-500">*</span></label>
+            <FormSelect
+              v-model="form.sbsiBranch"
+              :options="sbsiBranches"
+              placeholder="Select branch"
+              :error="!!errors.sbsiBranch"
+              @blur="touched.sbsiBranch = true"
+            />
+            <p v-if="errors.sbsiBranch" class="text-xs text-red-500">{{ errors.sbsiBranch }}</p>
+          </div>
 
           <!-- Region -->
           <div class="flex flex-col gap-1.5">

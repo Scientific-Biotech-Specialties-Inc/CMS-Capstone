@@ -402,4 +402,136 @@ class AccessControlHardeningTest extends TestCase
         $resOwner->assertStatus(200);
         $resOwner->assertJsonPath('data.engine', false);
     }
+
+    public function test_download_scan_gate_blocks_infected_and_pending_when_clamav_is_running(): void
+    {
+        $contract = $this->createContract(100);
+        $disk = config('filesystems.default', 'local');
+        Storage::disk($disk)->put('contracts/documents/pending.pdf', '%PDF-1.4 pending');
+        Storage::disk($disk)->put('contracts/documents/skipped.pdf', '%PDF-1.4 skipped');
+
+        $infected = Document::create([
+            'contract_id' => $contract->contract_id,
+            'file_name' => 'infected.pdf',
+            'file_path' => null,
+            'file_type' => 'pdf',
+            'file_size' => 1024,
+            'uploaded_by' => 100,
+            'uploaded_at' => now(),
+            'scan_status' => 'infected',
+            'scan_result' => 'Eicar-Signature',
+        ]);
+        $pending = Document::create([
+            'contract_id' => $contract->contract_id,
+            'file_name' => 'pending.pdf',
+            'file_path' => 'contracts/documents/pending.pdf',
+            'file_type' => 'pdf',
+            'file_size' => 1024,
+            'uploaded_by' => 100,
+            'uploaded_at' => now(),
+            'scan_status' => 'pending',
+        ]);
+        $skipped = Document::create([
+            'contract_id' => $contract->contract_id,
+            'file_name' => 'skipped.pdf',
+            'file_path' => 'contracts/documents/skipped.pdf',
+            'file_type' => 'pdf',
+            'file_size' => 1024,
+            'uploaded_by' => 100,
+            'uploaded_at' => now(),
+            'scan_status' => 'skipped',
+        ]);
+
+        $token100 = $this->setAuth(100, 'Sales', ['cms.contracts.view']);
+        $internalSecret = (string) (env('INTERNAL_SERVICE_SECRET') ?: env('SERMS_INTERNAL_SECRET', ''));
+
+        $this->mock(\App\Services\MalwareScannerService::class, function ($mock): void {
+            $mock->shouldReceive('isAvailable')->andReturn(true);
+        });
+
+        $this->withHeaders(['Authorization' => "Bearer {$token100}"])
+            ->getJson("/api/documents/{$infected->getKey()}/file")
+            ->assertStatus(403);
+        $this->withHeaders(['Authorization' => "Bearer {$token100}"])
+            ->getJson("/api/documents/{$infected->getKey()}/presigned-url")
+            ->assertStatus(403);
+        $this->withHeaders(['X-Internal-Secret' => $internalSecret])
+            ->getJson("/api/internal/documents/{$infected->getKey()}/file")
+            ->assertStatus(403);
+
+        $this->withHeaders(['Authorization' => "Bearer {$token100}"])
+            ->getJson("/api/documents/{$pending->getKey()}/file")
+            ->assertStatus(409);
+        $this->withHeaders(['Authorization' => "Bearer {$token100}"])
+            ->getJson("/api/documents/{$pending->getKey()}/presigned-url")
+            ->assertStatus(409);
+        $this->withHeaders(['X-Internal-Secret' => $internalSecret])
+            ->getJson("/api/internal/documents/{$pending->getKey()}/file")
+            ->assertStatus(409);
+
+        $this->withHeaders(['X-Internal-Secret' => $internalSecret])
+            ->getJson("/api/internal/contracts/{$contract->contract_id}/documents")
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.document_id', (string) $skipped->getKey());
+
+        $this->withHeaders(['Authorization' => "Bearer {$token100}"])
+            ->get("/api/documents/{$skipped->getKey()}/file")
+            ->assertStatus(200);
+
+        Document::destroy([(string) $infected->getKey(), (string) $pending->getKey(), (string) $skipped->getKey()]);
+    }
+
+    public function test_download_scan_gate_allows_pending_when_clamav_is_not_running(): void
+    {
+        $contract = $this->createContract(100);
+        $disk = config('filesystems.default', 'local');
+        Storage::disk($disk)->put('contracts/documents/pending.pdf', '%PDF-1.4 pending');
+
+        $infected = Document::create([
+            'contract_id' => $contract->contract_id,
+            'file_name' => 'infected.pdf',
+            'file_path' => null,
+            'file_type' => 'pdf',
+            'file_size' => 1024,
+            'uploaded_by' => 100,
+            'uploaded_at' => now(),
+            'scan_status' => 'infected',
+            'scan_result' => 'Eicar-Signature',
+        ]);
+        $pending = Document::create([
+            'contract_id' => $contract->contract_id,
+            'file_name' => 'pending.pdf',
+            'file_path' => 'contracts/documents/pending.pdf',
+            'file_type' => 'pdf',
+            'file_size' => 1024,
+            'uploaded_by' => 100,
+            'uploaded_at' => now(),
+            'scan_status' => 'pending',
+        ]);
+
+        $token100 = $this->setAuth(100, 'Sales', ['cms.contracts.view']);
+        $internalSecret = (string) (env('INTERNAL_SERVICE_SECRET') ?: env('SERMS_INTERNAL_SECRET', ''));
+
+        // Unreachable port / disabled config ensures real MalwareScannerService::isAvailable() returns false.
+        config(['clamav.enabled' => true, 'clamav.host' => '127.0.0.1', 'clamav.port' => 59999]);
+        $this->assertFalse(app(\App\Services\MalwareScannerService::class)->isAvailable(1));
+
+        $this->withHeaders(['Authorization' => "Bearer {$token100}"])
+            ->getJson("/api/documents/{$infected->getKey()}/file")
+            ->assertStatus(403);
+        $this->withHeaders(['Authorization' => "Bearer {$token100}"])
+            ->get("/api/documents/{$pending->getKey()}/file")
+            ->assertStatus(200);
+        $this->withHeaders(['X-Internal-Secret' => $internalSecret])
+            ->get("/api/internal/documents/{$pending->getKey()}/file")
+            ->assertStatus(200);
+        $this->withHeaders(['X-Internal-Secret' => $internalSecret])
+            ->getJson("/api/internal/contracts/{$contract->contract_id}/documents")
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.document_id', (string) $pending->getKey());
+
+        Document::destroy([(string) $infected->getKey(), (string) $pending->getKey()]);
+    }
 }

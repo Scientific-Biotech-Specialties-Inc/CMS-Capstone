@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { AlertCircle } from 'lucide-vue-next'
+import { AlertCircle, Plus } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/composables/useToast'
 import { useWorkflowBuilder } from '@/composables/useWorkflowBuilder'
+import type { ContractTypeWithWorkflow } from '@/types/workflow'
 import ContractTypeWorkflowRow from './ContractTypeWorkflowRow.vue'
 import WorkflowDraftList from './WorkflowDraftList.vue'
 import DuplicateWorkflowDialog from './DuplicateWorkflowDialog.vue'
+import AddContractTypeDialog from './AddContractTypeDialog.vue'
 import ConfirmationDialog from '@/components/shared/ConfirmationDialog.vue'
 
 const { success, error: toastError } = useToast()
@@ -110,17 +112,31 @@ async function executeDeactivate() {
 }
 
 // ── Load ──────────────────────────────────────────────────────────────
+const showAddContractTypeDialog = ref(false)
+
+async function handleContractTypeCreated(created: ContractTypeWithWorkflow) {
+  showAddContractTypeDialog.value = false
+  success('Contract type added', `"${created.contract_type_name}" is now available.`)
+  await refresh()
+}
+
 const refresh = fetchContractTypesWithWorkflows
 onMounted(refresh)
 </script>
 
 <template>
   <div class="space-y-4">
-    <div>
-      <h2 class="text-sm font-semibold text-black">Approval Workflows</h2>
-      <p class="mt-2 font-montserrat text-xs text-slate-600">
-        Manage internal approval and execution reviewers for each contract type.
-      </p>
+    <div class="flex flex-wrap items-start justify-between gap-4">
+      <div>
+        <h2 class="text-sm font-semibold text-black">Approval Workflows</h2>
+        <p class="mt-1 font-montserrat text-xs text-slate-600">
+          Manage internal approval and execution reviewers for each contract type.
+        </p>
+      </div>
+      <Button @click="showAddContractTypeDialog = true"
+        class="h-9 px-3.5 text-sm bg-brand-navy hover:bg-brand-dark text-white shadow-sm shrink-0">
+        <Plus class="w-4 h-4" /> Add Contract Type
+      </Button>
     </div>
 
     <!-- Loading skeleton -->
@@ -170,6 +186,12 @@ onMounted(refresh)
       :contract-types="contractTypes"
       @close="showDuplicateDialog = false"
       @duplicated="handleDuplicated"
+    />
+
+    <AddContractTypeDialog
+      :open="showAddContractTypeDialog"
+      @close="showAddContractTypeDialog = false"
+      @created="handleContractTypeCreated"
     />
 
     <ConfirmationDialog

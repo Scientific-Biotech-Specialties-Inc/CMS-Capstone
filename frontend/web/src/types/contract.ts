@@ -1,5 +1,5 @@
 export type ContractWorkflowStatus = 'SBSI Review' | 'Client Review' | 'For Signing' | 'Signed' | 'Notarized PDF'
-export type ContractApprovalStatus  = 'Pending' | 'Approved' | 'Rejected'
+export type ContractApprovalStatus  = 'Draft' | 'Pending' | 'Approved' | 'Rejected'
 
 export interface UploadedDoc {
   file?:       File
@@ -17,10 +17,22 @@ export interface UploadedDoc {
   signerName?: string | null
 }
 export type ContractRegion = 'Luzon' | 'Visayas' | 'Mindanao'
-export type FilterTab = 'all' | ContractLifecycleStatus
+export type FilterTab = 'all' | 'draft' | ContractLifecycleStatus
 export type StatusFilter   = '' | ContractApprovalStatus | ContractWorkflowStatus
 
+export interface EquipmentItem {
+  equipmentName: string
+  brand:         string
+  model:         string
+}
+
 export interface Contract {
+  prsClosingOutcome?: 'Won' | 'Loss' | 'Follow-up' | null
+  productSnapshot?: {
+    category: string
+    manufacturer: string | null
+    model: string | null
+  } | null
   id:              string
   contractCode?:   string
   contractDbId?:   number
@@ -30,9 +42,15 @@ export interface Contract {
   description:     string
   serialNo:        string
   sbuNumber?:      string
+  sbsiBranch?:     string
+  equipmentName?:  string
+  brand?:          string
+  model?:          string
+  equipmentItems?: EquipmentItem[]
   region:          ContractRegion
   startDate:       string
   endDate:         string
+  createdAt?:      string | null
   approvalStatus:  ContractApprovalStatus
   workflowStatus:  ContractWorkflowStatus | null
   lifecycleStatus?: ContractLifecycleStatus
@@ -43,12 +61,32 @@ export interface Contract {
   docs:            UploadedDoc[]
   rejectionReason?: string
   prsActivityId?:  number
+  sourceSystem?: string | null
+  sourceReferenceId?: string | null
+  supportingExpenseSummary?: SupportingExpenseSummary | null
+}
+
+export interface SupportingExpenseItem {
+  date: string
+  amount: number
+  reference: string
+}
+
+export interface SupportingExpenseSummary {
+  vendorName: string
+  tinNumber: string | null
+  occurrenceCount: number
+  totalSpend: number
+  periodStart: string
+  periodEnd: string
+  expenseItems: SupportingExpenseItem[]
 }
 
 /** A contract decorated with its computed remaining days (shared by the contract lists). */
 export type ContractWithDays = Contract & { days: number }
 
 export const approvalStatusBadge: Record<ContractApprovalStatus, string> = {
+  'Draft':    'bg-slate-100 text-slate-700 border-slate-300',
   'Pending':  'bg-black/5 text-black/50 border-black/10',
   'Approved': 'bg-emerald-50 text-emerald-700 border-emerald-200',
   'Rejected': 'bg-red-50 text-red-600 border-red-200',

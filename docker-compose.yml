@@ -128,10 +128,18 @@ services:
       - ./services/vendor-management:/var/www/html
       - vendor-management-vendor:/var/www/html/vendor
     ports:
-      - "127.0.0.1:8001:8000"
+      - "${CMS_BIND_HOST:-127.0.0.1}:8001:8000"
     command: sh -c "composer install --no-scripts && sleep 5 && php artisan migrate --force && php artisan serve --host=0.0.0.0 --port=8000"
     environment:
       - INTERNAL_SERVICE_SECRET=${INTERNAL_SERVICE_SECRET}
+      - TS_TO_CMS_INTEGRATION_KEY=${TS_TO_CMS_INTEGRATION_KEY:-}
+      - SERMS_SERVICE_URL=${SERMS_SERVICE_URL:-http://serms-service:8000/api}
+      - SERMS_INTERNAL_SECRET=${SERMS_INTERNAL_SECRET:-}
+      - PRS_TO_CMS_INTEGRATION_KEY=${PRS_TO_CMS_INTEGRATION_KEY:-}
+      - PRS_INTEGRATION_KEY=${PRS_INTEGRATION_KEY:-}
+      - CMS_PRS_INTEGRATION_KEY=${CMS_PRS_INTEGRATION_KEY:-}
+      - PRS_BASE_URL=${PRS_BASE_URL:-}
+      - PRS_INSTITUTIONS_URL=${PRS_INSTITUTIONS_URL:-}
     depends_on:
       mysql:
         condition: service_healthy
@@ -151,11 +159,25 @@ services:
       - ./services/contract-management:/var/www/html
       - contract-management-vendor:/var/www/html/vendor
     ports:
-      - "127.0.0.1:8002:8000"
+      - "${CMS_BIND_HOST:-127.0.0.1}:8002:8000"
     command: sh -c "composer install --no-scripts && sleep 10 && php artisan migrate --force && (php artisan schedule:work &) && (php artisan queue:work --queue=contract_queue,default --sleep=3 --tries=3 --timeout=60 &) && php artisan serve --host=0.0.0.0 --port=8000"
     environment:
       - INTERNAL_SERVICE_SECRET=${INTERNAL_SERVICE_SECRET}
+      - TS_TO_CMS_INTEGRATION_KEY=${TS_TO_CMS_INTEGRATION_KEY:-}
+      - TS_SYNC_PUBLIC_READ=${TS_SYNC_PUBLIC_READ:-false}
+      - VENDOR_SERVICE_URL=${VENDOR_SERVICE_URL:-http://vendor-management:8000/api}
+      - SERMS_SERVICE_URL=${SERMS_SERVICE_URL:-http://serms-service:8000/api}
+      - SERMS_INTERNAL_SECRET=${SERMS_INTERNAL_SECRET:-}
       - PRS_INTEGRATION_KEY=${PRS_INTEGRATION_KEY:-}
+      - PRS_TO_CMS_INTEGRATION_KEY=${PRS_TO_CMS_INTEGRATION_KEY:-}
+      - CMS_PRS_INTEGRATION_KEY=${CMS_PRS_INTEGRATION_KEY:-}
+      - PRS_BASE_URL=${PRS_BASE_URL:-}
+      - PRS_WEBHOOK_URL=${PRS_WEBHOOK_URL:-}
+      - PRS_PRODUCTS_URL=${PRS_PRODUCTS_URL:-}
+      - PRS_CATALOG_ALLOWED_NETWORKS=${PRS_CATALOG_ALLOWED_NETWORKS:-}
+      - PRS_CATALOG_PUBLIC_READ=${PRS_CATALOG_PUBLIC_READ:-false}
+      - PRS_INSTITUTIONS_URL=${PRS_INSTITUTIONS_URL:-}
+      - PRS_INSTITUTION_PARTNERS=${PRS_INSTITUTION_PARTNERS:-}
       - PHP_CLI_SERVER_WORKERS=4
     depends_on:
       mysql:
@@ -198,9 +220,12 @@ services:
       - notification-vendor:/var/www/html/vendor
     ports:
       - "127.0.0.1:8004:8000"
-    command: sh -c "composer install --no-scripts && sleep 20 && php artisan migrate --force && (php artisan queue:work --queue=notification_queue --sleep=3 --tries=3 --timeout=60 &) && php artisan serve --host=0.0.0.0 --port=8000"
+    command: sh -c "composer install --no-scripts && sleep 20 && php artisan migrate --force && (php artisan queue:work --queue=notification_queue --sleep=3 --tries=3 --timeout=60 &) && php artisan serve --no-reload --host=0.0.0.0 --port=8000"
     environment:
       - INTERNAL_SERVICE_SECRET=${INTERNAL_SERVICE_SECRET}
+      - PHP_CLI_SERVER_WORKERS=12
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
     depends_on:
       mysql:
         condition: service_healthy
@@ -224,6 +249,8 @@ services:
     command: sh -c "composer install --no-scripts && sleep 5 && mysql --skip-ssl -h mysql -u root -p${MYSQL_PASSWORD} -e 'CREATE DATABASE IF NOT EXISTS \`cms-analytics-db\`;' && php artisan migrate --force && php artisan serve --host=0.0.0.0 --port=8000"
     environment:
       - INTERNAL_SERVICE_SECRET=${INTERNAL_SERVICE_SECRET}
+      - SERMS_SERVICE_URL=${SERMS_SERVICE_URL:-http://serms-service:8000/api}
+      - SERMS_INTERNAL_SECRET=${SERMS_INTERNAL_SECRET:-}
     depends_on:
       mysql:
         condition: service_healthy

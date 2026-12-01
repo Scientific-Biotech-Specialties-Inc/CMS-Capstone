@@ -1,13 +1,23 @@
 <script setup lang="ts">
 import { BRAND_PALETTE } from '@/constants/theme'
 import { fmtDate } from '@/types/contract'
-import type { ContractRegion, ContractWorkflowStatus } from '@/types/contract'
+import type { ContractRegion, ContractWorkflowStatus, EquipmentItem } from '@/types/contract'
+import EquipmentItemsInput from '@/components/shared/EquipmentItemsInput.vue'
 import type { StoredContract } from '@/composables/useContractStore'
 import { CalendarCheck, CalendarX } from 'lucide-vue-next'
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import FormSelect from '@/components/shared/FormSelect.vue'
+import { useSbsiBranches } from '@/composables/useSbsiBranches'
+import { useContractTypes } from '@/composables/useContractTypes'
 import { initialBusinessPartners, initialSuppliersData } from '@/views/admin/Partners/mockPartners'
 import { onClickOutside } from '@vueuse/core'
+
+const { branches: sbsiBranches, fetchBranches: fetchSbsiBranches } = useSbsiBranches()
+const { contractTypes, fetchContractTypes } = useContractTypes()
+onMounted(() => {
+  fetchSbsiBranches()
+  fetchContractTypes()
+})
 
 const props = defineProps<{
   contract:   StoredContract
@@ -22,6 +32,11 @@ const props = defineProps<{
     description:     string
     serialNo:        string
     sbuNumber:       string
+    sbsiBranch:      string
+    equipmentName:   string
+    brand:           string
+    model:           string
+    equipmentItems:  EquipmentItem[]
     region:          ContractRegion | ''
     startDate:       string
     endDate:         string
@@ -32,6 +47,20 @@ const props = defineProps<{
 }>()
 
 const palette = BRAND_PALETTE
+
+const displayEquipmentItems = computed<EquipmentItem[]>(() => {
+  if (props.contract.equipmentItems && props.contract.equipmentItems.length > 0) {
+    return props.contract.equipmentItems
+  }
+  if (props.contract.equipmentName || props.contract.brand || props.contract.model) {
+    return [{
+      equipmentName: props.contract.equipmentName ?? '',
+      brand: props.contract.brand ?? '',
+      model: props.contract.model ?? '',
+    }]
+  }
+  return []
+})
 
 function initials(name: string) {
   return name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
@@ -49,13 +78,11 @@ function fieldCls(field: string, invalid: boolean) {
     : 'border-black/12 focus:border-brand-blue focus:ring-brand-blue/15'
 }
 
-const categories = [
-  'Service Agreement',
-  'Partnership Agreement',
-  'Supply Contract',
-  'Equipment Lease',
-  'Equipment Maintenance',
-]
+const categories = computed(() =>
+  contractTypes.value.length > 0
+    ? contractTypes.value
+    : ['Service Agreement', 'Partnership Agreement', 'Supply Contract', 'Equipment Lease', 'Equipment Maintenance']
+)
 
 const showSuggestions = ref(false)
 const suggestionsContainer = ref<HTMLElement | null>(null)
@@ -91,11 +118,11 @@ onClickOutside(suggestionsContainer, () => {
       
       <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
         <!-- Business Partner -->
-        <div class="flex flex-col gap-1.5">
+        <div class="flex flex-col gap-1.5 min-w-0">
           <label class="text-xs font-semibold text-black/50">
             Business Partner <span v-if="isEditing" class="text-red-500">*</span>
           </label>
-          <p v-if="!isEditing" class="text-[15px] font-medium text-black mt-0.5">{{ contract.businessPartner }}</p>
+          <p v-if="!isEditing" class="text-[15px] font-medium text-black mt-0.5 truncate" :title="contract.businessPartner">{{ contract.businessPartner }}</p>
           <template v-else>
             <div class="relative w-full" ref="suggestionsContainer">
               <input
@@ -212,6 +239,61 @@ onClickOutside(suggestionsContainer, () => {
             </tr>
           </tbody>
         </table>
+        <dl v-if="displayEquipmentItems.length <= 1" class="grid gap-4 px-8 py-4 border-t border-black/[0.05] sm:grid-cols-3">
+          <div>
+            <dt class="text-xs font-semibold text-black/50">Equipment / Machine Name</dt>
+            <dd class="text-sm font-medium text-black mt-0.5">{{ displayEquipmentItems[0]?.equipmentName || '—' }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs font-semibold text-black/50">Brand</dt>
+            <dd class="text-sm font-medium text-black mt-0.5">{{ displayEquipmentItems[0]?.brand || '—' }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs font-semibold text-black/50">Model</dt>
+            <dd class="text-sm font-medium text-black mt-0.5">{{ displayEquipmentItems[0]?.model || '—' }}</dd>
+          </div>
+        </dl>
+        <div v-else class="px-8 py-4 border-t border-black/[0.05]">
+          <p class="text-xs font-semibold text-black/50 mb-3">Equipment / Machines ({{ displayEquipmentItems.length }})</p>
+          <div class="overflow-x-auto rounded-lg border border-black/[0.06]">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-slate-50 border-b border-black/[0.05]">
+                  <th class="px-4 py-2.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider w-12">#</th>
+                  <th class="px-4 py-2.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Equipment / Machine Name</th>
+                  <th class="px-4 py-2.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Brand</th>
+                  <th class="px-4 py-2.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Model</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-black/[0.04]">
+                <tr v-for="(item, idx) in displayEquipmentItems" :key="idx">
+                  <td class="px-4 py-2.5 text-xs font-semibold text-black/40">{{ idx + 1 }}</td>
+                  <td class="px-4 py-2.5 text-sm font-medium text-black">{{ item.equipmentName || '—' }}</td>
+                  <td class="px-4 py-2.5 text-sm text-black">{{ item.brand || '—' }}</td>
+                  <td class="px-4 py-2.5 text-sm text-black">{{ item.model || '—' }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <dl v-if="contract.productSnapshot || contract.prsClosingOutcome" class="grid gap-4 px-8 py-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div v-if="contract.productSnapshot">
+            <dt class="text-sm font-semibold">Product Category</dt>
+            <dd class="font-montserrat">{{ contract.productSnapshot.category }}</dd>
+          </div>
+          <div v-if="contract.productSnapshot?.manufacturer">
+            <dt class="text-sm font-semibold">Manufacturer</dt>
+            <dd class="font-montserrat">{{ contract.productSnapshot.manufacturer }}</dd>
+          </div>
+          <div v-if="contract.productSnapshot?.model">
+            <dt class="text-sm font-semibold">Model</dt>
+            <dd class="font-montserrat">{{ contract.productSnapshot.model }}</dd>
+          </div>
+          <div v-if="contract.prsClosingOutcome">
+            <dt class="text-sm font-semibold">PRS Closing Outcome</dt>
+            <dd class="font-montserrat">{{ contract.prsClosingOutcome }}</dd>
+          </div>
+        </dl>
       </div>
 
       <!-- Edit mode grid -->
@@ -279,14 +361,34 @@ onClickOutside(suggestionsContainer, () => {
           />
           <p v-if="touched.sbuNumber && !editForm.sbuNumber" class="text-xs text-red-500">SBU number is required.</p>
         </div>
+
+        <!-- Equipment / Machine Name, Brand, Model (Repeatable Rows) -->
+        <EquipmentItemsInput
+          v-model="editForm.equipmentItems"
+          :required="false"
+        />
       </div>
     </div>
 
     <!-- Section 3: Schedule & Location -->
     <div class="bg-white border border-black/[0.08] rounded-xl p-8 shadow-sm">
       <h3 class="text-[10px] font-bold text-brand-navy/60 uppercase tracking-widest border-b border-black/[0.05] pb-3 mb-6">Schedule & Location</h3>
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
-        
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
+
+        <!-- SBSI Branch -->
+        <div class="flex flex-col gap-1.5">
+          <label class="text-xs font-semibold text-black/50">SBSI Branch</label>
+          <p v-if="!isEditing" class="text-[15px] font-medium text-black mt-0.5">{{ contract.sbsiBranch || 'Main Office' }}</p>
+          <template v-else>
+            <FormSelect
+              v-model="editForm.sbsiBranch"
+              :options="sbsiBranches"
+              placeholder="Select branch"
+              class="mt-1"
+            />
+          </template>
+        </div>
+
         <!-- Region -->
         <div class="flex flex-col gap-1.5">
           <label class="text-xs font-semibold text-black/50">

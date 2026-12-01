@@ -14,11 +14,28 @@ Route::middleware(['internal.secret'])->group(function () {
 
     // Feature 4: Analytics — descriptive metrics snapshot for analytics-service.
     Route::get('/internal/metrics/vendors', [\App\Http\Controllers\Api\V1\Internal\InternalMetricsController::class, 'vendors']);
+
+    // SERMS Integration (1.2): Vendor TIN/name lookup & suggested vendor intake.
+    Route::get('/internal/vendors/lookup', [\App\Http\Controllers\Api\V1\Internal\InternalVendorController::class, 'lookup']);
+    Route::get('/vendor/lookup', [\App\Http\Controllers\Api\V1\Internal\InternalVendorController::class, 'lookup']);
+    Route::post('/internal/vendors/suggest', [\App\Http\Controllers\Api\V1\Internal\InternalVendorController::class, 'suggestFromSerms']);
+
+    // PRS Integration (2.2): Internal proxy routes for contract-management
+    Route::get('/internal/prs/institutions', [\App\Http\Controllers\Api\V1\PrsInstitutionIntegrationController::class, 'institutions']);
+    Route::get('/internal/prs/locations', [\App\Http\Controllers\Api\V1\PrsInstitutionIntegrationController::class, 'locations']);
+    Route::post('/internal/prs/institutions/sync', [\App\Http\Controllers\Api\V1\PrsInstitutionIntegrationController::class, 'sync']);
 });
 
 // Integration Endpoint for retrieving SBSI customer details
 Route::get('/integration/customers', [\App\Http\Controllers\Api\V1\IntegrationCustomerController::class, 'index'])
     ->middleware('auth.integration.secret');
+
+// PRS Integration (2.2): Institution & Location Synchronization
+Route::prefix('/integrations/v1/prs')->middleware(['auth.integration.secret', 'throttle:60,1'])->group(function () {
+    Route::get('/institutions', [\App\Http\Controllers\Api\V1\PrsInstitutionIntegrationController::class, 'institutions']);
+    Route::get('/locations', [\App\Http\Controllers\Api\V1\PrsInstitutionIntegrationController::class, 'locations']);
+    Route::post('/institutions/sync', [\App\Http\Controllers\Api\V1\PrsInstitutionIntegrationController::class, 'sync']);
+});
 
 Route::middleware(['auth.internal'])->group(function () {
 
@@ -80,6 +97,20 @@ Route::middleware(['auth.internal'])->group(function () {
 
     // Vendor eligibility lookup (for integration with other systems)
     Route::get('/vendors/{code}/eligibility', \App\Http\Controllers\Api\V1\VendorEligibilityController::class)
+        ->middleware('permission:cms.partners.view');
+
+    // SERMS Integration (1.2): Onboarding review for SERMS-submitted suggested vendors
+    Route::get('/suggested-vendors', [\App\Http\Controllers\Api\V1\SuggestedVendorController::class, 'index'])
+        ->middleware('permission:cms.partners.view');
+    Route::post('/suggested-vendors/{id}/approve', [\App\Http\Controllers\Api\V1\SuggestedVendorController::class, 'approve'])
+        ->middleware('permission:cms.partners.create');
+    Route::post('/suggested-vendors/{id}/reject', [\App\Http\Controllers\Api\V1\SuggestedVendorController::class, 'reject'])
+        ->middleware('permission:cms.partners.edit');
+
+    // SERMS Integration (1.1b): Related reimbursement history per supplier / business partner
+    Route::get('/suppliers/{id}/reimbursements', \App\Http\Controllers\Api\V1\VendorReimbursements\IndexController::class)
+        ->middleware('permission:cms.partners.view');
+    Route::get('/partners/{id}/reimbursements', \App\Http\Controllers\Api\V1\VendorReimbursements\IndexController::class)
         ->middleware('permission:cms.partners.view');
 
 });

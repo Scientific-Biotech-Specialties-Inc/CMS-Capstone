@@ -19,11 +19,12 @@ return Application::configure(basePath: dirname(__DIR__))
             'permission'      => \App\Http\Middleware\HasPermission::class,
             'role'            => \App\Http\Middleware\HasRole::class,
             'internal.secret' => \App\Http\Middleware\ValidateInternalSecret::class,
+            'prs.auth'        => \App\Http\Middleware\AuthenticatePrsIntegration::class,
         ]);
         $middleware->encryptCookies(except: [
             'session_id',
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {
-        //
+        $exceptions->shouldRenderJsonWhen(fn (\Illuminate\Http\Request $request, \Throwable $e) => $request->is('api/*') || $request->expectsJson());
     })->create();

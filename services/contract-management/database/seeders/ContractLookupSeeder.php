@@ -15,6 +15,7 @@ class ContractLookupSeeder extends Seeder
             'Supply Contract',
             'Equipment Lease',
             'Equipment Maintenance',
+            'Field Service',
         ];
 
         foreach ($categories as $name) {
@@ -39,7 +40,7 @@ class ContractLookupSeeder extends Seeder
             );
         }
 
-        $approvalStatuses = ['Pending', 'Approved', 'Rejected'];
+        $approvalStatuses = ['Draft', 'Pending', 'Approved', 'Rejected'];
 
         foreach ($approvalStatuses as $name) {
             DB::table('contract_approval_statuses')->updateOrInsert(

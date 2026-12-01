@@ -1,7 +1,28 @@
 import { createApp } from 'vue'
+import '@fontsource/poppins/400.css'
+import '@fontsource/poppins/500.css'
+import '@fontsource/poppins/600.css'
+import '@fontsource/poppins/700.css'
+import '@fontsource/montserrat/300.css'
+import '@fontsource/montserrat/400.css'
+import '@fontsource/montserrat/400-italic.css'
+import '@fontsource/montserrat/500.css'
+import '@fontsource/montserrat/600.css'
+import '@fontsource/montserrat/700.css'
 import './style.css'
 import App from './App.vue'
 import router from './router'
+
+const loadingMsg = document.getElementById('loading-message')
+if (loadingMsg) {
+  setTimeout(() => {
+    loadingMsg.style.opacity = '0'
+    setTimeout(() => {
+      loadingMsg.innerText = 'Loading Modules...'
+      loadingMsg.style.opacity = '1'
+    }, 300)
+  }, 1500)
+}
 
 // Intercept mangled auth callbacks from proxy before Vue Router even boots
 if (window.location.href.includes('auth/callback')) {

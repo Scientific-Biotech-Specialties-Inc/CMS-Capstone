@@ -51,9 +51,12 @@ const emit = defineEmits<{
           </DropdownMenuContent>
         </DropdownMenu>
       </template>
-      <Button v-else-if="!contractType.draft_workflow" variant="outline" size="sm" @click="emit('create')">
-        <Plus class="size-4" /> Create Workflow
-      </Button>
+      <template v-else-if="!contractType.draft_workflow">
+        <span class="rounded-full border border-amber-200/60 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700">No Workflow</span>
+        <Button variant="outline" size="sm" @click="emit('create')">
+          <Plus class="size-4" /> Create Workflow
+        </Button>
+      </template>
     </div>
   </li>
 </template>

@@ -30,11 +30,24 @@ class Contract extends Model
         'item_code',
         'description',
         'serial_number',
+        'sbsi_branch',
+        'equipment_name',
+        'brand',
+        'model',
+        'equipment_items',
         'region_id',
         'start_date',
         'end_date',
+        'contract_value',
         'created_by',
         'prs_activity_id',
+        'source_system',
+        'source_reference_id',
+        'supporting_expense_summary',
+        'product_id',
+        'product_snapshot',
+        'prs_institution_id',
+        'prs_branch_id',
         'notify_manager_count',
         'rejection_reason',
         'execution_required',
@@ -50,11 +63,24 @@ class Contract extends Model
         'description' => EncryptedCast::class,
         'start_date' => 'date',
         'end_date' => 'date',
+        'contract_value' => 'decimal:2',
         'prs_activity_id' => 'integer',
+        'product_snapshot' => 'array',
+        'equipment_items' => 'array',
         'execution_required' => 'boolean',
         'revision_paused_at' => 'datetime',
         'internal_approved_at' => 'datetime',
+        'supporting_expense_summary' => 'array',
     ];
+
+    public function scopeActive($query)
+    {
+        return $query->where('approval_status_id', 2)
+            ->where(function ($q) {
+                $q->whereNull('end_date')
+                    ->orWhere('end_date', '>=', now()->toDateString());
+            });
+    }
 
     public static function generateUniqueContractCode(): string
     {
@@ -108,6 +134,11 @@ class Contract extends Model
     public function region(): BelongsTo
     {
         return $this->belongsTo(ContractRegion::class, 'region_id', 'region_id');
+    }
+
+    public function product(): BelongsTo
+    {
+        return $this->belongsTo(Product::class, 'product_id', 'id');
     }
 
     public function documents(): HasMany
