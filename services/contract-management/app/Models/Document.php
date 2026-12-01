@@ -44,6 +44,7 @@ class Document extends BaseDocument
         'uploaded_at',
         'scan_status',
         'scan_result',
+        'file_status',
         'doc_category',
         'signature_method',
         'replaces_document_id',
@@ -55,6 +56,15 @@ class Document extends BaseDocument
         'uploaded_at' => 'datetime',
         'signature_evidence' => 'array',
     ];
+
+    public function hasFileOnDisk(?string $disk = null): bool
+    {
+        if (!$this->file_path) {
+            return false;
+        }
+        $resolved = $disk ?? config('filesystems.default', 'local');
+        return \Illuminate\Support\Facades\Storage::disk($resolved)->exists($this->file_path);
+    }
 
     public function contract()
     {

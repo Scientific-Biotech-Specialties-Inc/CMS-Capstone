@@ -52,6 +52,22 @@ function Invoke-SmokeTests {
     }
 }
 
+function Assert-ContractStorageMount {
+    param([string]$Group, [switch]$WarnOnly)
+
+    $mountJson = az containerapp show -g $Group -n contract-management `
+        --query "properties.template.containers[0].volumeMounts[?mountPath=='/var/www/html/storage/app']" -o json | ConvertFrom-Json
+    $volJson = az containerapp show -g $Group -n contract-management `
+        --query "properties.template.volumes[?storageType=='AzureFile']" -o json | ConvertFrom-Json
+    $ok = ($mountJson -and @($mountJson).Count -gt 0 -and $volJson -and @($volJson).Count -gt 0)
+    if (-not $ok) {
+        $msg = "contract-management is missing an AzureFile volume mount at /var/www/html/storage/app; rolling out would wipe uploaded PDFs."
+        if ($WarnOnly) { Write-Warning $msg } else { throw $msg }
+    } else {
+        Write-Host "Storage guard OK: contract-management mounts AzureFile ($($volJson[0].storageName)) at /var/www/html/storage/app."
+    }
+}
+
 $fqdn = az containerapp show -g $ResourceGroup -n cms-web --query properties.configuration.ingress.fqdn -o tsv
 if (-not $fqdn) {
     throw "Could not resolve cms-web FQDN in resource group '$ResourceGroup'. Run 'az login' first."
@@ -63,11 +79,17 @@ if ($RevertOnly) {
         Write-Host "Setting min-replicas=0 on $app..."
         az containerapp update -g $ResourceGroup -n $app --min-replicas 0 -o none
     }
-    Write-Host "`nAll 7 apps reverted to min-replicas=0."
+    $clamExists = az containerapp show -g $ResourceGroup -n clamav --query name -o tsv 2>$null
+    if ($clamExists) {
+        Write-Host "Setting min-replicas=0 on clamav..."
+        az containerapp update -g $ResourceGroup -n clamav --min-replicas 0 -o none
+    }
+    Write-Host "`nAll apps reverted to min-replicas=0."
     exit 0
 }
 
 if (-not $SmokeOnly) {
+    Assert-ContractStorageMount -Group $ResourceGroup
     if (-not $Sha) {
         $Sha = (git rev-parse HEAD).Trim()
         Write-Host "Using local HEAD SHA: $Sha"
@@ -91,6 +113,7 @@ if (-not $SmokeOnly) {
     }
 }
 
+Assert-ContractStorageMount -Group $ResourceGroup -WarnOnly:([bool]$SmokeOnly)
 Invoke-SmokeTests -BaseUrl $baseUrl
 
 Write-Host @"

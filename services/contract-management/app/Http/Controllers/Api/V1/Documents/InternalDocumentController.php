@@ -45,13 +45,14 @@ final class InternalDocumentController extends Controller
 
         $documents = Document::where('contract_id', $numericId)
             ->whereIn('scan_status', $allowedStatuses)
-            ->get(['_id', 'file_name', 'file_type']);
+            ->get(['_id', 'file_name', 'file_type', 'file_path']);
 
         return response()->json([
             'data' => $documents->map(fn ($d) => [
-                'document_id' => (string) $d->getKey(),
-                'file_name'   => $d->file_name,
-                'file_type'   => $d->file_type,
+                'document_id'    => (string) $d->getKey(),
+                'file_name'      => $d->file_name,
+                'file_type'      => $d->file_type,
+                'file_available' => $d->hasFileOnDisk(),
             ])->values(),
         ]);
     }

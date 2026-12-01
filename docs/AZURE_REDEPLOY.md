@@ -137,3 +137,23 @@ Smoke check routes (must all return HTTP `200`, tested twice to separate cold st
 - **ClamAV is omitted by default** — document uploads succeed with a `scan_warning` flag.
 - **Brevo free-tier email trap** — keep seeded contract end dates >1 year in the future so expiry schedulers do not send emails to fake addresses.
 - **Updating `:latest` without a new tag** — always deploy by `:<sha>` (or pass `--revision-suffix`) so ACA pulls the new image.
+
+## 8. Persistent Contract Storage & Share Snapshots
+
+`contract-management` stores uploaded PDFs/DOCX files under `/var/www/html/storage/app` (`private/` and `public/`). An ephemeral container disk loses every uploaded file whenever a new revision deploys.
+
+1. **Required Azure Files Mount (`contract-files` -> `/var/www/html/storage/app`):**
+   - Storage account `sbsicmsfiles01` (`Standard_LRS`, `contract-files` share) registered on the ACA environment and mounted on `contract-management`.
+   - `entrypoint.sh` verifies `.storage-sentinel` writability on production boot (`STORAGE_CHECK=OK`), and `scripts/deploy-azure.ps1` aborts non-smoke rollouts if the `AzureFile` mount is missing.
+2. **Audit / Prune Stale Records:**
+   ```powershell
+   az containerapp exec -g rg-capstone -n contract-management --command "php artisan documents:audit"
+   az containerapp exec -g rg-capstone -n contract-management --command "php artisan documents:audit --fix --hours=24"
+   ```
+3. **Create & Restore Azure Files Share Snapshots:**
+   ```powershell
+   $key = az storage account keys list -g rg-capstone -n sbsicmsfiles01 --query "[0].value" -o tsv
+   az storage share snapshot --name contract-files --account-name sbsicmsfiles01 --account-key $key
+   # To inspect / restore a file from snapshot <SNAPSHOT_TIME>:
+   az storage file list --share-name contract-files --snapshot <SNAPSHOT_TIME> --account-name sbsicmsfiles01 --account-key $key -o table
+   ```

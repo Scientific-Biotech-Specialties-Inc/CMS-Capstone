@@ -125,6 +125,8 @@ class ContractController extends Controller
                 'file_type'    => $d->file_type,
                 'file_size'    => $d->file_size,
                 'document_url' => $d->document_url,
+                'file_available' => $d->hasFileOnDisk(),
+                'file_status'  => $d->file_status,
                 'doc_category' => $d->doc_category,
                 'replaces_document_id' => $d->replaces_document_id,
                 'is_current_draft' => !$contract->signed_document_id && (string) $d->getKey() === $contract->execution_draft_id,

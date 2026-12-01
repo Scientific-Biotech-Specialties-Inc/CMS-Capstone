@@ -193,6 +193,8 @@ function mapApiContract(d: any, currentUserId: number | null, firstName?: string
       isCurrentDraft: doc.is_current_draft,
       isPrimary: doc.is_primary,
       signerName: doc.signer_name,
+      fileAvailable: doc.file_available,
+      fileStatus: doc.file_status,
     })),
     prsActivityId: d.prs_activity_id ? Number(d.prs_activity_id) : undefined,
     sourceSystem: d.source_system ?? null,

@@ -35,6 +35,20 @@ fi
 if [ "$APP_ENV" = "production" ]; then
     php artisan config:clear 2>/dev/null || true
     php artisan migrate --force --no-interaction 2>/dev/null || true
+    if php -r '
+        $dir = getcwd() . "/storage/app/private";
+        @mkdir($dir, 0775, true);
+        $f = $dir . "/.storage-sentinel";
+        $v = (string) microtime(true);
+        if (@file_put_contents($f, $v) === false || @file_get_contents($f) !== $v) {
+            fwrite(STDERR, "ERROR: storage/app/private is not writable or readable!\n");
+            exit(1);
+        }
+    '; then
+        echo "STORAGE_CHECK=OK"
+    else
+        echo "STORAGE_CHECK=FAILED" >&2
+    fi
 fi
 
 exec "$@"

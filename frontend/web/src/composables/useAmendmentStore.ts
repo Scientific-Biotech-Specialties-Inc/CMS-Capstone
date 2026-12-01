@@ -149,8 +149,9 @@ export function useAmendmentStore() {
         })
       }
 
-      // Invalidate version history to force fetch next time
+      // Invalidate version history and contract cache so fresh docs/details load next
       delete versionHistory.value[updated.contractId]
+      invalidateContracts()
 
       return true
     } catch (err) {

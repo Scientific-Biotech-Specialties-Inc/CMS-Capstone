@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, FileText, Download, ExternalLink, Loader2, Printer, Menu, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, RotateCcw } from 'lucide-vue-next'
+import { ArrowLeft, FileText, Download, ExternalLink, Loader2, Printer, Menu, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, RotateCcw, AlertCircle } from 'lucide-vue-next'
 import { useApiCache } from '@/composables/useApiCache'
 import { useAuth } from '@/composables/useAuth'
 import { setBreadcrumbTitle } from '@/composables/useBreadcrumbs'
@@ -30,6 +30,7 @@ watchEffect(() => {
   }
 })
 const pdfBlobUrl = ref('')
+const fileMissingError = ref('')
 
 // DOCX state
 const docxHtml = ref('')
@@ -140,6 +141,11 @@ const document = computed(() => {
 
 async function fetchFileBlob() {
   if (!docId) return
+  if (document.value?.fileAvailable === false || document.value?.fileStatus === 'missing') {
+    fileMissingError.value = 'This document file is missing from persistent storage and needs to be re-uploaded.'
+    return
+  }
+  fileMissingError.value = ''
   loadingFile.value = true
   try {
     const res = await fetch(`${apiBase}/documents/${docId}/file`, {
@@ -171,10 +177,12 @@ async function fetchFileBlob() {
         }
       }
     } else {
-      console.error('Failed to fetch file from API')
+      fileMissingError.value = res.status === 404
+        ? 'This document file is missing from persistent storage and needs to be re-uploaded.'
+        : 'Unable to load this document file right now.'
     }
-  } catch (err) {
-    console.error('Error fetching file blob:', err)
+  } catch {
+    fileMissingError.value = 'Unable to reach storage to load this document file.'
   } finally {
     loadingFile.value = false
   }
@@ -440,6 +448,22 @@ function printFile() {
           <FileText class="w-12 h-12 text-black/20" />
           <p class="text-sm font-semibold text-black/55">Document not found</p>
           <p class="text-xs text-black/35">The requested document is not attached to this contract.</p>
+        </div>
+
+        <!-- Storage file missing / unreachable -->
+        <div v-else-if="fileMissingError" class="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
+          <div class="w-14 h-14 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600">
+            <AlertCircle class="w-7 h-7" />
+          </div>
+          <p class="text-base font-semibold text-slate-800">Document File Unavailable</p>
+          <p class="text-xs text-slate-500 max-w-md font-montserrat leading-relaxed">{{ fileMissingError }}</p>
+          <button
+            type="button"
+            @click="router.push(backPath)"
+            class="mt-2 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-brand-navy text-white text-xs font-semibold hover:bg-brand-dark transition-colors"
+          >
+            <ArrowLeft class="w-3.5 h-3.5" /> Back to Contract
+          </button>
         </div>
 
         <!-- ── PDF viewer ── -->
