@@ -11,10 +11,16 @@ final class GeminiClientTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $_ENV['GEMINI_API_KEY'] = 'test-key';
+        $_ENV['GEMINI_API_KEY'] = $_SERVER['GEMINI_API_KEY'] = 'test-key';
+        $_ENV['GEMINI_MODEL_PRIMARY'] = $_SERVER['GEMINI_MODEL_PRIMARY'] = 'gemini-2.5-flash-lite';
+        $_ENV['GEMINI_MODEL_FALLBACK'] = $_SERVER['GEMINI_MODEL_FALLBACK'] = 'gemini-2.5-flash';
+        $_ENV['GEMINI_EMBEDDING_MODEL'] = $_SERVER['GEMINI_EMBEDDING_MODEL'] = 'gemini-embedding-001';
         putenv('GEMINI_API_KEY=test-key');
         putenv('GEMINI_MODEL_PRIMARY=gemini-2.5-flash-lite');
         putenv('GEMINI_MODEL_FALLBACK=gemini-2.5-flash');
+        putenv('GEMINI_EMBEDDING_MODEL=gemini-embedding-001');
+        putenv('GEMINI_BASE_URL');
+        unset($_ENV['GEMINI_BASE_URL'], $_SERVER['GEMINI_BASE_URL']);
     }
 
     public function test_generate_json_uses_primary_model_when_it_succeeds(): void
@@ -104,5 +110,25 @@ final class GeminiClientTest extends TestCase
         $this->assertNull($client->embed('some text'));
 
         Http::assertNothingSent();
+    }
+
+    public function test_uses_custom_gemini_base_url_when_configured(): void
+    {
+        $_ENV['GEMINI_BASE_URL'] = $_SERVER['GEMINI_BASE_URL'] = 'https://gemini-proxy.example.test/v1beta/';
+        putenv('GEMINI_BASE_URL=https://gemini-proxy.example.test/v1beta/');
+
+        Http::fake([
+            'https://gemini-proxy.example.test/v1beta/models/gemini-embedding-001:embedContent*' => Http::response([
+                'embedding' => ['values' => [0.5]],
+            ], 200),
+        ]);
+
+        try {
+            $client = new GeminiClient();
+            $this->assertSame([0.5], $client->embed('hello'));
+        } finally {
+            putenv('GEMINI_BASE_URL');
+            unset($_ENV['GEMINI_BASE_URL'], $_SERVER['GEMINI_BASE_URL']);
+        }
     }
 }
