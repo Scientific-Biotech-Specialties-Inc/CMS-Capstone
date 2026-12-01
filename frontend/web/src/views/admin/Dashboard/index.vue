@@ -104,9 +104,9 @@ function normalizeRole(roleName: string): Role {
 
 async function fetchAdminDashboard() {
   loading.value = true
-  const authApiUrl = import.meta.env.VITE_AUTH_API_URL || 'http://localhost:8000/api'
-  const contractApiUrl = import.meta.env.VITE_CONTRACT_API_URL || 'http://localhost:8002/api'
-  const vendorApiUrl = import.meta.env.VITE_VENDOR_API_URL || 'http://localhost:8001/api'
+  const authApiUrl = import.meta.env.VITE_AUTH_API_URL || '/api'
+  const contractApiUrl = import.meta.env.VITE_CONTRACT_API_URL || '/api/contract'
+  const vendorApiUrl = import.meta.env.VITE_VENDOR_API_URL || '/api/vendor'
   const token = authState.token
 
   try {

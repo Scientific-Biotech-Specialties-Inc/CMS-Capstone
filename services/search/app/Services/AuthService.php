@@ -11,7 +11,18 @@ class AuthService
 
     public function __construct()
     {
-        $this->baseUrl = config('services.auth.url', env('AUTH_SERVICE_URL', 'http://auth-service:8000/api'));
+        $this->baseUrl = self::resolveAuthBaseUrl();
+    }
+
+    public static function resolveAuthBaseUrl(): string
+    {
+        $raw = trim((string) (config('services.auth.url') ?: env('AUTH_SERVICE_URL') ?: 'https://sbsi.tech'));
+        $trimmed = rtrim($raw, '/');
+        if ($trimmed === '') {
+            return 'https://sbsi.tech/api';
+        }
+
+        return str_ends_with($trimmed, '/api') ? $trimmed : "{$trimmed}/api";
     }
 
     public function verifyToken(string $token): ?array
@@ -20,6 +31,7 @@ class AuthService
             $response = Http::withHeaders([
                 'Accept' => 'application/json',
                 'X-Internal-Service' => 'search',
+                'X-Internal-Secret' => (string) env('INTERNAL_SERVICE_SECRET', ''),
             ])->post("{$this->baseUrl}/internal/verify-token", [
                 'token' => $token,
             ]);

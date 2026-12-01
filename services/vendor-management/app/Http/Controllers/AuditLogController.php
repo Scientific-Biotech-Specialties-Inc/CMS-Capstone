@@ -22,7 +22,7 @@ class AuditLogController extends Controller
                 'Accept'             => 'application/json',
                 'Authorization'      => 'Bearer ' . $token,
                 'X-Internal-Service' => 'vendor-management',
-            ])->timeout(3)->get(env('AUTH_SERVICE_URL', 'http://auth-service:8000/api') . '/admin/users', [
+            ])->timeout(3)->get(\App\Services\AuthService::resolveAuthBaseUrl() . '/admin/users', [
                 'per_page' => 100
             ]);
 

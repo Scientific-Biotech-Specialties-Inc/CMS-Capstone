@@ -19,7 +19,7 @@ $origins = array_values(array_unique(array_filter(array_map(
     'trim',
     explode(',', (string) env(
         'CORS_ALLOWED_ORIGINS',
-        'http://localhost:5001,http://127.0.0.1:5001,http://localhost:5173,http://127.0.0.1:5173'
+        'https://sbsi.tech,http://localhost:5001,http://127.0.0.1:5001,http://localhost:5173,http://127.0.0.1:5173'
     ))
 ))));
 

@@ -19,7 +19,7 @@ CI (`.github/workflows/deploy.yml`) builds and pushes 7 images on every `main` p
 **Critical proxy rule (`frontend/web/nginx.conf.template`):**
 - `cms-web` auto-detects `INTERNAL_DOMAIN` from `/etc/resolv.conf` `search` domain at boot and proxies to `http://<service-name>${INTERNAL_DOMAIN}:80`.
 - Therefore every backend ACA app **must keep its exact service name** (`vendor-management`, `contract-management`, `search`, `notification`, `ai-service`, `analytics-service`) and have **internal ingress enabled with `--target-port 8000`** (ACA exposes internal HTTP on port `80`).
-- Also route `/api/*` and `/api/auth` through the shared Auth gateway if `auth-service` fronts `/`, or point `AUTH_SERVICE_URL` on each Laravel app to `http://auth-service.<internal-domain>/api` (or the public auth URL).
+- In production, the central Front Door (`auth-proxy` at `https://sbsi.tech`) routes `/cms/` and `/api/{vendor,contract,search,notification,ai,analytics}/` to `cms-web`. After rotating CMS to a new Azure Student subscription, either share the new `cms-web` FQDN so the central maintainer runs `.\scripts\deploy.ps1 -SyncProxy`, or bind `cms.sbsi.tech` to `cms-web`.
 
 ## 2. Why `deploy.yml` Fails at Azure Login (No Entra ID Access)
 
@@ -38,7 +38,7 @@ CI (`.github/workflows/deploy.yml`) builds and pushes 7 images on every `main` p
 3. **MongoDB Atlas** (`MONGODB_URI` + `MONGODB_DATABASE` for `contract-management`, `vendor-management`, `analytics-service`).
 4. **Redis** (required by `notification` SSE Pub/Sub, queues, cache).
 5. **Meilisearch** (`MEILISEARCH_HOST`, `MEILISEARCH_KEY` for `search` and `contract-management`).
-6. **Auth Service (`auth-service`)**: must be reachable at `AUTH_SERVICE_URL` for JWT/session verification and role lookups.
+6. **Auth Service (`https://sbsi.tech`)**: must be reachable at `AUTH_SERVICE_URL` for token verification (`POST /api/internal/verify-token` — Passport `RS256` tokens do not carry `permissions`) and role/user lookups.
 
 ### ACA Environment + App Creation
 ```powershell
@@ -76,9 +76,11 @@ Set these on each backend app via `az containerapp update -g $RG -n <app> --set-
   - `APP_DEBUG=false`
   - `APP_KEY=base64:...` (unique or shared 32-byte key)
   - `PHP_CLI_SERVER_WORKERS=4` (prevents single-threaded `php artisan serve` request queuing)
-  - `INTERNAL_SERVICE_SECRET=<shared-secret>` (must match across all services + `auth-service`)
-  - `FIELD_ENCRYPTION_KEY=<shared-base64-key>` (for `vendor-management`, `contract-management`, `notification`, `analytics-service`)
-  - `AUTH_SERVICE_URL=http://auth-service.<internal-domain>/api` (or live auth API URL)
+  - `INTERNAL_SERVICE_SECRET=<shared-secret>` (must match across all services + `auth-api`)
+  - `INTERNAL_ENCRYPTION_KEY=<shared-32-char-aes-key>` (central inter-service encryption key; keep separate from `FIELD_ENCRYPTION_KEY`)
+  - `FIELD_ENCRYPTION_KEY=<shared-base64-key>` (CMS-only DB column encryption key — never overwrite with `INTERNAL_ENCRYPTION_KEY`)
+  - `AUTH_SERVICE_URL=https://sbsi.tech` (permanent Front Door; CMS auto-normalizes `/api` when omitted)
+  - `FRONTEND_URL=https://sbsi.tech` (allowed CORS origin; `https://sbsi.tech` is also in default `CORS_ALLOWED_ORIGINS`)
   - `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`
 - **`contract-management`:**
   - `DB_CONNECTION=mysql`, `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`

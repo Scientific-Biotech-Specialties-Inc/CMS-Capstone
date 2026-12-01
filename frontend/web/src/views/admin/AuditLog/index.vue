@@ -24,7 +24,7 @@ const dateFilter   = ref('')
 const currentPage  = ref(1)
 const PAGE_SIZE    = 15
 
-const contractApiUrl = import.meta.env.VITE_CONTRACT_API_URL || 'http://localhost:8002/api'
+const contractApiUrl = import.meta.env.VITE_CONTRACT_API_URL || '/api/contract'
 
 async function fetchAuditLogs() {
   const { state } = useAuth()

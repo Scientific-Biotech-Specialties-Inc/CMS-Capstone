@@ -479,7 +479,7 @@ const vendorOptions = ref<VendorOption[]>([])
 
 async function fetchPartnerNames() {
   try {
-    const apiBase = import.meta.env.VITE_VENDOR_API_URL || 'http://localhost:8001/api'
+    const apiBase = import.meta.env.VITE_VENDOR_API_URL || '/api/vendor'
     const headers = {
       'Authorization': `Bearer ${authState.token || ''}`,
       'Accept': 'application/json'
