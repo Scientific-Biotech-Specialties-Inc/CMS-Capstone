@@ -45,8 +45,10 @@ const formattedTime = computed(() =>
   now.value.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 )
 
-const { state: authState, hasPermission } = useAuth()
+const { state: authState, role, hasPermission } = useAuth()
 const userFirstName = computed(() => (authState.user as any)?.profile?.first_name || authState.user?.first_name || 'Admin')
+const canViewUsers = computed(() => ['Admin', 'Super Admin'].includes(role.value || ''))
+const canViewAuditLogs = computed(() => ['Admin', 'Super Admin'].includes(role.value || '') || hasPermission('cms.audit.view') || hasPermission('view-audit-logs'))
 
 // ── Tabs ─────────────────────────────────────────────────────────────
 type Tab = 'overview' | 'diagnostic' | 'predictive' | 'margins'
@@ -113,39 +115,43 @@ async function fetchAdminDashboard() {
     // 1. Fetch contracts through API cache
     await fetchDashboard()
 
-    // 2. Fetch users list
-    const usersRes = await fetch(`${authApiUrl}/admin/users?per_page=100`, {
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'X-Session-ID': localStorage.getItem('session_id') || '',
-        'Accept': 'application/json'
-      }
-    })
-    if (usersRes.ok) {
-      const data = await usersRes.json()
-      if (data.data) {
-        users.value = data.data.map((u: any) => ({
-          id: u.id.toString(),
-          name: `${u.profile?.first_name || ''} ${u.profile?.last_name || ''}`.trim() || u.email,
-          email: u.email,
-          role: normalizeRole(u.profile?.role?.name || 'Unknown'),
-          status: (u.is_active ? 'Active' : 'Inactive') as Status,
-          createdAt: u.created_at ?? null,
-        }))
+    // 2. Fetch users list (Admin / Super Admin only; CEO does not hold user-management permission)
+    if (canViewUsers.value) {
+      const usersRes = await fetch(`${authApiUrl}/admin/users?per_page=100`, {
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'X-Session-ID': localStorage.getItem('session_id') || '',
+          'Accept': 'application/json'
+        }
+      })
+      if (usersRes.ok) {
+        const data = await usersRes.json()
+        if (data.data) {
+          users.value = data.data.map((u: any) => ({
+            id: u.id.toString(),
+            name: `${u.profile?.first_name || ''} ${u.profile?.last_name || ''}`.trim() || u.email,
+            email: u.email,
+            role: normalizeRole(u.profile?.role?.name || 'Unknown'),
+            status: (u.is_active ? 'Active' : 'Inactive') as Status,
+            createdAt: u.created_at ?? null,
+          }))
+        }
       }
     }
 
-    // 3. Fetch audit logs (latest 5)
-    const logsRes = await fetch(`${contractApiUrl}/audit-logs?per_page=5`, {
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Accept': 'application/json'
-      }
-    })
-    if (logsRes.ok) {
-      const data = await logsRes.json()
-      if (data.data) {
-        rawAuditLogs.value = data.data
+    // 3. Fetch audit logs (latest 5, only when permitted)
+    if (canViewAuditLogs.value) {
+      const logsRes = await fetch(`${contractApiUrl}/audit-logs?per_page=5`, {
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Accept': 'application/json'
+        }
+      })
+      if (logsRes.ok) {
+        const data = await logsRes.json()
+        if (data.data) {
+          rawAuditLogs.value = data.data
+        }
       }
     }
 

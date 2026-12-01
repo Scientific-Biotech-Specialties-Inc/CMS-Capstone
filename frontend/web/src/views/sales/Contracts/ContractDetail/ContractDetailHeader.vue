@@ -181,7 +181,7 @@ function daysDisplay(days: number) {
 
           <!-- Notify responsible role (Phase 7: manager-targeted legacy,
                role-aware "Nudge {Role}" for engine-routed contracts) -->
-          <button v-if="!isManager && !disabled && !isSnapshot && (contract.approvalStatus === 'Pending' || (isEngineRouted && !['Approved', 'Rejected', 'Draft'].includes(contract.approvalStatus)))" @click="$emit('notifyStep')"
+          <button v-if="!isManager && !hasActionableTask && !disabled && !isSnapshot && (contract.approvalStatus === 'Pending' || (isEngineRouted && !['Approved', 'Rejected', 'Draft'].includes(contract.approvalStatus)))" @click="$emit('notifyStep')"
             class="px-6 py-2.5 bg-white border border-brand-navy text-brand-navy rounded-lg text-sm font-semibold flex items-center gap-2 hover:bg-brand-navy/5 transition-colors shadow-sm">
             {{ nudgeLabel ?? 'Notify Manager' }}
           </button>
