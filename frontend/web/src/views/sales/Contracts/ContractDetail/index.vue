@@ -11,6 +11,7 @@ import { useApiCache, resolveCreatorName } from '@/composables/useApiCache'
 import { useHighRiskApproval } from '@/composables/useHighRiskApproval'
 import { useEmailPreferences } from '@/composables/useEmailPreferences'
 import { useCreateContractDraft } from '@/composables/useCreateContractDraft'
+import { useNotifications } from '@/composables/useNotifications'
 import { remainingDays } from '@/types/contract'
 import type { ContractApprovalStatus, ContractWorkflowStatus, ContractRegion, UploadedDoc, SupportingExpenseSummary } from '@/types/contract'
 import type { StoredContract } from '@/composables/useContractStore'
@@ -42,6 +43,7 @@ const canUseContractGenerator = computed(() => hasPermission('cms.ai.contract_ge
 const { success, error } = useToast()
 const { state: cacheState, fetchContracts, updateContractInCache, invalidateContracts, invalidateRequests } = useApiCache()
 const { draft, saveDraft, setGeneratedDoc } = useCreateContractDraft()
+const { notifications } = useNotifications()
 
 const id = route.params.id as string
 
@@ -634,7 +636,11 @@ async function handleApprove() {
     if (myTasks.value.length === 1) {
       await decide(id, myTasks.value[0].id, 'approved')
       success('Contract approved', `${contract.value.businessPartner}'s contract approval has been recorded.`)
-      await refreshExecution()
+      await Promise.all([
+        loadContract(),
+        refreshExecution(),
+        contract.value ? amendmentStore.fetchVersionHistory(contract.value.id, true) : Promise.resolve(),
+      ])
       return
     }
 
@@ -665,6 +671,9 @@ async function handleApprove() {
     updateContractInCache(id, mapApiToContract(data.data))
     success('Contract approved', `${contract.value.businessPartner}'s contract has been approved.`)
     loadLocalContract()
+    if (contract.value) {
+      await amendmentStore.fetchVersionHistory(contract.value.id, true)
+    }
   } catch (err) {
     error('Failed to approve', err instanceof Error ? err.message : 'Could not reach the server. Please try again.')
   } finally {
@@ -912,6 +921,35 @@ async function handleNotifyStep() {
 // ── Version History & Amendments ─────────────────────────────────────────────
 const showHistoryDrawer = ref(false)
 const expandedVersion = ref<number | null>(null)
+const loadingVersionHistory = computed(() =>
+  contract.value ? Boolean(amendmentStore.loadingVersionHistory.value[contract.value.id]) : false
+)
+
+async function openHistoryDrawer() {
+  showHistoryDrawer.value = true
+  if (!contract.value) return
+  await Promise.all([
+    loadContract(),
+    amendmentStore.fetchVersionHistory(contract.value.id, true),
+  ])
+}
+
+watch(
+  () => notifications.value[0]?.id,
+  (newTopId, oldTopId) => {
+    if (!newTopId || newTopId === oldTopId || !contract.value) return
+    const latest = notifications.value[0]
+    if (!latest) return
+    const matchesContract =
+      latest.contractId === null ||
+      String(latest.contractId) === contract.value.id ||
+      (contract.value.contractDbId !== undefined && String(latest.contractId) === String(contract.value.contractDbId))
+    if (matchesContract && (latest.type === 'contract' || latest.notifType?.includes('amendment') || latest.notifType?.includes('contract'))) {
+      void loadContract()
+      void amendmentStore.fetchVersionHistory(contract.value.id, true)
+    }
+  }
+)
 
 function selectSnapshot(version: number, date: string) {
   viewingSnapshotVersion.value = version
@@ -1139,7 +1177,7 @@ const activeSnapForDiff = computed(() => {
         @back="viewingSnapshotVersion !== null ? clearSnapshotMode(true) : router.push(backPath)"
         @edit="handleEditClick"
         @execution-action="handleExecutionAction"
-        @open-history="showHistoryDrawer = true"
+        @open-history="openHistoryDrawer"
         @save="triggerSaveEdit"
         @cancel="cancelEdit"
         @notify-step="handleNotifyStep"
@@ -1268,8 +1306,8 @@ const activeSnapForDiff = computed(() => {
     />
 
     <VersionHistoryDrawer
-      :key="String(showHistoryDrawer)"
       :open="showHistoryDrawer"
+      :loading="loadingVersionHistory"
       :snapshots="historicalSnapshots"
       :active-version="activeVersion"
       :active-snap-for-diff="activeSnapForDiff"

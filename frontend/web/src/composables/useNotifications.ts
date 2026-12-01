@@ -1,6 +1,7 @@
 import { ref, computed, watch } from 'vue'
 import { useAuth } from './useAuth'
 import { useApiCache } from './useApiCache'
+import { useAmendmentStore } from './useAmendmentStore'
 import { useToast } from './useToast'
 import { parseSseChunk } from '@/utils/sseParser'
 import type { Notification, NotifType } from '@/types/notification'
@@ -161,6 +162,7 @@ function ingestRealtimeNotification(raw: any): void {
 
   if (isContractEvent(mapped)) {
     useApiCache().refreshCachedInBackground()
+    useAmendmentStore().invalidateVersionHistory(mapped.contractId != null ? String(mapped.contractId) : undefined)
   }
 }
 
@@ -190,6 +192,7 @@ async function fetchNotifications(): Promise<void> {
 
       if (hasNewContractEvent) {
         useApiCache().refreshCachedInBackground()
+        useAmendmentStore().invalidateVersionHistory()
       }
     }
   } catch (e) {

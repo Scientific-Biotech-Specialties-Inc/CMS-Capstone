@@ -6,11 +6,27 @@ import { useAuth } from './useAuth'
 
 const amendments = ref<ContractAmendment[]>([])
 const versionHistory = ref<Record<string, ContractVersionSnapshot[]>>({})
+const loadingVersionHistory = ref<Record<string, boolean>>({})
 
 export function useAmendmentStore() {
   const { state: authState } = useAuth()
   const { updateContractInCache, invalidateContracts, state: cacheState } = useApiCache()
   const apiBase = import.meta.env.VITE_CONTRACT_API_URL as string
+
+  function invalidateVersionHistory(...contractKeys: Array<string | number | null | undefined>) {
+    const keys = contractKeys
+      .map(k => (k === null || k === undefined ? '' : String(k).trim()))
+      .filter(Boolean)
+    if (keys.length === 0) {
+      versionHistory.value = {}
+      return
+    }
+    const next = { ...versionHistory.value }
+    for (const key of keys) {
+      delete next[key]
+    }
+    versionHistory.value = next
+  }
 
   async function fetchAmendments(force = false) {
     if (amendments.value.length > 0 && !force) {
@@ -37,6 +53,7 @@ export function useAmendmentStore() {
     if (versionHistory.value[contractId] && !force) {
       return versionHistory.value[contractId]
     }
+    loadingVersionHistory.value = { ...loadingVersionHistory.value, [contractId]: true }
     try {
       const res = await fetch(`${apiBase}/contracts/${contractId}/versions`, {
         headers: {
@@ -46,11 +63,16 @@ export function useAmendmentStore() {
       })
       if (!res.ok) throw new Error('Failed to fetch version history')
       const json = await res.json()
-      versionHistory.value[contractId] = json.data ?? []
+      versionHistory.value = {
+        ...versionHistory.value,
+        [contractId]: json.data ?? [],
+      }
       return versionHistory.value[contractId]
     } catch (err) {
       console.error(err)
-      return []
+      return versionHistory.value[contractId] ?? []
+    } finally {
+      loadingVersionHistory.value = { ...loadingVersionHistory.value, [contractId]: false }
     }
   }
 
@@ -149,9 +171,10 @@ export function useAmendmentStore() {
         })
       }
 
-      // Invalidate version history and contract cache so fresh docs/details load next
-      delete versionHistory.value[updated.contractId]
+      // Invalidate version history and contract cache, then eagerly refresh versions
+      invalidateVersionHistory(updated.contractId, liveContract?.id, liveContract?.contractCode)
       invalidateContracts()
+      await fetchVersionHistory(updated.contractId, true)
 
       return true
     } catch (err) {
@@ -224,8 +247,10 @@ export function useAmendmentStore() {
   return {
     amendments,
     versionHistory,
+    loadingVersionHistory,
     fetchAmendments,
     fetchVersionHistory,
+    invalidateVersionHistory,
     createAmendment,
     approveAmendment,
     rejectAmendment,

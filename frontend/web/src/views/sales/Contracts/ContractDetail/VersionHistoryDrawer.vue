@@ -5,14 +5,17 @@ import { Button } from '@/components/ui/button'
 import type { ContractVersionSnapshot } from '@/types/contractAmendment'
 import type { VersionDiffResult } from '@/utils/versionHistoryDiff'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   open: boolean
+  loading?: boolean
   snapshots: ContractVersionSnapshot[]
   activeVersion: number
   activeSnapForDiff: Record<string, unknown> | null
   expandedVersion: number | null
   getVersionDiff: (snap: any) => VersionDiffResult
-}>()
+}>(), {
+  loading: false,
+})
 
 const emit = defineEmits<{
   close: []
@@ -86,10 +89,15 @@ onUnmounted(() => unlockScroll())
 
       <!-- Drawer Content -->
       <div class="flex-1 overflow-y-auto p-6 space-y-4">
+        <div v-if="loading && snapshots.length === 0" class="space-y-4 max-w-[360px] mx-auto" role="status" aria-label="Loading version history">
+          <div class="h-24 rounded-xl bg-slate-100 animate-pulse" />
+          <div class="h-20 rounded-xl bg-slate-100 animate-pulse" />
+        </div>
+
         <!-- Versions Timeline: same continuous-spine principle as the
              workflow tracker (shared vertical-timeline.css). Rails sit
              LAST in DOM so stagger indices align with the steps. -->
-        <div :key="String(open)" class="wf-timeline relative mx-auto w-full max-w-[360px] list-none space-y-6 pl-8">
+        <div v-else :key="String(open)" class="wf-timeline relative mx-auto w-full max-w-[360px] list-none space-y-6 pl-8">
           <!-- Current Active Version -->
           <div class="wf-step relative">
             <!-- Timeline dot -->
