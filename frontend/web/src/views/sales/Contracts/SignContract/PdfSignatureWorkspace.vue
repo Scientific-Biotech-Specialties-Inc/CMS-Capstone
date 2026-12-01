@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import VuePdfEmbed from 'vue-pdf-embed'
+import VuePdfEmbed from '@/lib/pdfViewer'
 import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, AlertCircle, CheckCircle2 } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { SIGNATURE_MIN_WIDTH, SIGNATURE_MAX_WIDTH, type SignaturePlacement } from '../ContractDetail/signDraftPdf'

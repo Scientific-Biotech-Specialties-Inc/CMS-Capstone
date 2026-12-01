@@ -5,7 +5,7 @@ import { ArrowLeft, FileText, Download, ExternalLink, Loader2, Printer, Menu, Ch
 import { useApiCache } from '@/composables/useApiCache'
 import { useAuth } from '@/composables/useAuth'
 import { setBreadcrumbTitle } from '@/composables/useBreadcrumbs'
-import VuePdfEmbed from 'vue-pdf-embed'
+import VuePdfEmbed from '@/lib/pdfViewer'
 import mammoth from 'mammoth'
 import DOMPurify from 'dompurify'
 
