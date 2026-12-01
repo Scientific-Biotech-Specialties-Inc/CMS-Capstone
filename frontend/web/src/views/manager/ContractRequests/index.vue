@@ -5,6 +5,7 @@ import { Loader2, XCircle } from 'lucide-vue-next'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
 import RequestsTable      from './RequestsTable.vue'
+import { requestContractRouteId } from '@/types/contractRequest'
 import type { ContractRequest, RequestFilterTab } from '@/types/contractRequest'
 import { useApiCache } from '@/composables/useApiCache'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog'
@@ -105,7 +106,9 @@ const paginated = computed(() =>
 )
 
 function openDetail(r: ContractRequest) {
-  router.push({ name: `${String(route.name)}-detail`, params: { id: r.id } })
+  const prefix = route.path.split('/')[1]
+  const rolePrefix = prefix === 'admin' || prefix === 'sales' ? prefix : 'manager'
+  router.push({ name: `${rolePrefix}-contracts-detail`, params: { id: requestContractRouteId(r) } })
 }
 
 async function confirmApprove() {

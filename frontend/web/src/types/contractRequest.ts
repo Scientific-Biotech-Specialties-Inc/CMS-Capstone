@@ -42,6 +42,12 @@ export const requestStatusBadge: Record<RequestStatus, string> = {
   'Rejected':     'bg-black/5 text-black/40 border-black/8',
 }
 
+export function requestContractRouteId(
+  request: Pick<ContractRequest, 'id' | 'contractId' | 'contractDbId'>
+): string | number {
+  return request.contractId ?? request.contractDbId ?? request.id.replace(/^REQ-/, '')
+}
+
 export function fmtReqDate(iso: string): string {
   return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 }

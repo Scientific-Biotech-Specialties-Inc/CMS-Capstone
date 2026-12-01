@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ArrowRight } from 'lucide-vue-next'
 import { useRouter } from 'vue-router'
-import { requestStatusBadge, fmtReqDate } from '@/types/contractRequest'
+import { requestStatusBadge, fmtReqDate, requestContractRouteId } from '@/types/contractRequest'
 import type { ContractRequest } from '@/types/contractRequest'
 
 defineProps<{
@@ -51,7 +51,7 @@ const router = useRouter()
       </template>
       <template v-else>
         <div v-for="r in requests" :key="r.id"
-          @click="router.push('/sales/contract-requests/' + r.id)"
+          @click="router.push(`/sales/contracts/${requestContractRouteId(r)}`)"
           class="px-6 py-3.5 flex items-center justify-between gap-4 hover:bg-black/1.5 transition-colors cursor-pointer">
 
           <!-- Partner + meta -->

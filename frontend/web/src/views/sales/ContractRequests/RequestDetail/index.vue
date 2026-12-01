@@ -8,6 +8,7 @@ import { useAuth } from '@/composables/useAuth'
 import { useToast } from '@/composables/useToast'
 import { useApiCache } from '@/composables/useApiCache'
 import { remainingDays } from '@/types/contract'
+import { requestContractRouteId } from '@/types/contractRequest'
 import type { ContractRequest } from '@/types/contractRequest'
 import { safeHref } from '@/utils/sanitize'
 import RequestDetailHeader from './RequestDetailHeader.vue'
@@ -360,6 +361,22 @@ const allDocs = computed(() => {
 function fmtSize(bytes: number) {
   return (bytes / 1_048_576).toFixed(2) + ' MB'
 }
+
+function openDocument(doc: { id?: string; previewUrl?: string }) {
+  if (doc.id && request.value) {
+    const seg = route.path.split('/')[1]
+    const rolePrefix = seg === 'admin' || seg === 'sales' ? seg : 'manager'
+    router.push({
+      name: `${rolePrefix}-contracts-document-view`,
+      params: { id: String(requestContractRouteId(request.value)), docId: doc.id },
+    })
+    return
+  }
+  const href = safeHref(doc.previewUrl)
+  if (href && href !== '#') {
+    window.open(href, '_blank', 'noopener,noreferrer')
+  }
+}
 </script>
 
 <template>
@@ -468,13 +485,12 @@ function fmtSize(bytes: number) {
             <p class="text-xs">No documents attached.</p>
           </div>
           <div v-else class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-            <a
+            <button
               v-for="doc in allDocs"
-              :key="doc.id"
-              :href="safeHref(doc.previewUrl)"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="group relative flex flex-col rounded-xl border border-black/8 overflow-hidden hover:border-black/20 hover:shadow-sm transition bg-white"
+              :key="doc.id ?? doc.name"
+              type="button"
+              @click="openDocument(doc)"
+              class="group relative flex flex-col rounded-xl border border-black/8 overflow-hidden hover:border-black/20 hover:shadow-sm transition bg-white text-left"
             >
               <template v-if="doc.type === 'pdf'">
                 <div class="w-full h-44 bg-red-50 flex flex-col items-center justify-center gap-2 relative">
@@ -499,7 +515,7 @@ function fmtSize(bytes: number) {
                   {{ doc.size > 0 ? fmtSize(doc.size) : 'Proposed Link' }}
                 </p>
               </div>
-            </a>
+            </button>
           </div>
         </div>
       </div>

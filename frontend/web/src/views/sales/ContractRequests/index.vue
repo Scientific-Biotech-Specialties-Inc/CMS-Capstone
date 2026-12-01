@@ -7,6 +7,7 @@ import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
 import SalesRequestsTable      from './SalesRequestsTable.vue'
 import StatDeltaPill           from '@/components/shared/StatDeltaPill.vue'
+import { requestContractRouteId } from '@/types/contractRequest'
 import type { ContractRequest, RequestFilterTab } from '@/types/contractRequest'
 import { computeRequestStatDeltas } from '@/utils/statDelta'
 
@@ -79,7 +80,7 @@ const paginated = computed(() =>
 )
 
 function openDetail(r: ContractRequest) {
-  router.push(`/sales/contract-requests/${r.id}`)
+  router.push(`/sales/contracts/${requestContractRouteId(r)}`)
 }
 
 function handleFollowUp(id: string) {
