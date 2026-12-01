@@ -166,6 +166,25 @@ final class ContractExecutionTest extends TestCase
         $this->assertSame('SBSI Review', $contract->workflowStatus?->status_name);
     }
 
+    public function test_pending_scan_draft_is_allowed_when_clamav_is_unavailable_and_blocked_when_running(): void
+    {
+        Document::findOrFail($this->draft)->update(['scan_status' => 'pending']);
+
+        $this->mock(\App\Services\MalwareScannerService::class, function ($mock): void {
+            $mock->shouldReceive('isAvailable')->andReturn(true);
+        });
+
+        $this->stageAction('owner', 'submit', 'SBSI Review')
+            ->assertStatus(409)
+            ->assertJsonPath('message', 'The approved draft PDF is unavailable.');
+
+        $this->mock(\App\Services\MalwareScannerService::class, function ($mock): void {
+            $mock->shouldReceive('isAvailable')->andReturn(false);
+        });
+
+        $this->stageAction('owner', 'submit', 'SBSI Review')->assertOk();
+    }
+
     private function stageAction(string $token, string $action, string $stage, array $payload = []): TestResponse
     {
         return $this->withHeaders(['Authorization' => "Bearer {$token}", 'Accept' => 'application/json'])

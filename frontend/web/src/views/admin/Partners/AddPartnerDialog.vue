@@ -4,6 +4,7 @@ import { Building2, Truck } from 'lucide-vue-next'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { handleTinInput, onTinKeydown } from '@/lib/validation'
 import type { Partner, TabKey, AddPartnerForm } from '@/types/partner'
 
 const props = defineProps<{
@@ -197,7 +198,7 @@ function err(field: keyof typeof touched, extra = true) {
         <!-- TIN (suppliers only) -->
         <div v-if="activeTab === 'suppliers'" class="space-y-1.5">
           <label class="text-xs font-semibold text-black/55 uppercase tracking-wide">TIN Number</label>
-          <input v-model="form.tinNumber" type="text" placeholder="000-000-000-000" maxlength="100"
+          <input :value="form.tinNumber" @keydown="onTinKeydown" @input="handleTinInput($event, v => form.tinNumber = v)" type="text" inputmode="numeric" placeholder="000-000-000-000" maxlength="18"
             class="w-full h-9 rounded-md border border-black/12 bg-white px-3 text-sm placeholder:text-black/25 focus:outline-none focus:ring-2 focus:border-brand-blue focus:ring-brand-blue/15 transition" />
         </div>
 
