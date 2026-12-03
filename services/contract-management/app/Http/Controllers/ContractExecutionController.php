@@ -31,7 +31,9 @@ final class ContractExecutionController extends Controller
         $reviewers = $canAdvance ? $action->reviewers($contract) : [];
         $reviewer = $canAdvance && $policy->canConfirm($request, $reviewers, $stage);
         $canManage = $policy->canManageRevision($request, $contract);
-        $canSeeHistory = $canManage || $reviewer || in_array('cms.audit.view', $request->input('auth_permissions', []), true)
+        $canSeeHistory = $canManage || $reviewer
+            || in_array($request->input('auth_role'), ['Admin', 'Super Admin'], true)
+            || in_array('cms.audit.view', $request->input('auth_permissions', []), true)
             || ($contract->execution_required && $this->hasApprovalAssignment($contract, (int) $request->input('auth_id'), $approval));
         $paused = $contract->revision_paused_at !== null;
         $pending = $canAdvance ? $contract->executionEvents()->where('state', 'pending')->first() : null;

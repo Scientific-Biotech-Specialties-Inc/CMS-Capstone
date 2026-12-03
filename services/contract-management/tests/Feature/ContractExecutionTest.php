@@ -26,6 +26,7 @@ final class ContractExecutionTest extends TestCase
     private Contract $contract;
     private string $draft;
     private array $ownerPermissions = [];
+    private array $managerPermissions = [];
 
     protected function setUp(): void
     {
@@ -44,8 +45,9 @@ final class ContractExecutionTest extends TestCase
             '*/internal/verify-token' => function ($request) {
                 [$id, $role, $extra] = match ($request['token']) {
                     'owner' => [42, 'Custom Sales', $this->ownerPermissions],
-                    'manager' => [43, 'Manager', []],
+                    'manager' => [43, 'Manager', $this->managerPermissions],
                     'ceo' => [44, 'CEO', []],
+                    'admin' => [46, 'Admin', ['cms.contracts.view', 'cms.contracts.delete']],
                     default => [45, 'Employee', []],
                 };
                 return Http::response(['valid' => true, 'user' => [
@@ -188,6 +190,7 @@ final class ContractExecutionTest extends TestCase
     public function test_execution_show_hides_confirm_from_submitter_when_enforce_sod_is_enabled(): void
     {
         config(['services.features.enforce_sod' => true]);
+        $this->contract->update(['created_by' => 43]);
         $this->stageAction('manager', 'submit', 'SBSI Review')->assertOk();
 
         $this->withHeaders(['Authorization' => 'Bearer manager', 'Accept' => 'application/json'])
@@ -195,6 +198,49 @@ final class ContractExecutionTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.awaiting_confirmation', true)
             ->assertJsonPath('data.allowed.confirm', false);
+    }
+
+    public function test_manager_cannot_submit_or_revise_unowned_contract_even_with_bypass_but_can_confirm(): void
+    {
+        $this->managerPermissions = [
+            ContractExecutionPolicy::BYPASS,
+            'cms.contracts.edit',
+            'cms.contracts.approve',
+        ];
+
+        $this->withHeaders(['Authorization' => 'Bearer manager', 'Accept' => 'application/json'])
+            ->get('/api/contracts/'.$this->contract->getKey().'/execution')
+            ->assertOk()
+            ->assertJsonPath('data.allowed.submit', false)
+            ->assertJsonPath('data.allowed.pause', true);
+
+        $this->stageAction('manager', 'submit', 'SBSI Review')->assertForbidden();
+        $this->stageAction('owner', 'submit', 'SBSI Review')->assertOk();
+        $pendingId = $this->contract->executionEvents()->where('state', 'pending')->value('id');
+        $this->stageAction('manager', 'confirm', 'SBSI Review', ['submission_id' => $pendingId])->assertOk();
+
+        $this->stageAction('manager', 'pause', 'Client Review', ['reason' => 'Needs update'])->assertOk();
+        $this->stageAction('manager', 'revise', 'Client Review', ['file' => $this->pdf()])->assertForbidden();
+    }
+
+    public function test_admin_can_view_execution_history_as_overseer_without_mutation_access(): void
+    {
+        $submission = $this->stageAction('owner', 'submit', 'SBSI Review')->assertOk()->json('data.id');
+
+        $this->withHeaders(['Authorization' => 'Bearer admin', 'Accept' => 'application/json'])
+            ->get('/api/contracts/'.$this->contract->getKey().'/execution')
+            ->assertOk()
+            ->assertJsonPath('data.pending.id', $submission)
+            ->assertJsonCount(1, 'data.history')
+            ->assertJsonPath('data.allowed.submit', false)
+            ->assertJsonPath('data.allowed.confirm', false)
+            ->assertJsonPath('data.allowed.pause', false)
+            ->assertJsonPath('data.allowed.resume', false)
+            ->assertJsonPath('data.allowed.revise', false);
+
+        $this->stageAction('admin', 'submit', 'SBSI Review')->assertForbidden();
+        $this->stageAction('admin', 'confirm', 'SBSI Review', ['submission_id' => $submission])->assertForbidden();
+        $this->stageAction('admin', 'pause', 'SBSI Review', ['reason' => 'Admin cannot pause'])->assertForbidden();
     }
 
     private function stageAction(string $token, string $action, string $stage, array $payload = []): TestResponse

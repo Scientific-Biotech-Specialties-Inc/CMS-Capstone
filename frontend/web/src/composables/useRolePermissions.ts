@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import type { ApiRole, ApiPermission, Category } from '@/types/role'
 
 const AUTH_API = import.meta.env.VITE_AUTH_API_URL as string
@@ -102,9 +102,29 @@ export function useRolePermissions() {
   const roles           = ref<ApiRole[]>([])
   const allPermissions  = ref<ApiPermission[]>([])
   // rolePermissionIds[roleId] = Set of permission IDs currently assigned
-  const rolePermissionIds  = ref<Record<number, Set<number>>>({})
-  const isLoading       = ref(false)
-  const error           = ref<string | null>(null)
+  const rolePermissionIds      = ref<Record<number, Set<number>>>({})
+  const savedRolePermissionIds = ref<Record<number, Set<number>>>({})
+  const isLoading              = ref(false)
+  const error                  = ref<string | null>(null)
+
+  function setsEqual(a?: Set<number>, b?: Set<number>): boolean {
+    if (!a && !b) return true
+    if (!a || !b || a.size !== b.size) return false
+    for (const id of a) {
+      if (!b.has(id)) return false
+    }
+    return true
+  }
+
+  const dirtyRoleIds = computed<Set<number>>(() => {
+    const dirty = new Set<number>()
+    for (const role of roles.value) {
+      if (!setsEqual(rolePermissionIds.value[role.id], savedRolePermissionIds.value[role.id])) {
+        dirty.add(role.id)
+      }
+    }
+    return dirty
+  })
 
   /** Convert a DB permission slug to its UI category key (for SLUG_UI_MAP members) */
   function slugToCategory(slug: string): string | null {
@@ -169,7 +189,14 @@ export function useRolePermissions() {
       }
     }
     
-    rolePermissionIds.value[roleId] = set
+    rolePermissionIds.value = {
+      ...rolePermissionIds.value,
+      [roleId]: new Set(set),
+    }
+    savedRolePermissionIds.value = {
+      ...savedRolePermissionIds.value,
+      [roleId]: new Set(set),
+    }
   }
 
   /** Initialise: load everything in parallel */
@@ -233,7 +260,24 @@ export function useRolePermissions() {
     })
     // Re-sync from server so pill state and count badge always match reality
     await fetchRolePermissions(roleId)
-    rolePermissionIds.value = { ...rolePermissionIds.value }
+  }
+
+  /** Persist all roles that have unsaved permission edits */
+  async function saveDirtyRoles(): Promise<number[]> {
+    const ids = [...dirtyRoleIds.value]
+    if (ids.length === 0) return []
+    const results = await Promise.allSettled(ids.map(id => saveRolePermissions(id).then(() => id)))
+    const saved: number[] = []
+    let firstError: unknown = null
+    for (const result of results) {
+      if (result.status === 'fulfilled') {
+        saved.push(result.value)
+      } else if (!firstError) {
+        firstError = result.reason
+      }
+    }
+    if (firstError) throw firstError
+    return saved
   }
 
   /** Get the active permission IDs for a role as an array (for prop passing) */
@@ -250,6 +294,7 @@ export function useRolePermissions() {
     roles,
     allPermissions,
     rolePermissionIds,
+    dirtyRoleIds,
     isLoading,
     error,
     UI_CATEGORIES,
@@ -260,6 +305,7 @@ export function useRolePermissions() {
     togglePermission,
     toggleCategory,
     saveRolePermissions,
+    saveDirtyRoles,
     getActivePermIds,
     permIdBySlug,
     slugToCategory,
