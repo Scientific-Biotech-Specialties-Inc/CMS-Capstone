@@ -334,4 +334,43 @@ class PrsIntegrationTest extends TestCase
         Http::assertSent(fn ($request) => $request->url() === 'https://sbsi.tech/api/prs/integrations/cms/contract-outcome'
             && !$request->hasHeader('ngrok-skip-browser-warning'));
     }
+
+    public function test_ui_catalog_auto_pulls_from_prs_when_empty(): void
+    {
+        \Illuminate\Support\Facades\Cache::forget('prs_products_auto_pull');
+        config([
+            'services.prs.base_url' => 'https://sbsi.tech/api/prs',
+            'services.prs.products_url' => '',
+            'services.prs.outbound_key' => 'test-prs-key',
+        ]);
+
+        Http::fake([
+            '*/internal/verify-token' => Http::response([
+                'valid' => true,
+                'user'  => [
+                    'id'          => 1,
+                    'role'        => 'Sales',
+                    'permissions' => ['cms.contracts.view', 'cms.contracts.create'],
+                ],
+            ], 200),
+            'https://sbsi.tech/api/prs/integrations/cms/products*' => Http::response([
+                'data' => [
+                    [
+                        'id'           => 99,
+                        'product_code' => 'ITM-0999',
+                        'product_name' => 'Auto Synced Analyzer',
+                        'sbu'          => 2,
+                        'is_active'    => true,
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $this->withToken('test-user-jwt')
+            ->getJson('/api/products')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.item_code', 'ITM-0999')
+            ->assertJsonPath('data.0.product_name', 'Auto Synced Analyzer');
+    }
 }

@@ -913,7 +913,7 @@ class ContractController extends Controller
 
         $contract->load(['documents', 'category', 'approvalStatus', 'workflowStatus', 'region']);
 
-        $this->notifyPrsOfContractStatus($contract);
+        $this->notifyExternalSubsystems($contract, 'contract.updated');
 
         SyncContractToMeilisearch::dispatch((int) $contract->getKey());
 
@@ -1424,7 +1424,7 @@ class ContractController extends Controller
 
         $contract->load(['documents', 'category', 'approvalStatus', 'workflowStatus', 'region']);
 
-        $this->notifyPrsOfContractStatus($contract);
+        $this->notifyExternalSubsystems($contract, 'contract.approved');
 
         SyncContractToMeilisearch::dispatch((int) $contract->getKey());
 
@@ -1453,14 +1453,15 @@ class ContractController extends Controller
         );
     }
 
-    private function notifyPrsOfContractStatus(Contract $contract): void
+    private function notifyExternalSubsystems(Contract $contract, string $tsEvent = 'contract.approved'): void
     {
-        if (empty($contract->prs_activity_id)) {
-            return;
+        $statusName = $contract->approvalStatus?->status_name;
+
+        if ($statusName === 'Approved') {
+            \App\Jobs\NotifyTsOfContractUpdateJob::dispatch((int) $contract->contract_id, $tsEvent);
         }
 
-        $statusName = $contract->approvalStatus?->status_name;
-        if (!in_array($statusName, ['Approved', 'Rejected'], true)) {
+        if (empty($contract->prs_activity_id) || !in_array($statusName, ['Approved', 'Rejected'], true)) {
             return;
         }
 

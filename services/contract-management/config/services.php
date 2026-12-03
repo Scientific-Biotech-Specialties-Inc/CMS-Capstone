@@ -15,8 +15,15 @@ return [
 
     'ts' => [
         'inbound_key' => env('TS_TO_CMS_INTEGRATION_KEY'),
+        'outbound_key' => env('TS_INTEGRATION_KEY') ?: env('TS_TO_CMS_INTEGRATION_KEY'),
+        'base_url' => rtrim((string) env('TS_BASE_URL', ''), '/'),
+        'webhook_url' => env('TS_WEBHOOK_URL', ''),
         'internal_secret' => env('INTERNAL_SERVICE_SECRET'),
         'public_read' => filter_var(env('TS_SYNC_PUBLIC_READ', false), FILTER_VALIDATE_BOOLEAN),
+    ],
+
+    'notifications' => [
+        'url' => rtrim((string) env('NOTIFICATION_SERVICE_URL', 'http://notification:8000/api'), '/'),
     ],
 
     'vendor' => [

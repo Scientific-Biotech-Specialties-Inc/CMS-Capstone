@@ -109,4 +109,23 @@ final class NotificationStreamTest extends TestCase
         $this->assertStringContainsString('Your contract was approved', $content);
         $this->assertStringNotContainsString('Secret manager alert', $content);
     }
+
+    public function test_always_broadcast_serms_types_re_broadcast_even_when_message_repeats(): void
+    {
+        config(['app.internal_service_secret' => 'test-secret']);
+
+        $broker = Mockery::mock(NotificationEventBroker::class);
+        $broker->shouldReceive('publish')->twice()->andReturn(true);
+        $this->app->instance(NotificationEventBroker::class, $broker);
+
+        foreach ([1, 2] as $_) {
+            $this->withHeaders(['X-Internal-Secret' => 'test-secret'])
+                ->postJson('/api/internal/push', [
+                    'contract_id'       => null,
+                    'notification_type' => 'serms_reimbursement_synced',
+                    'target_roles'      => 'Admin,Manager,Sales',
+                    'message'           => 'SERMS synced reimbursement record(s).',
+                ])->assertSuccessful();
+        }
+    }
 }

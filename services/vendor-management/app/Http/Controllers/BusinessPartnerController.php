@@ -37,6 +37,7 @@ class BusinessPartnerController extends Controller
             $search = mb_substr((string) $request->query('search'), 0, 255);
             $query->where(function ($q) use ($search) {
                 $q->where('partner_name', 'like', '%' . $search . '%')
+                  ->orWhere('tin_id', 'like', '%' . $search . '%')
                   ->orWhere('industry', 'like', '%' . $search . '%');
             });
         } elseif ($request->filled('partner_name')) {
@@ -88,6 +89,7 @@ class BusinessPartnerController extends Controller
 
         $validator = Validator::make($input, [
             'bp_code'        => 'required|string|max:100',
+            'tin_id'         => ['nullable', 'string', 'max:100', 'regex:/^\d{3}-\d{3}-\d{3}(-\d{3,5})?$/'],
             'partner_name'   => 'required|string|max:255',
             'industry'       => 'nullable|string|max:100',
             'contact_person' => 'nullable|string|max:255',
@@ -132,12 +134,31 @@ class BusinessPartnerController extends Controller
             ], 409);
         }
 
+        if (!empty($data['tin_id'])) {
+            $tinDup = $this->duplicateDetectionService->detect(
+                'business_partners',
+                'tin_id',
+                $data['tin_id'],
+                'partner_name',
+                null,
+                null,
+                'partner_id'
+            );
+            if ($tinDup['exact_duplicate']) {
+                return response()->json([
+                    'message' => 'A business partner with this TIN ID already exists.',
+                ], 409);
+            }
+        }
+
         $partner = BusinessPartner::create($data);
         $this->syncPrimaryBranch($partner);
 
         // Audit Log
         $userId = $request->get('auth_id');
         $this->auditLogService->log('created', 'BusinessPartner', $partner->partner_id, $userId, [], $partner->toArray(), $request->get('auth_department'));
+
+        \App\Jobs\NotifyPrsOfInstitutionUpdateJob::dispatch((int) $partner->partner_id, 'institution.created');
 
         $warnings = [];
         if (!empty($detection['fuzzy_warnings'])) {
@@ -210,6 +231,7 @@ class BusinessPartnerController extends Controller
 
         $validator = Validator::make($input, [
             'bp_code'        => 'required|string|max:100',
+            'tin_id'         => ['nullable', 'string', 'max:100', 'regex:/^\d{3}-\d{3}-\d{3}(-\d{3,5})?$/'],
             'partner_name'   => 'required|string|max:255',
             'industry'       => 'nullable|string|max:100',
             'contact_person' => 'nullable|string|max:255',
@@ -252,6 +274,23 @@ class BusinessPartnerController extends Controller
             ], 409);
         }
 
+        if (!empty($data['tin_id'])) {
+            $tinDup = $this->duplicateDetectionService->detect(
+                'business_partners',
+                'tin_id',
+                $data['tin_id'],
+                'partner_name',
+                null,
+                $partner->partner_id,
+                'partner_id'
+            );
+            if ($tinDup['exact_duplicate']) {
+                return response()->json([
+                    'message' => 'A business partner with this TIN ID already exists.',
+                ], 409);
+            }
+        }
+
         $oldData = $partner->toArray();
         $partner->update($data);
         $this->syncPrimaryBranch($partner);
@@ -259,6 +298,8 @@ class BusinessPartnerController extends Controller
         // Audit Log
         $userId = $request->get('auth_id');
         $this->auditLogService->log('updated', 'BusinessPartner', $partner->partner_id, $userId, $oldData, $partner->toArray(), $request->get('auth_department'));
+
+        \App\Jobs\NotifyPrsOfInstitutionUpdateJob::dispatch((int) $partner->partner_id, 'institution.updated');
 
         $warnings = [];
         if (!empty($detection['fuzzy_warnings'])) {

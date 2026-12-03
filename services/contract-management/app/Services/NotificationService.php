@@ -12,12 +12,12 @@ class NotificationService
 
     public function __construct()
     {
-        $this->baseUrl = env('NOTIFICATION_SERVICE_URL', 'http://notification:8000/api');
-        $this->secret  = env('INTERNAL_SERVICE_SECRET', '');
+        $this->baseUrl = rtrim((string) (config('services.notifications.url') ?: env('NOTIFICATION_SERVICE_URL', 'http://notification:8000/api')), '/');
+        $this->secret  = (string) (config('services.internal.secret') ?: env('INTERNAL_SERVICE_SECRET', ''));
     }
 
     public function push(
-        int $contractId,
+        ?int $contractId,
         string $type,
         string $message,
         string $targetRoles = 'Admin,Manager',

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { AlertCircle, Package, RefreshCw, Search, X } from 'lucide-vue-next'
 import { onClickOutside } from '@vueuse/core'
 import { usePrsContractHandoff, type CatalogProduct } from '@/composables/usePrsContractHandoff'
+import { useNotifications } from '@/composables/useNotifications'
 
 const props = defineProps<{
   selectedProductId?: number
@@ -14,6 +15,7 @@ const emit = defineEmits<{
 }>()
 
 const { fetchCatalogProducts, catalogError } = usePrsContractHandoff()
+const { prsProductsSyncSeq } = useNotifications()
 const products = ref<CatalogProduct[]>([])
 const loading = ref(false)
 const open = ref(false)
@@ -30,6 +32,7 @@ async function loadCatalog() {
 }
 
 onMounted(loadCatalog)
+watch(prsProductsSyncSeq, loadCatalog)
 
 const selectedProduct = computed(() =>
   products.value.find(p => p.productId === props.selectedProductId) ?? null

@@ -12,6 +12,8 @@ const BASE_URL = (import.meta.env.VITE_NOTIFICATION_API_URL as string) || '/api/
 const notifications = ref<Notification[]>([])
 const loading = ref(false)
 const streamConnected = ref(false)
+const reimbursementSyncSeq = ref(0)
+const prsProductsSyncSeq = ref(0)
 
 let knownNotificationIds: Set<string> | null = null
 let activeConsumers = 0
@@ -57,6 +59,8 @@ function isContractEvent(notif: Notification): boolean {
   return notif.type === 'contract'
     || notif.contractId !== null
     || Boolean(notif.notifType?.startsWith('prs_'))
+    || Boolean(notif.notifType?.startsWith('serms_contract_'))
+    || Boolean(notif.notifType?.startsWith('ts_'))
 }
 
 function formatTimestamp(isoString: string | undefined): string {
@@ -133,6 +137,16 @@ function resetNotificationState(): void {
   knownNotificationIds = null
   lastEventId = null
   reconnectAttempt = 0
+  reimbursementSyncSeq.value = 0
+  prsProductsSyncSeq.value = 0
+}
+
+function triggerSubsystemSyncSignals(notifType?: string): void {
+  if (notifType === 'serms_reimbursement_synced') {
+    reimbursementSyncSeq.value += 1
+  } else if (notifType === 'prs_products_synced') {
+    prsProductsSyncSeq.value += 1
+  }
 }
 
 function ingestRealtimeNotification(raw: any): void {
@@ -164,6 +178,7 @@ function ingestRealtimeNotification(raw: any): void {
     useApiCache().refreshCachedInBackground()
     useAmendmentStore().invalidateVersionHistory(mapped.contractId != null ? String(mapped.contractId) : undefined)
   }
+  triggerSubsystemSyncSignals(mapped.notifType)
 }
 
 function hasAuthSession(): boolean {
@@ -184,15 +199,19 @@ async function fetchNotifications(): Promise<void> {
     const json = await res.json()
     if (res.ok) {
       const mapped: Notification[] = (json.data ?? []).map(mapNotification)
-      const hasNewContractEvent = knownNotificationIds !== null && mapped.some(
-        (n: Notification) => !knownNotificationIds!.has(n.id) && isContractEvent(n)
-      )
+      const newlyArrived = knownNotificationIds !== null
+        ? mapped.filter((n: Notification) => !knownNotificationIds!.has(n.id))
+        : []
+      const hasNewContractEvent = newlyArrived.some((n: Notification) => isContractEvent(n))
       knownNotificationIds = new Set(mapped.map((n: Notification) => n.id))
       notifications.value = mapped
 
       if (hasNewContractEvent) {
         useApiCache().refreshCachedInBackground()
         useAmendmentStore().invalidateVersionHistory()
+      }
+      for (const n of newlyArrived) {
+        triggerSubsystemSyncSignals(n.notifType)
       }
     }
   } catch (e) {
@@ -430,6 +449,8 @@ export function useNotifications() {
     loading,
     unreadCount,
     streamConnected,
+    reimbursementSyncSeq,
+    prsProductsSyncSeq,
     fetchNotifications,
     startNotificationStream,
     stopNotificationStream,

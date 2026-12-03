@@ -381,6 +381,44 @@ class TsIntegrationTest extends TestCase
         $this->assertSame('BC-5000', $formatted['model']);
     }
 
+    public function test_ts_webhook_and_outbound_notification_job(): void
+    {
+        config([
+            'services.ts.base_url' => 'https://sbsi.tech/api/ts',
+            'services.ts.webhook_url' => '',
+            'services.ts.outbound_key' => 'outbound-ts-key',
+        ]);
+
+        $contract = $this->seedContract([
+            'approval_status' => 'Approved',
+            'bp_name' => 'Test Partner',
+            'item_code' => 'ITM-0555',
+            'serial_number' => 'SN-TS-555',
+        ]);
+
+        Http::fake([
+            '*/internal/push' => Http::response(['status' => 'ok'], 201),
+            'https://sbsi.tech/api/ts/integrations/cms/contracts-updated' => Http::response(['ok' => true], 200),
+        ]);
+
+        $this->withHeaders(['X-Internal-Secret' => $this->tsKey])
+            ->postJson('/api/integrations/v1/ts/webhook', [
+                'event' => 'equipment.serviced',
+                'contract_id' => $contract->contract_id,
+                'serial_number' => 'SN-TS-555',
+                'message' => 'Preventive maintenance logged by TS.',
+            ])
+            ->assertStatus(202)
+            ->assertJsonPath('status', 'accepted')
+            ->assertJsonPath('contract_id', $contract->contract_id);
+
+        (new \App\Jobs\NotifyTsOfContractUpdateJob((int) $contract->contract_id, 'contract.approved'))->handle();
+
+        Http::assertSent(fn ($request) => $request->url() === 'https://sbsi.tech/api/ts/integrations/cms/contracts-updated'
+            && (int) $request['contract_id'] === (int) $contract->contract_id
+            && $request['equipment_uid'] === "EQP-{$contract->contract_id}");
+    }
+
     /**
      * @param array<string, mixed> $overrides
      */

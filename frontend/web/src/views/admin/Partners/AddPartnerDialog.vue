@@ -35,6 +35,9 @@ const emailValid = computed(() =>
 const phoneValid = computed(() =>
   !form.phone || /^\d{7,11}$/.test(form.phone)
 )
+const tinValid = computed(() =>
+  !form.tinNumber.trim() || /^\d{3}-\d{3}-\d{3}(-\d{3,5})?$/.test(form.tinNumber.trim())
+)
 const isDuplicate = computed(() => {
   if (!props.existingNames || !form.name.trim()) return false
   const lower    = form.name.trim().toLowerCase()
@@ -73,7 +76,7 @@ function populate(p: Partner) {
   form.email         = p.email
   form.phone         = p.phone
   form.address       = p.address
-  form.tinNumber     = p.tinNumber ?? ''
+  form.tinNumber     = p.tinId ?? p.tinNumber ?? ''
 }
 
 watch(() => props.open, open => {
@@ -87,7 +90,7 @@ watch(() => props.open, open => {
 
 function submit() {
   Object.keys(touched).forEach(k => ((touched as Record<string, boolean>)[k] = true))
-  if (!form.name || form.name.trim().length < 2 || isDuplicate.value || !form.industry || !form.region || (props.activeTab === 'partners' && !form.classTier) || !form.contactPerson || !emailValid.value || !phoneValid.value || !form.address.trim()) return
+  if (!form.name || form.name.trim().length < 2 || isDuplicate.value || !form.industry || !form.region || (props.activeTab === 'partners' && !form.classTier) || !form.contactPerson || !emailValid.value || !phoneValid.value || !form.address.trim() || !tinValid.value) return
   emit('submit', { ...form })
   emit('update:open', false)
 }
@@ -195,11 +198,14 @@ function err(field: keyof typeof touched, extra = true) {
           <p v-if="touched.address && !form.address" class="text-xs text-red-500">Required.</p>
         </div>
 
-        <!-- TIN (suppliers only) -->
-        <div v-if="activeTab === 'suppliers'" class="space-y-1.5">
-          <label class="text-xs font-semibold text-black/55 uppercase tracking-wide">TIN Number</label>
+        <!-- TIN ID / TIN Number -->
+        <div class="space-y-1.5">
+          <label class="text-xs font-semibold text-black/55 uppercase tracking-wide">
+            {{ activeTab === 'partners' ? 'TIN ID' : 'TIN Number' }}
+          </label>
           <input :value="form.tinNumber" @keydown="onTinKeydown" @input="handleTinInput($event, v => form.tinNumber = v)" type="text" inputmode="numeric" placeholder="000-000-000-000" maxlength="18"
             class="w-full h-9 rounded-md border border-black/12 bg-white px-3 text-sm placeholder:text-black/25 focus:outline-none focus:ring-2 focus:border-brand-blue focus:ring-brand-blue/15 transition" />
+          <p v-if="!tinValid" class="text-xs text-red-500">Enter a valid TIN (format: 000-000-000 or 000-000-000-0000).</p>
         </div>
 
         <!-- Status & Class Tier -->

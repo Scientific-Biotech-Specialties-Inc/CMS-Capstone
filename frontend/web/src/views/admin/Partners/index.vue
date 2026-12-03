@@ -165,7 +165,7 @@ async function executeExport() {
     'Phone':          p.phone,
     'Email':          p.email,
     'Address':        p.address,
-    ...(activeTab.value === 'partners' ? { 'BP Code': p.bpCode ?? '', 'Class Tier': p.classTier ?? 'Class C' } : { 'TIN': p.tinNumber ?? '' }),
+    ...(activeTab.value === 'partners' ? { 'BP Code': p.bpCode ?? '', 'TIN ID': p.tinId ?? p.tinNumber ?? '', 'Class Tier': p.classTier ?? 'Class C' } : { 'TIN': p.tinNumber ?? '' }),
   }))
   await exportToExcel(`sbsi-${activeTab.value}.xlsx`, type === 'Business Partner' ? 'Partners' : 'Suppliers', rows)
   success('Export complete', `${filtered.value.length} records exported.`)

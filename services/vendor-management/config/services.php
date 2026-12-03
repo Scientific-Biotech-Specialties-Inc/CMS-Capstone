@@ -39,8 +39,14 @@ return [
         'secret' => (string) env('INTERNAL_SERVICE_SECRET', ''),
     ],
 
+    'notifications' => [
+        'url' => rtrim((string) env('NOTIFICATION_SERVICE_URL', 'http://notification:8000/api'), '/'),
+    ],
+
     'ts' => [
         'inbound_key' => (string) env('TS_TO_CMS_INTEGRATION_KEY', ''),
+        'outbound_key' => (string) (env('TS_INTEGRATION_KEY', '') ?: env('TS_TO_CMS_INTEGRATION_KEY', '')),
+        'base_url' => rtrim((string) env('TS_BASE_URL', ''), '/'),
     ],
 
     'serms' => [

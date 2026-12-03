@@ -33,6 +33,11 @@ fi
 if [ "$APP_ENV" = "production" ]; then
     php artisan config:clear 2>/dev/null || true
     php artisan migrate --force --no-interaction 2>/dev/null || true
+
+    if [ "$1" = "php" ] && [ "$2" = "artisan" ] && [ "$3" = "serve" ]; then
+        php artisan schedule:work >/proc/1/fd/1 2>/proc/1/fd/2 &
+        php artisan queue:work --sleep=3 --tries=3 --timeout=60 >/proc/1/fd/1 2>/proc/1/fd/2 &
+    fi
 fi
 
 exec "$@"

@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Contract;
 use App\Models\Product;
 use App\Services\EncryptionService;
+use App\Services\NotificationService;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -16,6 +17,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Validator;
 use Throwable;
 
 class TsIntegrationController extends Controller
@@ -37,6 +39,51 @@ class TsIntegrationController extends Controller
             'source_of_truth' => 'CMS',
             'timestamp'   => now()->toIso8601String(),
         ]);
+    }
+
+    /**
+     * POST /api/integrations/v1/ts/webhook (alias /events)
+     * Receives real-time equipment/service event notifications from TS and broadcasts over SSE.
+     */
+    public function receiveWebhook(Request $request, NotificationService $notifications): JsonResponse
+    {
+        if ($denied = $this->authorizeRequest($request)) {
+            return $denied;
+        }
+
+        $validator = Validator::make($request->all(), [
+            'event'         => 'required|string|max:100',
+            'contract_id'   => 'nullable|integer|min:1',
+            'equipment_uid' => 'nullable|string|max:100',
+            'serial_number' => 'nullable|string|max:150',
+            'message'       => 'nullable|string|max:500',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['errors' => $validator->errors()], 422);
+        }
+
+        $data = $validator->validated();
+        $contractId = isset($data['contract_id']) ? (int) $data['contract_id'] : null;
+        if ($contractId === null && !empty($data['equipment_uid']) && preg_match('/^EQP-(\d+)$/i', (string) $data['equipment_uid'], $m)) {
+            $contractId = (int) $m[1];
+        }
+
+        $label = $data['serial_number'] ?? $data['equipment_uid'] ?? ($contractId ? "Contract #{$contractId}" : 'TS Equipment');
+        $message = trim((string) ($data['message'] ?? "TS event '{$data['event']}' received for {$label}."));
+
+        try {
+            $notifications->push($contractId, 'ts_event_received', $message, 'Employee,Sales,Manager,Admin');
+        } catch (Throwable $e) {
+            Log::warning('Failed to push TS event notification: ' . $e->getMessage());
+        }
+
+        return response()->json([
+            'status'      => 'accepted',
+            'event'       => $data['event'],
+            'contract_id' => $contractId,
+            'received_at' => now()->toIso8601String(),
+        ], 202);
     }
 
     /**
@@ -467,6 +514,7 @@ class TsIntegrationController extends Controller
 
         return [
             'customer_uid' => $code !== '' ? $code : ('BP-' . str_pad((string) $id, 4, '0', STR_PAD_LEFT)),
+            'tin_id' => $partner['tin_id'] ?? null,
             'customer_type' => 'business_partner',
             'customer_source_id' => $id ?: null,
             'customer_name' => $partner['partner_name'] ?? null,
@@ -627,6 +675,7 @@ class TsIntegrationController extends Controller
             ->map(fn (object $row): array => [
                 'partner_id' => (int) ($row->partner_id ?? 0),
                 'bp_code' => $row->bp_code ?? null,
+                'tin_id' => $row->tin_id ?? null,
                 'partner_name' => $row->partner_name ?? null,
                 'contact_person' => $this->safeDecrypt($row->contact_person ?? null),
                 'email' => $this->safeDecrypt($row->email ?? null),

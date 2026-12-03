@@ -85,7 +85,7 @@ const isSaving = ref(false)
 async function handleSubmit() {
   Object.keys(touched).forEach(k => ((touched as Record<string, boolean>)[k] = true))
   
-  if (!form.name || form.name.trim().length < 2 || isDuplicate.value || !form.industry || !form.region || (activeTab.value === 'partners' && !form.classTier) || !form.contactPerson || !emailValid.value || !phoneValid.value || !form.address.trim() || (activeTab.value === 'suppliers' && !tinValid.value)) {
+  if (!form.name || form.name.trim().length < 2 || isDuplicate.value || !form.industry || !form.region || (activeTab.value === 'partners' && !form.classTier) || !form.contactPerson || !emailValid.value || !phoneValid.value || !form.address.trim() || !tinValid.value) {
     return
   }
 
@@ -245,15 +245,17 @@ async function handleSubmit() {
 
       </div>
 
-      <!-- Section: Additional (Suppliers only) -->
-      <div v-if="activeTab === 'suppliers'" class="px-6 py-5 border-b border-black/6">
+      <!-- Section: TIN / Tax Identification -->
+      <div class="px-6 py-5 border-b border-black/6">
         <h2 class="text-xs font-semibold text-black/40 uppercase tracking-widest mb-4">Additional Information</h2>
         <div class="flex flex-col gap-1.5">
-          <label class="text-xs font-semibold text-black/55 uppercase tracking-wide">TIN Number <span class="text-red-500">*</span></label>
+          <label class="text-xs font-semibold text-black/55 uppercase tracking-wide">
+            {{ activeTab === 'partners' ? 'TIN ID' : 'TIN Number' }} <span class="text-red-500">*</span>
+          </label>
           <input :value="form.tinNumber" @keydown="onTinKeydown" @input="handleTinInput($event, v => form.tinNumber = v)" @blur="touched.tinNumber = true" type="text" inputmode="numeric" placeholder="000-000-000-000" maxlength="18"
             class="w-full h-9 rounded-md border bg-white px-3 text-sm placeholder:text-black/25 focus:outline-none focus:ring-2 transition"
             :class="err('tinNumber', !tinValid)" />
-          <p v-if="touched.tinNumber && !form.tinNumber" class="text-xs text-red-500">TIN Number is required.</p>
+          <p v-if="touched.tinNumber && !form.tinNumber" class="text-xs text-red-500">{{ activeTab === 'partners' ? 'TIN ID' : 'TIN Number' }} is required.</p>
           <p v-else-if="touched.tinNumber && !tinValid" class="text-xs text-red-500">Enter a valid TIN (format: 000-000-000 or 000-000-000-0000).</p>
         </div>
       </div>

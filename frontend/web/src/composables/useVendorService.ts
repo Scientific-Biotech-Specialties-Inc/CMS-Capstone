@@ -28,7 +28,8 @@ function mapPartner(d: any): Partner {
     phone:         d.contact_number ?? '',
     address:       d.address        ?? '',
     bpCode:        code,
-    tinNumber:     null,
+    tinId:         d.tin_id         ?? null,
+    tinNumber:     d.tin_id         ?? null,
   }
 }
 
@@ -94,6 +95,7 @@ async function createPartner(form: AddPartnerForm): Promise<{ partner: Partner; 
     headers: makeHeaders(),
     body: JSON.stringify({
       bp_code:        `BP-${Date.now()}`,
+      tin_id:         form.tinNumber || null,
       partner_name:   form.name,
       industry:       form.industry,
       contact_person: form.contactPerson,
@@ -116,6 +118,7 @@ async function updatePartner(id: number, form: AddPartnerForm, bpCode: string | 
     headers: makeHeaders(),
     body: JSON.stringify({
       bp_code:        bpCode ?? `BP-${Date.now()}`,
+      tin_id:         form.tinNumber || null,
       partner_name:   form.name,
       industry:       form.industry,
       contact_person: form.contactPerson,

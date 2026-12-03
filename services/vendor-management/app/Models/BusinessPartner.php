@@ -18,6 +18,7 @@ class BusinessPartner extends Model
 
     protected $fillable = [
         'bp_code',
+        'tin_id',
         'prs_institution_id',
         'partner_name',
         'industry',
@@ -76,6 +77,7 @@ class BusinessPartner extends Model
             'institution_uid'       => $this->bp_code,
             'source_institution_id' => $this->bp_code,
             'bp_code'               => $this->bp_code,
+            'tin_id'                => $this->tin_id,
             'prs_institution_id'    => $this->prs_institution_id !== null ? (int) $this->prs_institution_id : null,
             'institution_name'      => $this->partner_name,
             'address'               => $this->address,

@@ -49,6 +49,11 @@ if [ "$APP_ENV" = "production" ]; then
     else
         echo "STORAGE_CHECK=FAILED" >&2
     fi
+
+    if [ "$1" = "php" ] && [ "$2" = "artisan" ] && [ "$3" = "serve" ]; then
+        php artisan schedule:work >/proc/1/fd/1 2>/proc/1/fd/2 &
+        php artisan queue:work --queue=contract_queue,default --sleep=3 --tries=3 --timeout=60 >/proc/1/fd/1 2>/proc/1/fd/2 &
+    fi
 fi
 
 exec "$@"

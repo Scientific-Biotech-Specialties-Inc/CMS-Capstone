@@ -27,6 +27,8 @@ Route::prefix('/integrations/v1')->middleware('throttle:60,1')->group(function (
         Route::get('/customers', [\App\Http\Controllers\Api\V1\TsIntegrationController::class, 'customers']);
         Route::get('/customers/{customerUid}', [\App\Http\Controllers\Api\V1\TsIntegrationController::class, 'showCustomer']);
         Route::get('/vendors', [\App\Http\Controllers\Api\V1\TsIntegrationController::class, 'customers']);
+        Route::post('/webhook', [\App\Http\Controllers\Api\V1\TsIntegrationController::class, 'receiveWebhook']);
+        Route::post('/events', [\App\Http\Controllers\Api\V1\TsIntegrationController::class, 'receiveWebhook']);
     });
 });
 

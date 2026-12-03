@@ -5,14 +5,17 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1\Internal;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\SyncContractToMeilisearch;
 use App\Models\Contract;
 use App\Models\ContractApprovalStatus;
 use App\Models\ContractCategory;
-use App\Services\ApprovalEngineService;
+use App\Services\NotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
+use Throwable;
 
 /**
  * SERMS Integration (1.3): Converts a recurring-expense purchase history
@@ -85,6 +88,24 @@ final class RecurringExpenseContractRequestController extends Controller
             'source_reference_id'        => $data['source_reference_id'] ?? null,
             'supporting_expense_summary' => $summary,
         ]);
+
+        try {
+            SyncContractToMeilisearch::dispatch((int) $contract->getKey());
+        } catch (Throwable $e) {
+            Log::warning('Meilisearch sync skipped after SERMS draft creation: ' . $e->getMessage());
+        }
+
+        try {
+            app(NotificationService::class)->push(
+                (int) $contract->contract_id,
+                'serms_contract_draft',
+                "SERMS forwarded recurring expenses ({$data['occurrence_count']}x) and created draft {$contract->contract_code} for {$data['vendor_name']}.",
+                'Employee,Sales,Manager,Admin',
+                $contract->created_by ? (int) $contract->created_by : null
+            );
+        } catch (Throwable $e) {
+            Log::warning('Notification push skipped after SERMS draft creation: ' . $e->getMessage());
+        }
 
         return response()->json([
             'data' => [

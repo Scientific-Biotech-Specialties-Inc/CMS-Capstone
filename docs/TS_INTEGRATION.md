@@ -14,8 +14,11 @@ All routes are served by `contract-management` (centralized production gateway `
 | Unified Sync (Equipment + Customer) | `GET /api/contract/integrations/v1/ts/sync` | `GET /api/integrations/v1/ts/sync` |
 | Equipment Feed | `GET /api/contract/integrations/v1/ts/equipment` | `GET /api/integrations/v1/ts/equipment` |
 | Customers / Vendors Feed | `GET /api/contract/integrations/v1/ts/customers` (alias `/vendors`) | `GET /api/integrations/v1/ts/customers` (alias `/vendors`) |
+| TS Event Webhook (TS -> CMS) | `POST /api/contract/integrations/v1/ts/webhook` (alias `/events`) | `POST /api/integrations/v1/ts/webhook` |
 | Legacy Vendor Customer List | `GET /api/vendor/integration/customers` | `GET /api/integration/customers` (on port `8001`) |
 | SBSI Branches Lookup (CMS Internal) | `GET /api/contract/lookups/branches` | `GET /api/lookups/branches` |
+
+*(Outbound webhook: when `TS_BASE_URL` or `TS_WEBHOOK_URL` is configured, `NotifyTsOfContractUpdateJob` pushes Approved/Updated Business Partner contracts to `${TS_BASE_URL}/integrations/cms/contracts-updated` with `X-Internal-Secret` / `Bearer` `<TS_INTEGRATION_KEY>`.)*
 
 *(Internal service aliases `/api/contract/internal/ts/sync`, `/equipment`, `/customers` are also registered under `X-Internal-Secret` middleware.)*
 

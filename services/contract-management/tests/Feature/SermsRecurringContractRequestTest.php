@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class SermsRecurringContractRequestTest extends TestCase
@@ -32,6 +34,11 @@ class SermsRecurringContractRequestTest extends TestCase
 
     public function test_creates_draft_contract_request_from_serms_purchase_history(): void
     {
+        Bus::fake([\App\Jobs\SyncContractToMeilisearch::class]);
+        Http::fake([
+            '*/internal/push' => Http::response(['status' => 'ok'], 201),
+        ]);
+
         $response = $this->withHeaders($this->secretHeader())
             ->postJson('/api/internal/contract-requests/from-serms', [
                 'vendor_name'         => 'Metro Calibration Services',
@@ -66,5 +73,10 @@ class SermsRecurringContractRequestTest extends TestCase
         $this->assertDatabaseMissing('approval_instances', [
             'contract_id' => $contractId,
         ]);
+
+        Bus::assertDispatched(\App\Jobs\SyncContractToMeilisearch::class);
+        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/internal/push')
+            && $request['notification_type'] === 'serms_contract_draft'
+            && (int) $request['contract_id'] === (int) $contractId);
     }
 }

@@ -40,12 +40,14 @@
 | :--- | :--- | :--- |
 | Health | `GET /api/integrations/v1/prs/ping` | Connectivity & secret handshake check |
 | **2.1** | `GET /api/integrations/v1/prs/products` | Paginated products in PRS `product_list` schema (`?per_page=100&sbu=1&updated_since=...&search=...`) |
-| **2.1** | `POST /api/integrations/v1/prs/products/sync` | Webhook push from PRS (`{ ... }` or `{ "products": [...], "replace": true }`; `product_code` = `ITM-####`, `serial_number` = `SN-YYYY-xxxx`, `sbu_number` = `SBU-###` or `sbu`) |
+| **2.1** | `POST /api/integrations/v1/prs/products/sync` | Webhook push from PRS (`{ ... }` or `{ "products": [...], "replace": true }`; `product_code` = `ITM-####`, `serial_number` = `SN-YYYY-xxxx`, `sbu_number` = `SBU-###` or `sbu`); broadcasts SSE `prs_products_synced` |
 | **2.1** | `GET /api/integrations/v1/products` | Legacy cursor-paginated catalog feed (`per_page <= 100`) |
-| **2.2** | `GET /api/integrations/v1/prs/institutions` | Paginated institutions (`institution_uid`, `institution_name`, `address`, `class_tier`, `is_active`, `locations`) |
+| **2.2** | `GET /api/integrations/v1/prs/institutions` | Paginated institutions (`institution_uid`, `tin_id`, `institution_name`, `address`, `class_tier`, `is_active`, `locations`) |
 | **2.2** | `GET /api/integrations/v1/prs/locations` | Paginated branch locations (`location_uid`, `institution_uid`, `branch_name`, `address`, `sbsi_branch`) |
 | **2.2** | `POST /api/integrations/v1/prs/institutions/sync` | Link `prs_institution_id` / `prs_branch_id` or upsert institutions & branches |
 | **2.3** | `POST /api/integrations/v1/prs/closing-outcomes` (alias `/prs/contract-status`) | Receive Closing Activity completion & contract status updates from PRS |
+
+> **Automatic Fetch & Outbound Hooks:** Production containers run `schedule:work` (hourly `prs:sync-products`) and `queue:work` (`NotifyPrsOfContractUpdateJob` + `NotifyPrsOfInstitutionUpdateJob` to `PRS_BASE_URL/integrations/cms/{contract-outcome,institutions}`). Opening the CMS product picker also triggers a cooldown-guarded on-demand pull if no active products are synced yet.
 
 ---
 
