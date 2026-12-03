@@ -22,7 +22,7 @@ final class SermsReimbursementService
     {
         $sermsConnected = false;
         $baseUrl = rtrim((string) config('services.serms.url'), '/');
-        $secret = (string) config('services.serms.secret');
+        $secret = (string) (config('services.serms.secret') ?: config('services.internal.secret') ?: '');
 
         $queries = [];
         $cleanTin = $tin !== null ? trim($tin) : '';
@@ -70,8 +70,8 @@ final class SermsReimbursementService
     private function fetchRows(string $baseUrl, string $secret, array $query, string $vendorType, int $vendorId): ?array
     {
         try {
-            $response = Http::connectTimeout(3)
-                ->timeout(5)
+            $response = Http::connectTimeout(5)
+                ->timeout(10)
                 ->withHeaders([
                     'Accept'            => 'application/json',
                     'X-Internal-Secret' => $secret,

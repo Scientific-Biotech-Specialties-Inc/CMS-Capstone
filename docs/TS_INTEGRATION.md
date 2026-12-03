@@ -7,7 +7,7 @@
 
 ## 1. Exposed API Endpoints
 
-All routes are served by `contract-management` (port `8002` locally, or via the Nginx gateway on port `5173`):
+All routes are served by `contract-management` (centralized production gateway `https://sbsi.tech/api/contract`, or locally on port `8002` / Nginx gateway port `5173/api/contract`), and customer lookup is served by `vendor-management` (`https://sbsi.tech/api/vendor`):
 
 | Purpose | Gateway URL (Recommended) | Direct Service URL |
 | :--- | :--- | :--- |
@@ -95,7 +95,14 @@ Example `/integrations/v1/ts/sync` item:
 
 ---
 
-## 5. Cloudflared Tunnel Setup (Cross-Group Testing)
+## 5. Production Gateway & Local Tunnel Setup (Cross-Group Testing)
+
+### Centralized Production Gateway (`auth_module`)
+- **Contract TS Base URL:** `https://sbsi.tech/api/contract/integrations/v1/ts`
+- **Vendor Customer Lookup URL:** `https://sbsi.tech/api/vendor/integration/customers`
+- **Auth Header:** `X-Internal-Secret: <TS_TO_CMS_INTEGRATION_KEY>` (or `Authorization: Bearer <TS_TO_CMS_INTEGRATION_KEY>`, stored in Azure `secretref:ts-to-cms-key`)
+
+### Cloudflared Tunnel Setup (Local Dev Fallback)
 
 Run Docker services first:
 ```bash

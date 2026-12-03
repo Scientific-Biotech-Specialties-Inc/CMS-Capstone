@@ -35,6 +35,14 @@ return [
         ],
     ],
 
+    'internal' => [
+        'secret' => (string) env('INTERNAL_SERVICE_SECRET', ''),
+    ],
+
+    'ts' => [
+        'inbound_key' => (string) env('TS_TO_CMS_INTEGRATION_KEY', ''),
+    ],
+
     'serms' => [
         'url' => rtrim((string) env('SERMS_SERVICE_URL', 'http://serms-service:8000/api'), '/'),
         'secret' => (string) (env('SERMS_INTERNAL_SECRET', '') ?: env('INTERNAL_SERVICE_SECRET', '')),

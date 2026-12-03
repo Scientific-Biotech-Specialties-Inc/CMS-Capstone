@@ -88,9 +88,12 @@ Set these on each backend app via `az containerapp update -g $RG -n <app> --set-
   - `WORKFLOW_ENGINE_ENABLED=true` (**defaults to `false` in `config/services.php`; required for live workflow tracking**)
   - `NOTIFICATION_SERVICE_URL=http://notification.<internal-domain>/api` (or `http://notification/api` inside same ACA env)
   - `MEILISEARCH_HOST`, `MEILISEARCH_KEY`
+  - Cross-subsystem integration (`secretref:`): `SERMS_INTERNAL_SECRET`, `PRS_TO_CMS_INTEGRATION_KEY`, `PRS_INTEGRATION_KEY`, `TS_TO_CMS_INTEGRATION_KEY`, plus `SERMS_SERVICE_URL=https://sbsi.tech/api/serms`, `PRS_BASE_URL=https://sbsi.tech/api/prs`
 - **`vendor-management`:**
   - `DB_CONNECTION=mysql`, `DB_*`, `MONGODB_URI`, `MONGODB_DATABASE`
-  - Optional: `SERMS_SERVICE_URL`, `SERMS_INTERNAL_SECRET`
+  - Cross-subsystem integration (`secretref:`): `SERMS_INTERNAL_SECRET`, `PRS_TO_CMS_INTEGRATION_KEY`, `TS_TO_CMS_INTEGRATION_KEY`, plus `SERMS_SERVICE_URL=https://sbsi.tech/api/serms`, `PRS_BASE_URL=https://sbsi.tech/api/prs`
+- **`analytics-service`:**
+  - Cross-subsystem integration (`secretref:`): `SERMS_INTERNAL_SECRET`, plus `SERMS_SERVICE_URL=https://sbsi.tech/api/serms`
 - **`notification`:**
   - `DB_CONNECTION=mysql`, `DB_*`
   - `CONTRACT_SERVICE_URL=http://contract-management/api` (check `config/services.php` — note `.env.example` omits `/api`)

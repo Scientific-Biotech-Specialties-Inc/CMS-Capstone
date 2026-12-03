@@ -300,4 +300,38 @@ class PrsIntegrationTest extends TestCase
         (new \App\Jobs\NotifyPrsOfContractUpdateJob(99, 1, 'Approved', 'Won'))->handle();
         Http::assertSentCount(2);
     }
+
+    public function test_prefixed_prs_base_url_does_not_duplicate_api_segment(): void
+    {
+        config([
+            'services.prs.base_url' => 'https://sbsi.tech/api/prs',
+            'services.prs.products_url' => '',
+            'services.prs.webhook_url' => '',
+            'services.prs.outbound_key' => 'test-prs-key',
+        ]);
+
+        Http::fake([
+            'https://sbsi.tech/api/prs/integrations/cms/products*' => Http::response([
+                'data' => [
+                    [
+                        'product_code' => 'ITM-0888',
+                        'product_name' => 'Gateway Product',
+                        'sbu' => 1,
+                        'is_active' => true,
+                    ],
+                ],
+            ], 200),
+            'https://sbsi.tech/api/prs/integrations/cms/contract-outcome' => Http::response(['ok' => true], 200),
+        ]);
+
+        $this->artisan('prs:sync-products')->assertExitCode(0);
+        $this->assertDatabaseHas('products', ['item_code' => 'ITM-0888', 'product_name' => 'Gateway Product']);
+
+        (new \App\Jobs\NotifyPrsOfContractUpdateJob(101, 2, 'Approved', 'Won'))->handle();
+
+        Http::assertSent(fn ($request) => str_starts_with($request->url(), 'https://sbsi.tech/api/prs/integrations/cms/products?')
+            && !$request->hasHeader('ngrok-skip-browser-warning'));
+        Http::assertSent(fn ($request) => $request->url() === 'https://sbsi.tech/api/prs/integrations/cms/contract-outcome'
+            && !$request->hasHeader('ngrok-skip-browser-warning'));
+    }
 }

@@ -24,6 +24,15 @@ return [
         'secret' => env('INTERNAL_SERVICE_SECRET'),
     ],
 
+    'internal' => [
+        'secret' => (string) env('INTERNAL_SERVICE_SECRET', ''),
+    ],
+
+    'serms' => [
+        'url' => rtrim((string) env('SERMS_SERVICE_URL', ''), '/'),
+        'secret' => (string) (env('SERMS_INTERNAL_SECRET', '') ?: env('INTERNAL_SERVICE_SECRET', '')),
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | Third Party Services
