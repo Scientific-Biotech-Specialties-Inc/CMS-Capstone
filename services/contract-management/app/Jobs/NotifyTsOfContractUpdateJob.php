@@ -52,18 +52,22 @@ class NotifyTsOfContractUpdateJob implements ShouldQueue
 
         $token = (string) (config('services.ts.outbound_key') ?: config('services.ts.inbound_key') ?: '');
         $headers = IntegrationUrl::headers($token, $webhookUrl);
+        $equipmentItems = $contract->toTsEquipmentItems();
+        $primaryItem = $equipmentItems[0] ?? [];
 
         $payload = [
             'event'            => $this->event,
             'contract_id'      => (int) $contract->contract_id,
             'contract_code'    => $contract->contract_code,
             'bp_name'          => $contract->bp_name,
-            'equipment_uid'    => "EQP-{$contract->contract_id}",
-            'serial_number'    => $contract->serial_number,
-            'item_code'        => $contract->item_code,
-            'equipment_name'   => $contract->equipment_name,
-            'item_type'        => $contract->resolveItemType(),
-            'product_category' => $contract->resolveProductCategory(),
+            'equipment_uid'    => $primaryItem['equipment_uid'] ?? "EQP-{$contract->contract_id}",
+            'serial_number'    => $primaryItem['serial_number'] ?? $contract->serial_number,
+            'item_code'        => $primaryItem['item_code'] ?? $contract->item_code,
+            'equipment_name'   => $primaryItem['equipment_name'] ?? $contract->equipment_name,
+            'item_type'        => $primaryItem['item_type'] ?? $contract->resolveItemType(),
+            'product_category' => $primaryItem['product_category'] ?? $contract->resolveProductCategory(),
+            'equipment_items'  => $equipmentItems,
+            'items_count'      => count($equipmentItems),
             'sbsi_branch'      => $contract->sbsi_branch,
             'approval_status'  => $contract->approvalStatus?->status_name,
             'workflow_status'  => $contract->workflowStatus?->status_name,

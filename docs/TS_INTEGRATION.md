@@ -56,7 +56,7 @@ Unauthorized or missing headers return `403 Forbidden`.
 
 ## 4. Payload & Canonical Unique Identifiers
 
-- **Equipment UID:** `EQP-{contract_id}` (unique per contracted machine/unit)
+- **Equipment UID:** `EQP-{contract_id}` for the first/single item, and `EQP-{contract_id}-{index}` (e.g. `EQP-12-2` … `EQP-12-7`) for multi-item contracts (`/sync`, `/equipment`, and `/customers` `ordered_items` expand every item in `equipment_items` / `product_snapshot['products']`).
 - **Customer UID:** Vendor `bp_code` (or `BP-{partner_id}` / `SUP-{supplier_id}`; fallback `CUST-{HASH12}` for unlinked legacy records)
 - **Optional Software Product Field:** `equipment_name` is `null` when omitted for software products.
 - **Decrypted Vendor Fields:** `customer_email`, `contact_number`, `contact_person`, and `address` are retrieved live from `vendor-management`'s internal decrypted API (`VENDOR_SERVICE_URL`).

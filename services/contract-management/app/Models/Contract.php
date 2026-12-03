@@ -225,26 +225,44 @@ class Contract extends Model
      */
     public function resolveItemType(): string
     {
-        $productCategory = strtolower((string) $this->resolveProductCategory());
-        if ($productCategory !== '') {
-            if (preg_match('/\b(software|lis|saas|license|application)\b/', $productCategory) === 1) {
+        return $this->resolveItemTypeFor(
+            $this->resolveProductCategory(),
+            $this->equipment_name,
+            $this->brand,
+            $this->model,
+            $this->description,
+            $this->serial_number
+        );
+    }
+
+    public function resolveItemTypeFor(
+        ?string $productCategory,
+        ?string $equipmentName,
+        ?string $brand,
+        ?string $model,
+        ?string $description = null,
+        ?string $serialNumber = null
+    ): string {
+        $normalizedCategory = strtolower(trim((string) $productCategory));
+        if ($normalizedCategory !== '') {
+            if (preg_match('/\b(software|lis|saas|license|application)\b/', $normalizedCategory) === 1) {
                 return 'Software';
             }
-            if (preg_match('/\b(service|maintenance|calibration|repair|support)\b/', $productCategory) === 1) {
+            if (preg_match('/\b(service|maintenance|calibration|repair|support)\b/', $normalizedCategory) === 1) {
                 return 'Service';
             }
-            if (preg_match('/\b(machine|equipment|hardware|analyzer|instrument|device)\b/', $productCategory) === 1) {
+            if (preg_match('/\b(machine|equipment|hardware|analyzer|instrument|device)\b/', $normalizedCategory) === 1) {
                 return 'Machine';
             }
         }
 
         $searchable = strtolower(implode(' ', array_filter([
-            $this->equipment_name,
-            $this->brand,
-            $this->model,
-            $this->description,
+            $equipmentName,
+            $brand,
+            $model,
+            $description,
         ])));
-        if ($searchable !== '' && preg_match('/\b(software|lis|middleware|saas|license|subscription)\b/', $searchable) === 1) {
+        if ($searchable !== '' && preg_match('/\b(software|lis|middleware|saas|license|subscription|bbis|information system)\b/', $searchable) === 1) {
             return 'Software';
         }
 
@@ -252,10 +270,93 @@ class Contract extends Model
             return 'Service';
         }
 
-        if ($this->equipment_name || $this->serial_number || $this->brand || $this->model) {
+        if ($equipmentName || $serialNumber || $brand || $model) {
             return 'Machine';
         }
 
         return 'Service';
+    }
+
+    /**
+     * Expand all equipment/product items on this contract into Spec 3.1 TS payloads.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function toTsEquipmentItems(): array
+    {
+        $snapshot = is_array($this->product_snapshot) ? $this->product_snapshot : [];
+        $snapshotProducts = [];
+        if (isset($snapshot['products']) && is_array($snapshot['products'])) {
+            $snapshotProducts = array_values(array_filter($snapshot['products'], 'is_array'));
+        } elseif ($snapshot !== [] && !isset($snapshot['primary'])) {
+            $snapshotProducts = [$snapshot];
+        }
+
+        $rawItems = is_array($this->equipment_items)
+            ? array_values(array_filter($this->equipment_items, 'is_array'))
+            : [];
+
+        $itemCount = max(count($rawItems), count($snapshotProducts), 1);
+        $contractCode = $this->contract_code ?? ('CTR-' . str_pad((string) $this->contract_id, 5, '0', STR_PAD_LEFT));
+        $branch = $this->sbsi_branch ?: 'Main Office';
+        $region = $this->region?->region_name;
+        $categoryName = $this->category?->category_name;
+        $approvalStatus = $this->approvalStatus?->status_name;
+        $lifecycleStatus = $this->lifecycle_status;
+        $startDate = $this->start_date?->toDateString();
+        $endDate = $this->end_date?->toDateString();
+        $updatedAt = $this->updated_at?->toIso8601String();
+
+        $clean = static function (mixed $val): ?string {
+            $trimmed = trim((string) ($val ?? ''));
+
+            return $trimmed !== '' ? $trimmed : null;
+        };
+
+        $formatted = [];
+        for ($idx = 0; $idx < $itemCount; $idx++) {
+            $isFirst = $idx === 0;
+            $row = $rawItems[$idx] ?? [];
+            $snap = $snapshotProducts[$idx] ?? [];
+
+            $equipmentName = $clean($row['equipment_name'] ?? $row['product_name'] ?? $snap['product_name'] ?? $snap['name'] ?? ($isFirst ? $this->equipment_name : null));
+            $brand = $clean($row['brand'] ?? $snap['brand'] ?? ($isFirst ? ($this->brand ?? $this->product?->brand) : null));
+            $model = $clean($row['model'] ?? $snap['model'] ?? ($isFirst ? ($this->model ?? $this->product?->model) : null));
+            $manufacturer = $clean($row['manufacturer'] ?? $snap['manufacturer'] ?? ($isFirst ? $this->product?->manufacturer : null));
+            $itemCode = $clean($row['item_code'] ?? $row['product_code'] ?? $snap['item_code'] ?? $snap['product_code'] ?? ($isFirst ? $this->item_code : null));
+            $serialNumber = $clean($row['serial_number'] ?? $snap['serial_number'] ?? ($isFirst ? $this->serial_number : null));
+            $sbuNumber = $clean($row['sbu_number'] ?? $snap['sbu_number'] ?? $this->sbu_number);
+            $sbu = $row['sbu'] ?? $snap['sbu'] ?? ($isFirst ? $this->product?->sbu : null) ?? Product::parseSbuInt($sbuNumber);
+            $productId = $snap['id'] ?? $snap['product_id'] ?? ($isFirst ? $this->product_id : null);
+            $productCategory = $clean($row['category'] ?? $snap['category'] ?? ($isFirst ? $this->resolveProductCategory() : null));
+
+            $formatted[] = [
+                'equipment_uid'    => $isFirst ? "EQP-{$this->contract_id}" : "EQP-{$this->contract_id}-" . ($idx + 1),
+                'product_id'       => $productId !== null ? (int) $productId : null,
+                'contract_id'      => $this->contract_id,
+                'contract_code'    => $contractCode,
+                'equipment_name'   => $equipmentName,
+                'manufacturer'     => $manufacturer,
+                'brand'            => $brand,
+                'model'            => $model,
+                'serial_number'    => $serialNumber,
+                'item_code'        => $itemCode,
+                'sbu'              => $sbu !== null ? (int) $sbu : null,
+                'sbu_number'       => $sbuNumber,
+                'description'      => $this->description,
+                'category'         => $categoryName,
+                'item_type'        => $this->resolveItemTypeFor($productCategory, $equipmentName, $brand, $model, $isFirst ? $this->description : null, $serialNumber),
+                'product_category' => $productCategory,
+                'sbsi_branch'      => $branch,
+                'region'           => $region,
+                'approval_status'  => $approvalStatus,
+                'lifecycle_status' => $lifecycleStatus,
+                'start_date'       => $startDate,
+                'end_date'         => $endDate,
+                'updated_at'       => $updatedAt,
+            ];
+        }
+
+        return $formatted;
     }
 }

@@ -96,31 +96,32 @@ class TsIntegrationController extends Controller
         }
 
         $entries = $this->resolveBusinessPartnerContracts($request);
-        [$page, $perPage, $total, $sliced] = $this->paginateCollection($entries, $request);
-
-        $data = $sliced->map(function (array $entry): array {
+        $expanded = $entries->flatMap(function (array $entry): array {
             /** @var Contract $contract */
             $contract = $entry['contract'];
-            $equipment = $this->formatEquipment($contract);
             $customer = $entry['customer'];
 
-            return [
-                'equipment_uid' => $equipment['equipment_uid'],
-                'serial_number' => $equipment['serial_number'],
-                'customer_uid' => $customer['customer_uid'],
-                'contract_id' => $contract->contract_id,
-                'contract_code' => $equipment['contract_code'],
-                'item_type' => $equipment['item_type'],
-                'approval_status' => $equipment['approval_status'],
-                'lifecycle_status' => $equipment['lifecycle_status'],
-                'start_date' => $equipment['start_date'],
-                'end_date' => $equipment['end_date'],
-                'sbsi_branch' => $equipment['sbsi_branch'],
-                'equipment' => $equipment,
-                'customer' => $customer,
-                'updated_at' => $contract->updated_at?->toIso8601String(),
-            ];
+            return array_map(function (array $equipment) use ($contract, $customer): array {
+                return [
+                    'equipment_uid'    => $equipment['equipment_uid'],
+                    'serial_number'    => $equipment['serial_number'],
+                    'customer_uid'     => $customer['customer_uid'],
+                    'contract_id'      => $contract->contract_id,
+                    'contract_code'    => $equipment['contract_code'],
+                    'item_type'        => $equipment['item_type'],
+                    'approval_status'  => $equipment['approval_status'],
+                    'lifecycle_status' => $equipment['lifecycle_status'],
+                    'start_date'       => $equipment['start_date'],
+                    'end_date'         => $equipment['end_date'],
+                    'sbsi_branch'      => $equipment['sbsi_branch'],
+                    'equipment'        => $equipment,
+                    'customer'         => $customer,
+                    'updated_at'       => $contract->updated_at?->toIso8601String(),
+                ];
+            }, $contract->toTsEquipmentItems());
         })->values();
+
+        [$page, $perPage, $total, $data] = $this->paginateCollection($expanded, $request);
 
         return response()->json([
             'data' => $data,
@@ -145,16 +146,21 @@ class TsIntegrationController extends Controller
         }
 
         $entries = $this->resolveBusinessPartnerContracts($request);
-        [$page, $perPage, $total, $sliced] = $this->paginateCollection($entries, $request);
-
-        $data = $sliced->map(function (array $entry): array {
+        $expanded = $entries->flatMap(function (array $entry): array {
+            /** @var Contract $contract */
+            $contract = $entry['contract'];
             $customer = $entry['customer'];
 
-            return array_merge($this->formatEquipment($entry['contract']), [
-                'customer_uid' => $customer['customer_uid'],
-                'customer_name' => $customer['customer_name'],
-            ]);
+            return array_map(
+                fn (array $equipment): array => array_merge($equipment, [
+                    'customer_uid'  => $customer['customer_uid'],
+                    'customer_name' => $customer['customer_name'],
+                ]),
+                $contract->toTsEquipmentItems()
+            );
         })->values();
+
+        [$page, $perPage, $total, $data] = $this->paginateCollection($expanded, $request);
 
         return response()->json([
             'data' => $data,
@@ -192,28 +198,30 @@ class TsIntegrationController extends Controller
                 $customersByKey[$key] = $this->initVendorCustomerRecord($customer);
             }
 
-            $item = $this->formatEquipment($contract);
-            $branch = $item['sbsi_branch'];
+            foreach ($contract->toTsEquipmentItems() as $item) {
+                $branch = $item['sbsi_branch'];
 
-            if (empty($customersByKey[$key]['ordered_items'])) {
-                $customersByKey[$key]['sbsi_branch'] = $branch;
-            }
-            if (!in_array($branch, $customersByKey[$key]['sbsi_branches'], true)) {
-                $customersByKey[$key]['sbsi_branches'][] = $branch;
-            }
+                if (empty($customersByKey[$key]['ordered_items'])) {
+                    $customersByKey[$key]['sbsi_branch'] = $branch;
+                }
+                if (!in_array($branch, $customersByKey[$key]['sbsi_branches'], true)) {
+                    $customersByKey[$key]['sbsi_branches'][] = $branch;
+                }
+                if (!in_array($contract->contract_id, $customersByKey[$key]['contract_ids'], true)) {
+                    $customersByKey[$key]['contract_ids'][] = $contract->contract_id;
+                }
+                $customersByKey[$key]['equipment_uids'][] = $item['equipment_uid'];
+                if (!empty($item['serial_number']) && !in_array($item['serial_number'], $customersByKey[$key]['serial_numbers'], true)) {
+                    $customersByKey[$key]['serial_numbers'][] = $item['serial_number'];
+                }
+                $customersByKey[$key]['ordered_items'][] = $item;
 
-            $customersByKey[$key]['contract_ids'][] = $contract->contract_id;
-            $customersByKey[$key]['equipment_uids'][] = $item['equipment_uid'];
-            if (!empty($item['serial_number']) && !in_array($item['serial_number'], $customersByKey[$key]['serial_numbers'], true)) {
-                $customersByKey[$key]['serial_numbers'][] = $item['serial_number'];
-            }
-            $customersByKey[$key]['ordered_items'][] = $item;
-
-            if (empty($customersByKey[$key]['region']) && !empty($item['region'])) {
-                $customersByKey[$key]['region'] = $item['region'];
-            }
-            if (!empty($item['updated_at']) && (empty($customersByKey[$key]['updated_at']) || $item['updated_at'] > $customersByKey[$key]['updated_at'])) {
-                $customersByKey[$key]['updated_at'] = $item['updated_at'];
+                if (empty($customersByKey[$key]['region']) && !empty($item['region'])) {
+                    $customersByKey[$key]['region'] = $item['region'];
+                }
+                if (!empty($item['updated_at']) && (empty($customersByKey[$key]['updated_at']) || $item['updated_at'] > $customersByKey[$key]['updated_at'])) {
+                    $customersByKey[$key]['updated_at'] = $item['updated_at'];
+                }
             }
         }
 
@@ -241,25 +249,35 @@ class TsIntegrationController extends Controller
 
         $entries = $this->resolveBusinessPartnerContracts($request);
         $needle = strtoupper(trim($equipmentUid));
-        $match = $entries->first(function (array $entry) use ($needle, $equipmentUid): bool {
+        $trimmedQuery = trim($equipmentUid);
+        $matchedItem = null;
+        $matchedCustomer = null;
+
+        foreach ($entries as $entry) {
             /** @var Contract $contract */
             $contract = $entry['contract'];
-            $uid = strtoupper('EQP-' . $contract->contract_id);
-            return $uid === $needle || strcasecmp((string) $contract->serial_number, trim($equipmentUid)) === 0;
-        });
+            foreach ($contract->toTsEquipmentItems() as $item) {
+                if (
+                    strtoupper((string) $item['equipment_uid']) === $needle
+                    || ($item['serial_number'] && strcasecmp((string) $item['serial_number'], $trimmedQuery) === 0)
+                ) {
+                    $matchedItem = $item;
+                    $matchedCustomer = $entry['customer'];
+                    break 2;
+                }
+            }
+        }
 
-        if (!$match) {
+        if ($matchedItem === null || $matchedCustomer === null) {
             return response()->json(['message' => 'Equipment record not found.'], 404);
         }
 
-        $customer = $match['customer'];
-
         return response()->json([
-            'data' => array_merge($this->formatEquipment($match['contract']), [
-                'customer_uid'  => $customer['customer_uid'],
-                'customer_name' => $customer['customer_name'],
-                'class_tier'    => $customer['class_tier'] ?? null,
-                'customer'      => $customer,
+            'data' => array_merge($matchedItem, [
+                'customer_uid'  => $matchedCustomer['customer_uid'],
+                'customer_name' => $matchedCustomer['customer_name'],
+                'class_tier'    => $matchedCustomer['class_tier'] ?? null,
+                'customer'      => $matchedCustomer,
             ]),
             'meta' => ['source_of_truth' => 'CMS'],
         ]);
@@ -289,21 +307,24 @@ class TsIntegrationController extends Controller
 
             /** @var Contract $contract */
             $contract = $entry['contract'];
-            $item = $this->formatEquipment($contract);
-            $branch = $item['sbsi_branch'];
+            foreach ($contract->toTsEquipmentItems() as $item) {
+                $branch = $item['sbsi_branch'];
 
-            if (empty($record['ordered_items'])) {
-                $record['sbsi_branch'] = $branch;
+                if (empty($record['ordered_items'])) {
+                    $record['sbsi_branch'] = $branch;
+                }
+                if (!in_array($branch, $record['sbsi_branches'], true)) {
+                    $record['sbsi_branches'][] = $branch;
+                }
+                if (!in_array($contract->contract_id, $record['contract_ids'], true)) {
+                    $record['contract_ids'][] = $contract->contract_id;
+                }
+                $record['equipment_uids'][] = $item['equipment_uid'];
+                if (!empty($item['serial_number']) && !in_array($item['serial_number'], $record['serial_numbers'], true)) {
+                    $record['serial_numbers'][] = $item['serial_number'];
+                }
+                $record['ordered_items'][] = $item;
             }
-            if (!in_array($branch, $record['sbsi_branches'], true)) {
-                $record['sbsi_branches'][] = $branch;
-            }
-            $record['contract_ids'][] = $contract->contract_id;
-            $record['equipment_uids'][] = $item['equipment_uid'];
-            if (!empty($item['serial_number']) && !in_array($item['serial_number'], $record['serial_numbers'], true)) {
-                $record['serial_numbers'][] = $item['serial_number'];
-            }
-            $record['ordered_items'][] = $item;
         }
 
         if ($record === null) {
@@ -394,40 +415,9 @@ class TsIntegrationController extends Controller
         return max(1, min((int) $request->query('per_page', 50), 200));
     }
 
-    /**
-     * Format Spec 3.1 equipment attributes cleanly with canonical UIDs.
-     *
-     * @return array<string, mixed>
-     */
     private function formatEquipment(Contract $contract): array
     {
-        $snapshot = is_array($contract->product_snapshot) ? $contract->product_snapshot : [];
-
-        return [
-            'equipment_uid' => 'EQP-' . $contract->contract_id,
-            'product_id' => $contract->product_id,
-            'contract_id' => $contract->contract_id,
-            'contract_code' => $contract->contract_code ?? ('CTR-' . str_pad((string) $contract->contract_id, 5, '0', STR_PAD_LEFT)),
-            'equipment_name' => $contract->equipment_name ?? ($snapshot['name'] ?? $snapshot['product_name'] ?? null),
-            'manufacturer' => $contract->product?->manufacturer ?? ($snapshot['manufacturer'] ?? null),
-            'brand' => $contract->brand ?? $contract->product?->brand ?? ($snapshot['brand'] ?? null),
-            'model' => $contract->model ?? $contract->product?->model ?? ($snapshot['model'] ?? null),
-            'serial_number' => $contract->serial_number,
-            'item_code' => $contract->item_code,
-            'sbu' => $contract->product?->sbu ?? Product::parseSbuInt($contract->sbu_number),
-            'sbu_number' => $contract->sbu_number,
-            'description' => $contract->description,
-            'category' => $contract->category?->category_name,
-            'item_type' => $contract->resolveItemType(),
-            'product_category' => $contract->resolveProductCategory(),
-            'sbsi_branch' => $contract->sbsi_branch ?: 'Main Office',
-            'region' => $contract->region?->region_name,
-            'approval_status' => $contract->approvalStatus?->status_name,
-            'lifecycle_status' => $contract->lifecycle_status,
-            'start_date' => $contract->start_date?->toDateString(),
-            'end_date' => $contract->end_date?->toDateString(),
-            'updated_at' => $contract->updated_at?->toIso8601String(),
-        ];
+        return $contract->toTsEquipmentItems()[0];
     }
 
     /**
