@@ -629,6 +629,7 @@ interface PrsActivityOption {
   description: string | null
   activity_date: string | null
   cms_product_id: number | null
+  cms_product_ids: number[]
   institution_id: number | null
   branch_id: number | null
   status: string
@@ -652,17 +653,28 @@ async function fetchPrsActivities() {
     const res = await fetch(`${apiBase}/analytics/submissions?activity_type=Closing&per_page=100`, { headers })
     if (res.ok) {
       const json = await res.json()
-      prsActivities.value = (json.data || []).map((item: any) => ({
-        id: item.id,
-        institution: item.institution,
-        sbu: item.sbu,
-        description: item.description,
-        activity_date: item.activity_date,
-        cms_product_id: item.cms_product_id ?? item.demo_submissions?.[0]?.product?.cms_product_id ?? null,
-        institution_id: item.institution_id ?? null,
-        branch_id: item.branch_id ?? null,
-        status: item.status
-      }))
+      prsActivities.value = (json.data || []).map((item: any) => {
+        const productIds = Array.from(new Set<number>(
+          [
+            ...(Array.isArray(item.demo_submissions)
+              ? item.demo_submissions.map((sub: any) => Number(sub?.product?.cms_product_id))
+              : []),
+            Number(item.cms_product_id),
+          ].filter((id) => Number.isInteger(id) && id > 0)
+        ))
+        return {
+          id: item.id,
+          institution: item.institution,
+          sbu: item.sbu,
+          description: item.description,
+          activity_date: item.activity_date,
+          cms_product_id: productIds[0] ?? null,
+          cms_product_ids: productIds,
+          institution_id: item.institution_id ?? null,
+          branch_id: item.branch_id ?? null,
+          status: item.status
+        }
+      })
     } else {
       prsConnectionError.value = 'PRS is not connected right now — you can still enter an Activity ID or fill details manually.'
     }
@@ -689,8 +701,10 @@ function selectPrsActivity(activity: PrsActivityOption) {
   if (activity.description) {
     form.description = String(activity.description)
   }
-  if (activity.cms_product_id) {
-    void selectCatalogProduct(activity.cms_product_id)
+  if (activity.cms_product_ids.length > 0) {
+    void selectCatalogProducts(activity.cms_product_ids)
+  } else if (activity.cms_product_id) {
+    void selectCatalogProducts([activity.cms_product_id])
   }
   showPrsDropdown.value = false
 }
