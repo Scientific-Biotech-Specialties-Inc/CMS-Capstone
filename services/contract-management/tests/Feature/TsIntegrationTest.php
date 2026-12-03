@@ -111,9 +111,11 @@ class TsIntegrationTest extends TestCase
             ->assertJsonPath('meta.source_of_truth', 'CMS')
             ->assertJsonPath('data.0.equipment_uid', 'EQP-' . $approvedContract->contract_id)
             ->assertJsonPath('data.0.serial_number', 'SN-2026-0101')
+            ->assertJsonPath('data.0.item_type', 'Machine')
             ->assertJsonPath('data.0.customer_uid', 'BP-0015')
             ->assertJsonPath('data.0.sbsi_branch', 'Main Office')
             ->assertJsonPath('data.0.equipment.equipment_name', 'Sysmex XN-1000 Analyzer')
+            ->assertJsonPath('data.0.equipment.item_type', 'Machine')
             ->assertJsonPath('data.0.equipment.brand', 'Sysmex')
             ->assertJsonPath('data.0.equipment.model', 'XN-1000')
             ->assertJsonPath('data.0.equipment.serial_number', 'SN-2026-0101')
@@ -416,7 +418,85 @@ class TsIntegrationTest extends TestCase
 
         Http::assertSent(fn ($request) => $request->url() === 'https://sbsi.tech/api/ts/integrations/cms/contracts-updated'
             && (int) $request['contract_id'] === (int) $contract->contract_id
-            && $request['equipment_uid'] === "EQP-{$contract->contract_id}");
+            && $request['equipment_uid'] === "EQP-{$contract->contract_id}"
+            && $request['item_type'] === 'Machine');
+    }
+
+    public function test_ts_sync_derives_item_type_for_machine_software_service_and_product_category(): void
+    {
+        $product = \App\Models\Product::create([
+            'item_code' => 'ITM-SW-1',
+            'product_name' => 'Lab Middleware Suite',
+            'sbu_number' => 'SBU-001',
+            'category' => 'Laboratory Software',
+            'is_active' => true,
+        ]);
+
+        $machine = $this->seedContract([
+            'bp_name' => 'St. Luke Medical Center',
+            'category' => 'Supply Contract',
+            'equipment_name' => 'Mindray BS-600',
+            'brand' => 'Mindray',
+            'model' => 'BS-600',
+            'serial_number' => 'SN-M-1',
+        ]);
+        $software = $this->seedContract([
+            'bp_name' => 'St. Luke Medical Center',
+            'category' => 'Supply Contract',
+            'equipment_name' => null,
+            'brand' => 'SBSI Software',
+            'model' => 'LIS-v2',
+            'serial_number' => 'SN-S-1',
+        ]);
+        $service = $this->seedContract([
+            'bp_name' => 'St. Luke Medical Center',
+            'category' => 'Service Agreement',
+            'equipment_name' => 'Sysmex Analyzer',
+            'serial_number' => 'SN-SVC-1',
+        ]);
+        $productBacked = $this->seedContract([
+            'bp_name' => 'St. Luke Medical Center',
+            'category' => 'Supply Contract',
+            'product_id' => $product->id,
+            'product_snapshot' => $product->catalogDetails(),
+            'equipment_name' => null,
+            'serial_number' => 'SN-P-1',
+        ]);
+
+        Http::fake([
+            'http://vendor-management:8000/api/internal/partners*' => Http::response([
+                'data' => [[
+                    'partner_id' => 15,
+                    'bp_code' => 'BP-0015',
+                    'partner_name' => 'St. Luke Medical Center',
+                ]],
+                'last_page' => 1,
+            ], 200),
+            'http://vendor-management:8000/api/internal/suppliers*' => Http::response([
+                'data' => [],
+                'last_page' => 1,
+            ], 200),
+        ]);
+
+        $headers = ['X-Internal-Secret' => $this->tsKey];
+
+        $sync = $this->withHeaders($headers)->getJson('/api/integrations/v1/ts/sync')->assertOk();
+        $byId = collect($sync->json('data'))->keyBy('contract_id');
+        $this->assertSame('Machine', $byId[$machine->contract_id]['item_type']);
+        $this->assertSame('Software', $byId[$software->contract_id]['item_type']);
+        $this->assertSame('Service', $byId[$service->contract_id]['item_type']);
+        $this->assertSame('Software', $byId[$productBacked->contract_id]['item_type']);
+        $this->assertSame('Laboratory Software', $byId[$productBacked->contract_id]['equipment']['product_category']);
+
+        $equip = $this->withHeaders($headers)->getJson('/api/integrations/v1/ts/equipment')->assertOk();
+        $equipById = collect($equip->json('data'))->keyBy('contract_id');
+        $this->assertSame('Service', $equipById[$service->contract_id]['item_type']);
+
+        $cust = $this->withHeaders($headers)->getJson('/api/integrations/v1/ts/customers')->assertOk();
+        $orderedById = collect($cust->json('data.0.ordered_items'))->keyBy('contract_id');
+        $this->assertSame('Machine', $orderedById[$machine->contract_id]['item_type']);
+        $this->assertSame('Software', $orderedById[$software->contract_id]['item_type']);
+        $this->assertSame('Service', $orderedById[$service->contract_id]['item_type']);
     }
 
     /**
@@ -424,7 +504,9 @@ class TsIntegrationTest extends TestCase
      */
     private function seedContract(array $overrides = []): Contract
     {
-        $category = ContractCategory::firstOrCreate(['category_name' => 'Equipment Lease']);
+        $category = ContractCategory::firstOrCreate([
+            'category_name' => $overrides['category'] ?? 'Equipment Lease',
+        ]);
         $approvalStatus = ContractApprovalStatus::firstOrCreate([
             'status_name' => $overrides['approval_status'] ?? 'Approved',
         ]);
@@ -443,6 +525,8 @@ class TsIntegrationTest extends TestCase
             'equipment_name' => $overrides['equipment_name'] ?? null,
             'brand' => $overrides['brand'] ?? 'Generic',
             'model' => $overrides['model'] ?? 'G-100',
+            'product_id' => $overrides['product_id'] ?? null,
+            'product_snapshot' => $overrides['product_snapshot'] ?? null,
             'start_date' => now()->subMonth()->toDateString(),
             'end_date' => $overrides['end_date'] ?? now()->addYear()->toDateString(),
             'created_by' => 1,

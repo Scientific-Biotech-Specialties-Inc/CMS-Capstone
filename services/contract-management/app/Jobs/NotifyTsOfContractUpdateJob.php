@@ -45,7 +45,7 @@ class NotifyTsOfContractUpdateJob implements ShouldQueue
             return;
         }
 
-        $contract = Contract::with(['approvalStatus', 'workflowStatus', 'region'])->find($this->contractId);
+        $contract = Contract::with(['approvalStatus', 'workflowStatus', 'region', 'category', 'product'])->find($this->contractId);
         if (!$contract || $contract->approvalStatus?->status_name !== 'Approved') {
             return;
         }
@@ -54,20 +54,22 @@ class NotifyTsOfContractUpdateJob implements ShouldQueue
         $headers = IntegrationUrl::headers($token, $webhookUrl);
 
         $payload = [
-            'event'           => $this->event,
-            'contract_id'     => (int) $contract->contract_id,
-            'contract_code'   => $contract->contract_code,
-            'bp_name'         => $contract->bp_name,
-            'equipment_uid'   => "EQP-{$contract->contract_id}",
-            'serial_number'   => $contract->serial_number,
-            'item_code'       => $contract->item_code,
-            'equipment_name'  => $contract->equipment_name,
-            'sbsi_branch'     => $contract->sbsi_branch,
-            'approval_status' => $contract->approvalStatus?->status_name,
-            'workflow_status' => $contract->workflowStatus?->status_name,
-            'start_date'      => $contract->start_date?->toDateString(),
-            'end_date'        => $contract->end_date?->toDateString(),
-            'timestamp'       => now()->toIso8601String(),
+            'event'            => $this->event,
+            'contract_id'      => (int) $contract->contract_id,
+            'contract_code'    => $contract->contract_code,
+            'bp_name'          => $contract->bp_name,
+            'equipment_uid'    => "EQP-{$contract->contract_id}",
+            'serial_number'    => $contract->serial_number,
+            'item_code'        => $contract->item_code,
+            'equipment_name'   => $contract->equipment_name,
+            'item_type'        => $contract->resolveItemType(),
+            'product_category' => $contract->resolveProductCategory(),
+            'sbsi_branch'      => $contract->sbsi_branch,
+            'approval_status'  => $contract->approvalStatus?->status_name,
+            'workflow_status'  => $contract->workflowStatus?->status_name,
+            'start_date'       => $contract->start_date?->toDateString(),
+            'end_date'         => $contract->end_date?->toDateString(),
+            'timestamp'        => now()->toIso8601String(),
         ];
 
         try {

@@ -69,6 +69,7 @@ Example `/integrations/v1/ts/sync` item:
   "customer_uid": "BP-0005",
   "contract_id": 12,
   "contract_code": "CTR-00012",
+  "item_type": "Machine",
   "approval_status": "Approved",
   "lifecycle_status": "active",
   "start_date": "2026-01-01",
@@ -77,6 +78,8 @@ Example `/integrations/v1/ts/sync` item:
   "equipment": {
     "equipment_uid": "EQP-12",
     "equipment_name": "Sysmex XN-1000 Analyzer",
+    "item_type": "Machine",
+    "product_category": "Hematology Analyzer",
     "brand": "Sysmex",
     "model": "XN-1000",
     "serial_number": "SN-2026-0041",

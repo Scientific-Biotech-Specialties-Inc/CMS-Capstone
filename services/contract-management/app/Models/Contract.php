@@ -206,4 +206,56 @@ class Contract extends Model
             }
         );
     }
+
+    public function resolveProductCategory(): ?string
+    {
+        $snapshot = is_array($this->product_snapshot) ? $this->product_snapshot : [];
+        $raw = $this->product?->category
+            ?? ($snapshot['category'] ?? null)
+            ?? ($snapshot['products'][0]['category'] ?? null);
+
+        $trimmed = is_string($raw) ? trim($raw) : '';
+
+        return $trimmed !== '' ? $trimmed : null;
+    }
+
+    /**
+     * Derive the TS item type (Machine, Software, Service) from existing contract
+     * and product metadata so legacy contracts need no schema migration.
+     */
+    public function resolveItemType(): string
+    {
+        $productCategory = strtolower((string) $this->resolveProductCategory());
+        if ($productCategory !== '') {
+            if (preg_match('/\b(software|lis|saas|license|application)\b/', $productCategory) === 1) {
+                return 'Software';
+            }
+            if (preg_match('/\b(service|maintenance|calibration|repair|support)\b/', $productCategory) === 1) {
+                return 'Service';
+            }
+            if (preg_match('/\b(machine|equipment|hardware|analyzer|instrument|device)\b/', $productCategory) === 1) {
+                return 'Machine';
+            }
+        }
+
+        $searchable = strtolower(implode(' ', array_filter([
+            $this->equipment_name,
+            $this->brand,
+            $this->model,
+            $this->description,
+        ])));
+        if ($searchable !== '' && preg_match('/\b(software|lis|middleware|saas|license|subscription)\b/', $searchable) === 1) {
+            return 'Software';
+        }
+
+        if (in_array($this->category?->category_name, ['Service Agreement', 'Equipment Maintenance', 'Field Service'], true)) {
+            return 'Service';
+        }
+
+        if ($this->equipment_name || $this->serial_number || $this->brand || $this->model) {
+            return 'Machine';
+        }
+
+        return 'Service';
+    }
 }
