@@ -664,6 +664,9 @@ class ContractController extends Controller
         // Authorization check if Sales / Employee editing another user's contract (allow unassigned Drafts)
         $role = $request->get('auth_role');
         $userId = $request->get('auth_id');
+        if ($forbidden = $this->externalDraftForbiddenResponse($contract, $role)) {
+            return $forbidden;
+        }
         if (in_array($role, ['Sales', 'Employee']) && !$this->salesCanAccessContract($contract, $userId)) {
             return response()->json(['message' => 'Forbidden.'], 403);
         }
@@ -935,10 +938,8 @@ class ContractController extends Controller
 
         $role = $request->get('auth_role');
         $userId = $request->get('auth_id');
-        if (in_array($contract->source_system, ['PRS', 'SERMS'], true) && $this->isManagementOrAdminRole($role)) {
-            return response()->json([
-                'message' => 'Drafts from PRS or SERMS can only be submitted for approval by an employee or officer.',
-            ], 403);
+        if ($forbidden = $this->externalDraftForbiddenResponse($contract, $role)) {
+            return $forbidden;
         }
         if (in_array($role, ['Sales', 'Employee'], true) && !$this->salesCanAccessContract($contract, $userId)) {
             return response()->json(['message' => 'Forbidden.'], 403);
@@ -1012,10 +1013,8 @@ class ContractController extends Controller
 
         $role = $request->get('auth_role');
         $userId = $request->get('auth_id');
-        if (in_array($contract->source_system, ['PRS', 'SERMS'], true) && $this->isManagementOrAdminRole($role)) {
-            return response()->json([
-                'message' => 'Drafts from PRS or SERMS can only be submitted for approval by an employee or officer.',
-            ], 403);
+        if ($forbidden = $this->externalDraftForbiddenResponse($contract, $role)) {
+            return $forbidden;
         }
         if (in_array($role, ['Sales', 'Employee'], true) && !$this->salesCanAccessContract($contract, $userId)) {
             return response()->json(['message' => 'Forbidden.'], 403);
@@ -1648,6 +1647,22 @@ class ContractController extends Controller
             'CASE WHEN approval_status_id = ? THEN 0 WHEN approval_status_id = ? THEN 2 ELSE 1 END ASC',
             [$draftId, $rejectedId]
         )->orderByDesc('contract_id');
+    }
+
+    private function externalDraftForbiddenResponse(Contract $contract, mixed $role): ?\Illuminate\Http\JsonResponse
+    {
+        $contract->loadMissing('approvalStatus');
+        if (
+            $contract->approvalStatus?->status_name === 'Draft'
+            && in_array($contract->source_system, ['PRS', 'SERMS'], true)
+            && $this->isManagementOrAdminRole($role ? (string) $role : null)
+        ) {
+            return response()->json([
+                'message' => 'Drafts from PRS or SERMS can only be edited or submitted by an employee or officer.',
+            ], 403);
+        }
+
+        return null;
     }
 
     private function isManagementOrAdminRole(?string $role): bool

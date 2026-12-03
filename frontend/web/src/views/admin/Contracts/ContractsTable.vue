@@ -28,7 +28,15 @@ import type { RiskLevel } from '@/types/riskAssessment'
 import { severityIconColor, severityLabel } from '@/types/riskAssessment'
 
 const { fetchBulkLevels } = useRiskAssessment()
-const { hasPermission } = useAuth()
+const { hasPermission, navGroup } = useAuth()
+
+function canEditContractRow(c: ContractWithDays): boolean {
+  if (!hasPermission('cms.contracts.edit')) return false
+  if (c.approvalStatus === 'Draft' && (c.sourceSystem === 'PRS' || c.sourceSystem === 'SERMS')) {
+    return navGroup.value === 'staff'
+  }
+  return true
+}
 
 const aiRiskAssessmentVisible = computed(() => hasPermission('cms.ai.risk_assessment'))
 const riskLevels = ref<Record<string, { riskLevel: RiskLevel, findingsCount: number, status: string }>>({})
@@ -524,7 +532,7 @@ function avatarColor(name: string) {
                   <DropdownMenuItem @click="emit('openDetail', c)" class="gap-2.5 text-sm cursor-pointer">
                     <Eye class="w-3.5 h-3.5 text-black/40" /> View details
                   </DropdownMenuItem>
-                  <DropdownMenuItem v-if="hasPermission('cms.contracts.edit')" @click="emit('openEdit', c)" class="gap-2.5 text-sm cursor-pointer">
+                  <DropdownMenuItem v-if="canEditContractRow(c)" @click="emit('openEdit', c)" class="gap-2.5 text-sm cursor-pointer">
                     <Pencil class="w-3.5 h-3.5 text-black/40" /> Edit contract
                   </DropdownMenuItem>
                   <DropdownMenuSeparator v-if="hasPermission('cms.contracts.delete')" />

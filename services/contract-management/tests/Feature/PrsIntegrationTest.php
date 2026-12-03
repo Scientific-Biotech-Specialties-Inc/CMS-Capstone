@@ -466,7 +466,7 @@ class PrsIntegrationTest extends TestCase
             'end_date'           => now()->addYear()->toDateString(),
         ]);
 
-        \App\Models\Document::create([
+        $doc = \App\Models\Document::create([
             'contract_id' => $contract->contract_id,
             'uploaded_by' => 1,
             'file_name'   => 'draft.pdf',
@@ -476,29 +476,57 @@ class PrsIntegrationTest extends TestCase
         ]);
 
         Http::fake([
-            '*/internal/verify-token' => Http::sequence()
-                ->push([
+            '*/internal/verify-token' => function (\Illuminate\Http\Client\Request $request) {
+                $token = (string) ($request['token'] ?? '');
+                $roleMap = [
+                    'mgr-jwt'   => ['id' => 10, 'role' => 'Manager'],
+                    'adm-jwt'   => ['id' => 11, 'role' => 'Admin'],
+                    'sales-jwt' => ['id' => 12, 'role' => 'Sales'],
+                ];
+                $u = $roleMap[$token] ?? ['id' => 12, 'role' => 'Sales'];
+
+                return Http::response([
                     'valid' => true,
-                    'user'  => ['id' => 10, 'role' => 'Manager', 'permissions' => ['cms.contracts.edit', 'cms.contracts.create']],
-                ], 200)
-                ->push([
-                    'valid' => true,
-                    'user'  => ['id' => 11, 'role' => 'Admin', 'permissions' => ['cms.contracts.edit', 'cms.contracts.create']],
-                ], 200)
-                ->push([
-                    'valid' => true,
-                    'user'  => ['id' => 12, 'role' => 'Sales', 'permissions' => ['cms.contracts.edit', 'cms.contracts.create']],
-                ], 200),
+                    'user'  => ['id' => $u['id'], 'role' => $u['role'], 'permissions' => ['cms.contracts.edit', 'cms.contracts.create']],
+                ], 200);
+            },
             '*' => Http::response(['ok' => true], 200),
         ]);
 
-        $this->withToken('mgr-jwt')
-            ->postJson("/api/contracts/{$contract->contract_id}/submit-draft")
-            ->assertStatus(403);
+        $updatePayload = [
+            'bp_name'       => 'St. Luke\'s Medical Center',
+            'category'      => 'Equipment Lease',
+            'item_code'     => 'ITM-0901',
+            'description'   => 'Updated by Sales',
+            'serial_number' => 'SN-0901',
+            'sbu_number'    => 'SBU-001',
+            'region'        => 'Luzon',
+            'start_date'    => now()->toDateString(),
+            'end_date'      => now()->addYear()->toDateString(),
+            'document_ids'  => [(string) $doc->getKey()],
+        ];
 
-        $this->withToken('adm-jwt')
-            ->postJson("/api/contracts/{$contract->contract_id}/submit-draft")
-            ->assertStatus(403);
+        foreach (['mgr-jwt', 'adm-jwt'] as $token) {
+            $this->withToken($token)
+                ->putJson("/api/contracts/{$contract->contract_id}", $updatePayload)
+                ->assertStatus(403);
+
+            $this->withToken($token)
+                ->postJson("/api/contracts/{$contract->contract_id}/draft-document", ['document_id' => (string) $doc->getKey()])
+                ->assertStatus(403);
+
+            $this->withToken($token)
+                ->postJson("/api/contracts/{$contract->contract_id}/submit-draft")
+                ->assertStatus(403);
+        }
+
+        $this->withToken('sales-jwt')
+            ->putJson("/api/contracts/{$contract->contract_id}", $updatePayload)
+            ->assertOk();
+
+        $this->withToken('sales-jwt')
+            ->postJson("/api/contracts/{$contract->contract_id}/draft-document", ['document_id' => (string) $doc->getKey()])
+            ->assertOk();
 
         $this->withToken('sales-jwt')
             ->postJson("/api/contracts/{$contract->contract_id}/submit-draft")

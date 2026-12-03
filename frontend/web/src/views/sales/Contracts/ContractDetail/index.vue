@@ -40,8 +40,9 @@ const { state: authState, role, navGroup, hasPermission } = useAuth()
 const isManager = computed(() => role.value === 'Manager' || role.value === 'Admin')
 const isOwner   = computed(() => !!contract.value && (contract.value.approvalStatus === 'Draft' || !contract.value.createdBy.startsWith('User #')))
 const canUseContractGenerator = computed(() => hasPermission('cms.ai.contract_generator'))
-const canSubmitDraft = computed(() => {
+const canManageDraft = computed(() => {
   if (!contract.value) return false
+  if (contract.value.approvalStatus !== 'Draft') return true
   const source = contract.value.sourceSystem
   if (source === 'PRS' || source === 'SERMS') {
     if (route.path.startsWith('/admin') || route.path.startsWith('/manager')) return false
@@ -496,7 +497,7 @@ onMounted(async () => {
     if (returningFromEditor) {
       draft.active = false
     }
-    if (route.query.edit === '1' && contract.value) {
+    if (route.query.edit === '1' && contract.value && canManageDraft.value) {
       startEdit()
     }
   }
@@ -803,7 +804,7 @@ const isUploadingOrScanFailed = computed(() => {
 })
 
 function startEdit() {
-  if (!contract.value) return
+  if (!contract.value || !canManageDraft.value) return
   Object.assign(editForm, {
     businessPartner: contract.value.businessPartner,
     category:        contract.value.category,
@@ -1011,7 +1012,7 @@ function handleEditClick() {
     if (route.path.startsWith('/admin')) rolePrefix = '/admin'
     else if (route.path.startsWith('/manager')) rolePrefix = '/manager'
     router.push(`${rolePrefix}/contracts/${id}/amend`)
-  } else {
+  } else if (canManageDraft.value) {
     startEdit()
   }
 }
@@ -1190,7 +1191,8 @@ const activeSnapForDiff = computed(() => {
         :execution-state="currentExecution"
         :execution-submit-label="executionSubmitLabel"
         :can-generate-contract="canUseContractGenerator"
-        :can-submit-draft="canSubmitDraft"
+        :can-edit-draft="canManageDraft"
+        :can-submit-draft="canManageDraft"
         @back="viewingSnapshotVersion !== null ? clearSnapshotMode(true) : router.push(backPath)"
         @edit="handleEditClick"
         @execution-action="handleExecutionAction"

@@ -32,6 +32,7 @@ const props = defineProps<{
   isEngineRouted?: boolean
   hasActionableTask?: boolean
   canGenerateContract?: boolean
+  canEditDraft?: boolean
   canSubmitDraft?: boolean
   executionState?: ExecutionState | null
   executionSubmitLabel?: string
@@ -117,7 +118,7 @@ function daysDisplay(days: number) {
       <!-- Edit Mode (Save/Cancel + Draft Generator) -->
       <template v-if="isEditing">
         <div class="flex flex-wrap items-center justify-end gap-3">
-          <button v-if="contract.approvalStatus === 'Draft' && canGenerateContract" @click="$emit('generateContract')" :disabled="saving || actionInProgress"
+          <button v-if="contract.approvalStatus === 'Draft' && canGenerateContract && canEditDraft !== false" @click="$emit('generateContract')" :disabled="saving || actionInProgress"
             class="px-4 py-2.5 bg-white border border-brand-navy/30 text-brand-navy rounded-lg text-sm font-semibold flex items-center gap-2 hover:bg-brand-navy/5 transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
             <Sparkles class="w-4 h-4 text-brand-navy" />
             Generate Contract
@@ -140,7 +141,7 @@ function daysDisplay(days: number) {
         <div class="flex flex-wrap items-center justify-end gap-3">
           <!-- Draft Contract Actions: Edit Draft & Submit for Approval (Generate Contract lives inside Edit Draft) -->
           <template v-if="contract.approvalStatus === 'Draft' && !isSnapshot">
-            <button @click="$emit('edit')" :disabled="actionInProgress"
+            <button v-if="canEditDraft !== false" @click="$emit('edit')" :disabled="actionInProgress"
               class="px-5 py-2.5 bg-white border border-black/15 text-black/75 rounded-lg text-sm font-semibold flex items-center gap-2 hover:text-black hover:bg-black/5 transition-colors shadow-sm disabled:opacity-50">
               <FilePenLine class="w-4 h-4 text-brand-blue" />
               Edit Draft
