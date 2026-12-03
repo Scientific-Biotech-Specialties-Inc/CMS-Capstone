@@ -509,6 +509,7 @@ class TsIntegrationTest extends TestCase
         $multiContract = $this->seedContract([
             'bp_name'        => 'Chong Hua Hospital',
             'sbsi_branch'    => 'Cebu Branch',
+            'description'    => '3 products: Analyticon CombiScreen PLUS, SBSI Blood Bank Information System (BBIS), APACOR ParaSys',
             'equipment_name' => 'Analyticon CombiScreen PLUS',
             'brand'          => 'Analyticon',
             'model'          => 'CombiScreen PLUS',
@@ -598,7 +599,7 @@ class TsIntegrationTest extends TestCase
             'region_id' => $region->region_id,
             'bp_name' => $overrides['bp_name'] ?? 'Test Partner',
             'item_code' => $overrides['item_code'] ?? 'ITM-0001',
-            'description' => 'Service and equipment contract',
+            'description' => $overrides['description'] ?? 'Service and equipment contract',
             'serial_number' => $overrides['serial_number'] ?? ('SN-2026-' . random_int(1000, 9999)),
             'sbu_number' => $overrides['sbu_number'] ?? 'SBU-001',
             'sbsi_branch' => $overrides['sbsi_branch'] ?? 'Main Office',

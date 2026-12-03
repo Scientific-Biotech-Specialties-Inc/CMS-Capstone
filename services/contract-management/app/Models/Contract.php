@@ -345,7 +345,7 @@ class Contract extends Model
                 'sbu_number'       => $sbuNumber,
                 'description'      => $this->description,
                 'category'         => $categoryName,
-                'item_type'        => $this->resolveItemTypeFor($productCategory, $equipmentName, $brand, $model, $isFirst ? $this->description : null, $serialNumber),
+                'item_type'        => $this->resolveItemTypeFor($productCategory, $equipmentName, $brand, $model, $itemCount === 1 ? $this->description : null, $serialNumber),
                 'product_category' => $productCategory,
                 'sbsi_branch'      => $branch,
                 'region'           => $region,
