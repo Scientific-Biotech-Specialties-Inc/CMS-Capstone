@@ -45,9 +45,9 @@
 | **2.2** | `GET /api/integrations/v1/prs/institutions` | Paginated institutions (`institution_uid`, `institution_name`, `address`, `class_tier`, `is_active`, `locations`) |
 | **2.2** | `GET /api/integrations/v1/prs/locations` | Paginated branch locations (`location_uid`, `institution_uid`, `branch_name`, `address`, `sbsi_branch`) |
 | **2.2** | `POST /api/integrations/v1/prs/institutions/sync` | Link `prs_institution_id` / `prs_branch_id` or upsert institutions & branches |
-| **2.3** | `POST /api/integrations/v1/prs/closing-outcomes` (alias `/prs/contract-status`) | Receive Closing Activity completion & contract status updates from PRS |
+| **2.3** | `POST /api/integrations/v1/prs/closing-outcomes` (alias `/prs/contract-status`) | Receive Closing Activity completion & contract status updates from PRS (supports single `product` or multi-item `products[]` / `equipment_items[]` into Draft `equipment_items`) |
 
-> **Automatic Fetch & Outbound Hooks:** Production containers run `schedule:work` (hourly `prs:sync-products`) and `queue:work` (`NotifyPrsOfContractUpdateJob` + `NotifyPrsOfInstitutionUpdateJob` to `PRS_BASE_URL/integrations/cms/{contract-outcome,institutions}`). Opening the CMS product picker also triggers a cooldown-guarded on-demand pull if no active products are synced yet.
+> **Automatic Fetch & Outbound Hooks:** Production containers run `schedule:work` (hourly `prs:sync-products`) and `queue:work` (`NotifyPrsOfContractUpdateJob` + `NotifyPrsOfInstitutionUpdateJob` to `PRS_BASE_URL/integrations/cms/{contract-outcome,institutions}`). Opening the CMS product picker also triggers a cooldown-guarded on-demand pull if no active products are synced yet. For browser handoff links, `?product_ids=1,2` prefills multiple products cleanly.
 
 ---
 

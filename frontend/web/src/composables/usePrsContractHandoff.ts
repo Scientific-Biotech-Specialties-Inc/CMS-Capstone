@@ -23,11 +23,25 @@ export function readPrsContractLink(query: LocationQuery) {
     const id = typeof value === 'string' ? Number(value) : 0
     return Number.isSafeInteger(id) && id > 0 ? id : undefined
   }
+  const parseIdList = (val: LocationQuery[string]): number[] => {
+    const raw = Array.isArray(val) ? val.join(',') : (typeof val === 'string' ? val : '')
+    return Array.from(new Set(
+      raw.split(',')
+        .map(s => Number(s.trim()))
+        .filter(id => Number.isSafeInteger(id) && id > 0)
+    ))
+  }
+  const singleProductId = positiveId(query.product_id)
+  const productIds = Array.from(new Set([
+    ...parseIdList(query.product_ids),
+    ...(singleProductId ? [singleProductId] : []),
+  ]))
   const sbu = typeof query.sbu === 'string' ? query.sbu.replace(/^SBU[- ]?/i, '') : ''
 
   return {
     prsActivityId: positiveId(query.prs_activity_id),
-    productId: positiveId(query.product_id),
+    productId: productIds[0],
+    productIds,
     prsInstitutionId: positiveId(query.prs_institution_id),
     prsBranchId: positiveId(query.prs_branch_id),
     businessPartner: typeof query.bp_name === 'string' ? query.bp_name : undefined,
@@ -97,5 +111,23 @@ export function usePrsContractHandoff() {
     }
   }
 
-  return { fetchCatalogProduct, fetchCatalogProducts, catalogError }
+  async function fetchCatalogProductsByIds(productIds: number[]) {
+    const uniqueIds = Array.from(new Set(productIds.filter(id => Number.isSafeInteger(id) && id > 0)))
+    if (uniqueIds.length === 0) return []
+    return Promise.all(uniqueIds.map(id => fetchCatalogProduct(id)))
+  }
+
+  async function fetchPrsPrefill(productIds: number[]) {
+    const products = await fetchCatalogProductsByIds(productIds)
+    if (products.length === 0) return null
+    const primary = products[0]!
+    const equipmentItems = products.map(p => ({
+      equipmentName: p.equipmentName ?? '',
+      brand: p.brand ?? '',
+      model: p.model ?? '',
+    }))
+    return { primary, equipmentItems }
+  }
+
+  return { fetchCatalogProduct, fetchCatalogProductsByIds, fetchPrsPrefill, fetchCatalogProducts, catalogError }
 }

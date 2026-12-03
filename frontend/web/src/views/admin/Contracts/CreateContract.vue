@@ -27,7 +27,7 @@ const canUseContractGenerator = computed(() => hasPermission('cms.ai.contract_ge
 
 const router = useRouter()
 const route  = useRoute()
-const { fetchCatalogProduct } = usePrsContractHandoff()
+const { fetchPrsPrefill } = usePrsContractHandoff()
 const prsLink = readPrsContractLink(route.query)
 const ocrOpen = ref(false)
 const { detectType: detectOcrDocType, validate: validateOcrDoc, uploadFile: uploadOcrDoc } = useDocumentUpload()
@@ -516,9 +516,14 @@ onMounted(async () => {
   form.productId = prsLink.productId ?? form.productId
   form.prsInstitutionId = prsLink.prsInstitutionId ?? form.prsInstitutionId
   form.prsBranchId = prsLink.prsBranchId ?? form.prsBranchId
-  if (form.productId) {
+  const idsToFetch = prsLink.productIds.length > 0 ? prsLink.productIds : (form.productId ? [form.productId] : [])
+  if (idsToFetch.length > 0) {
     try {
-      Object.assign(form, await fetchCatalogProduct(form.productId))
+      const prefill = await fetchPrsPrefill(idsToFetch)
+      if (prefill) {
+        Object.assign(form, prefill.primary)
+        form.equipmentItems = prefill.equipmentItems
+      }
     } catch {
       error('Could not load the PRS product.')
     }

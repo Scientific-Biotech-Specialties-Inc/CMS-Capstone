@@ -373,4 +373,75 @@ class PrsIntegrationTest extends TestCase
             ->assertJsonPath('data.0.item_code', 'ITM-0999')
             ->assertJsonPath('data.0.product_name', 'Auto Synced Analyzer');
     }
+
+    public function test_prs_closing_handoff_supports_multiple_products_and_branch_metadata(): void
+    {
+        config(['services.prs.inbound_key' => 'test-prs-key']);
+        \Illuminate\Support\Facades\Bus::fake([\App\Jobs\SyncContractToMeilisearch::class]);
+        Http::fake([
+            '*/internal/verify-token' => Http::response([
+                'valid' => true,
+                'user'  => [
+                    'id'          => 1,
+                    'role'        => 'Sales',
+                    'permissions' => ['cms.contracts.create', 'cms.contracts.edit', 'cms.contracts.view'],
+                ],
+            ], 200),
+            '*' => Http::response(['ok' => true], 200),
+        ]);
+
+        ContractRegion::firstOrCreate(['region_name' => 'Luzon']);
+        ContractCategory::firstOrCreate(['category_name' => 'Equipment Lease']);
+
+        $res = $this->withToken('test-prs-key')
+            ->postJson('/api/integrations/v1/prs/closing-outcomes', [
+                'event_id'           => (string) Str::uuid(),
+                'prs_activity_id'    => 9099,
+                'revision'           => 1,
+                'prs_status'         => 'Approved',
+                'institution_name'   => "St. Luke's Medical Center",
+                'branch_name'        => 'Global City (BGC)',
+                'prs_institution_id' => 1,
+                'prs_branch_id'      => 2,
+                'products'           => [
+                    [
+                        'product_name'  => 'Roche Cobas c311',
+                        'product_code'  => 'PRD-311',
+                        'serial_number' => 'SN-MULTI-311',
+                        'sbu'           => 1,
+                        'brand'         => 'Roche',
+                        'model'         => 'c311',
+                    ],
+                    [
+                        'product_name'  => 'Mindray BS-600',
+                        'product_code'  => 'PRD-600',
+                        'serial_number' => 'SN-MULTI-600',
+                        'sbu'           => 2,
+                        'brand'         => 'Mindray',
+                        'model'         => 'BS-600',
+                    ],
+                ],
+            ]);
+
+        $res->assertCreated()
+            ->assertJsonPath('data.created_contract', true)
+            ->assertJsonPath('data.mapped_approval_status', 'Draft')
+            ->assertJsonPath('data.products_count', 2)
+            ->assertJsonPath('data.equipment_items.0.equipment_name', 'Roche Cobas c311')
+            ->assertJsonPath('data.equipment_items.1.equipment_name', 'Mindray BS-600');
+
+        $contractId = $res->json('data.contract_id');
+        $this->assertDatabaseHas('contracts', [
+            'contract_id' => $contractId,
+            'sbsi_branch' => 'Global City (BGC)',
+            'item_code'   => 'PRD-311',
+        ]);
+        $this->assertDatabaseHas('products', ['item_code' => 'PRD-311', 'product_name' => 'Roche Cobas c311']);
+        $this->assertDatabaseHas('products', ['item_code' => 'PRD-600', 'product_name' => 'Mindray BS-600']);
+
+        $contract = \App\Models\Contract::findOrFail($contractId);
+        $this->assertSame("St. Luke's Medical Center", $contract->bp_name);
+        $this->assertCount(2, $contract->equipment_items);
+        $this->assertCount(2, $contract->product_snapshot['products']);
+    }
 }

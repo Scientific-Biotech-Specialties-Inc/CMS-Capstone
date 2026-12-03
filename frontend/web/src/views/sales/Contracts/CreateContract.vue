@@ -32,7 +32,7 @@ const { draft, saveDraft, restoreDraft, clearDraft } = useCreateContractDraft()
 const { triggerScan } = useRiskAssessment()
 const { contractTypes, fetchContractTypes } = useContractTypes()
 const { branches: sbsiBranches, fetchBranches: fetchSbsiBranches } = useSbsiBranches()
-const { fetchCatalogProduct } = usePrsContractHandoff()
+const { fetchPrsPrefill } = usePrsContractHandoff()
 
 const canUseOcr = computed(() => hasPermission('cms.ai.ocr'))
 const canUseRiskAssessment = computed(() => hasPermission('cms.ai.risk_assessment'))
@@ -560,18 +560,21 @@ onMounted(() => {
   }
   form.prsInstitutionId = link.prsInstitutionId ?? form.prsInstitutionId
   form.prsBranchId = link.prsBranchId ?? form.prsBranchId
-  const productId = link.productId ?? form.productId
-  if (productId) void selectCatalogProduct(productId)
+  const idsToFetch = link.productIds.length > 0 ? link.productIds : (form.productId ? [form.productId] : [])
+  if (idsToFetch.length > 0) void selectCatalogProducts(idsToFetch)
 })
 
-async function selectCatalogProduct(productId: number) {
-  form.productId = productId
+async function selectCatalogProducts(productIds: number[]) {
+  const primaryId = productIds[0]
+  if (!primaryId) return
+  form.productId = primaryId
   try {
-    const product = await fetchCatalogProduct(productId)
-    if (form.productId !== productId) return
-    Object.assign(form, product)
+    const prefill = await fetchPrsPrefill(productIds)
+    if (!prefill || form.productId !== primaryId) return
+    Object.assign(form, prefill.primary)
+    form.equipmentItems = prefill.equipmentItems
   } catch {
-    if (form.productId === productId) {
+    if (form.productId === primaryId) {
       form.productId = undefined
       error('Could not load the PRS product.')
     }

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
-import { usePrsContractHandoff } from '../usePrsContractHandoff'
+import { readPrsContractLink, usePrsContractHandoff } from '../usePrsContractHandoff'
 import ProductCatalogSelect from '@/components/shared/ProductCatalogSelect.vue'
 
 vi.mock('../useAuth', () => ({
@@ -54,5 +54,35 @@ describe('PRS catalog sync error handling', () => {
 
     expect(wrapper.find('[role="status"]').exists()).toBe(false)
     expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('parses multi-product PRS link query parameters and prefills equipmentItems', async () => {
+    const parsed = readPrsContractLink({
+      prs_activity_id: '15',
+      product_ids: '12, 14,12',
+      bp_name: "St. Luke's Medical Center",
+    })
+    expect(parsed.productIds).toEqual([12, 14])
+    expect(parsed.productId).toBe(12)
+
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const id = String(input).endsWith('/14') ? 14 : 12
+      return new Response(JSON.stringify({
+        data: {
+          product_id: id,
+          product_name: id === 12 ? 'Analyzer A' : 'Analyzer B',
+          product_code: `ITM-00${id}`,
+          sbu_number: 'SBU-001',
+          brand: 'Mindray',
+          model: `M-${id}`,
+        },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+
+    const { fetchPrsPrefill } = usePrsContractHandoff()
+    const prefill = await fetchPrsPrefill(parsed.productIds)
+    expect(prefill?.equipmentItems).toHaveLength(2)
+    expect(prefill?.equipmentItems[0]?.equipmentName).toBe('Analyzer A')
+    expect(prefill?.equipmentItems[1]?.equipmentName).toBe('Analyzer B')
   })
 })

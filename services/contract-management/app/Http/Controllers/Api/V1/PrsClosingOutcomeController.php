@@ -57,20 +57,66 @@ final class PrsClosingOutcomeController
             'category'                     => 'nullable|string|max:255',
             'start_date'                   => 'nullable|date',
             'end_date'                     => 'nullable|date',
+            'description'                  => 'nullable|string|max:2000',
+            'branch'                       => 'nullable|string|max:255',
+            'branch_name'                  => 'nullable|string|max:255',
+            'contact_person'               => 'nullable|string|max:255',
+            'activity_date'                => 'nullable|date',
+            'institution_name'             => 'nullable|string|max:255',
+            'clinic_name'                  => 'nullable|string|max:255',
+            'bp_name'                      => 'nullable|string|max:255',
+            'bp_code'                      => 'nullable|string|max:100',
+            'prs_institution_id'           => 'nullable|integer|min:1',
+            'prs_branch_id'                => 'nullable|integer|min:1',
             'institution'                  => 'nullable|array',
             'institution.institution_name' => 'nullable|string|max:255',
+            'institution.clinic_name'      => 'nullable|string|max:255',
             'institution.bp_code'          => 'nullable|string|max:100',
+            'institution.branch'           => 'nullable|string|max:255',
+            'institution.branch_name'      => 'nullable|string|max:255',
             'institution.prs_institution_id' => 'nullable|integer|min:1',
             'institution.prs_branch_id'    => 'nullable|integer|min:1',
             'product'                      => 'nullable|array',
+            'product.id'                   => 'nullable|integer|min:1',
+            'product.prs_product_id'       => 'nullable|integer|min:1',
             'product.product_name'         => 'nullable|string|max:255',
+            'product.equipment_name'       => 'nullable|string|max:255',
             'product.product_code'         => 'nullable|string|max:255',
+            'product.item_code'            => 'nullable|string|max:255',
             'product.serial_number'        => 'nullable|string|max:255',
             'product.sbu'                  => 'nullable',
             'product.sbu_number'           => 'nullable|string|max:20',
             'product.description'          => 'nullable|string|max:2000',
+            'product.manufacturer'         => 'nullable|string|max:255',
             'product.brand'                => 'nullable|string|max:255',
             'product.model'                => 'nullable|string|max:255',
+            'product.category'             => 'nullable|string|max:255',
+            'products'                     => 'nullable|array|max:20',
+            'products.*.id'                => 'nullable|integer|min:1',
+            'products.*.prs_product_id'    => 'nullable|integer|min:1',
+            'products.*.product_name'      => 'nullable|string|max:255',
+            'products.*.equipment_name'    => 'nullable|string|max:255',
+            'products.*.product_code'      => 'nullable|string|max:255',
+            'products.*.item_code'         => 'nullable|string|max:255',
+            'products.*.serial_number'     => 'nullable|string|max:255',
+            'products.*.sbu'               => 'nullable',
+            'products.*.sbu_number'        => 'nullable|string|max:20',
+            'products.*.description'       => 'nullable|string|max:2000',
+            'products.*.manufacturer'      => 'nullable|string|max:255',
+            'products.*.brand'             => 'nullable|string|max:255',
+            'products.*.model'             => 'nullable|string|max:255',
+            'products.*.category'          => 'nullable|string|max:255',
+            'equipment_items'              => 'nullable|array|max:20',
+            'equipment_items.*.equipment_name' => 'nullable|string|max:255',
+            'equipment_items.*.product_name'   => 'nullable|string|max:255',
+            'equipment_items.*.product_code'   => 'nullable|string|max:255',
+            'equipment_items.*.item_code'      => 'nullable|string|max:255',
+            'equipment_items.*.serial_number'  => 'nullable|string|max:255',
+            'equipment_items.*.sbu'            => 'nullable',
+            'equipment_items.*.sbu_number'     => 'nullable|string|max:20',
+            'equipment_items.*.brand'          => 'nullable|string|max:255',
+            'equipment_items.*.model'          => 'nullable|string|max:255',
+            'equipment_items.*.manufacturer'   => 'nullable|string|max:255',
         ]);
 
         $prsActivityId = (int) ($validated['prs_activity_id'] ?? $validated['activity_id']);
@@ -145,12 +191,13 @@ final class PrsClosingOutcomeController
 
         $contract = $this->resolveContract($validated, $prsActivityId);
         $createdNewContract = false;
+        $institution = $this->resolveInstitution($validated);
 
         if ($isLatestRevision) {
             if ($contract !== null) {
-                $this->applyMappedStatusToContract($contract, $mapped, $validated, $auditLog);
-            } elseif (!empty($validated['institution']['institution_name'])) {
-                $contract = $this->createContractFromHandoff($prsActivityId, $mapped, $validated, $productSync, $auditLog);
+                $this->applyMappedStatusToContract($contract, $mapped, $validated, $productSync, $auditLog);
+            } elseif ($institution['institution_name'] !== '') {
+                $contract = $this->createContractFromHandoff($prsActivityId, $mapped, $validated, $institution, $productSync, $auditLog);
                 $createdNewContract = true;
             }
         }
@@ -187,6 +234,8 @@ final class PrsClosingOutcomeController
         $responseApproval = $contract?->approvalStatus?->status_name ?? $mapped['approval_status'];
         $responseWorkflow = $contract?->workflowStatus?->status_name ?? ($createdNewContract ? null : $mapped['workflow_status']);
 
+        $equipmentItems = is_array($contract?->equipment_items) ? array_values($contract->equipment_items) : [];
+
         return response()->json([
             'data' => [
                 'event_id'               => $eventId,
@@ -198,6 +247,8 @@ final class PrsClosingOutcomeController
                 'contract_id'            => $contract?->contract_id,
                 'contract_code'          => $contract?->contract_code,
                 'created_contract'       => $createdNewContract,
+                'products_count'         => count($equipmentItems),
+                'equipment_items'        => $equipmentItems,
             ],
         ], 201);
     }
@@ -231,6 +282,7 @@ final class PrsClosingOutcomeController
         Contract $contract,
         array $mapped,
         array $validated,
+        SyncPrsProductAction $productSync,
         AuditLogService $auditLog
     ): void {
         $oldData = $contract->toArray();
@@ -239,7 +291,21 @@ final class PrsClosingOutcomeController
             'prs_activity_id' => $contract->prs_activity_id ?? (int) ($validated['prs_activity_id'] ?? $validated['activity_id']),
         ];
 
-        if (!$isDraft) {
+        if ($isDraft) {
+            $bundle = $this->syncAndFormatProducts($this->extractProductInputs($validated), $productSync);
+            if ($bundle['equipment_items'] !== []) {
+                $updates['equipment_items'] = $bundle['equipment_items'];
+                $updates['product_id'] = $bundle['primary']?->id ?? $contract->product_id;
+                $updates['product_snapshot'] = $bundle['snapshot'];
+                $updates['equipment_name'] = $bundle['equipment_items'][0]['equipment_name'] ?? $contract->equipment_name;
+                $updates['brand'] = $bundle['equipment_items'][0]['brand'] ?? $contract->brand;
+                $updates['model'] = $bundle['equipment_items'][0]['model'] ?? $contract->model;
+                if ($bundle['primary'] !== null) {
+                    $updates['item_code'] = $bundle['primary']->item_code;
+                    $updates['sbu_number'] = $bundle['primary']->sbu_number;
+                }
+            }
+        } else {
             $approvalStatus = ContractApprovalStatus::firstOrCreate(['status_name' => $mapped['approval_status']]);
             $updates['approval_status_id'] = $approvalStatus->approval_status_id;
 
@@ -296,11 +362,13 @@ final class PrsClosingOutcomeController
     /**
      * @param array{prs_status: string, outcome: string, approval_status: string, workflow_status: ?string} $mapped
      * @param array<string, mixed> $validated
+     * @param array{institution_name: string, prs_institution_id: ?int, prs_branch_id: ?int, sbsi_branch: string} $institution
      */
     private function createContractFromHandoff(
         int $prsActivityId,
         array $mapped,
         array $validated,
+        array $institution,
         SyncPrsProductAction $productSync,
         AuditLogService $auditLog
     ): Contract {
@@ -311,11 +379,10 @@ final class PrsClosingOutcomeController
         $regionId = DB::table('contract_regions')->where('region_name', $regionName)->value('region_id')
             ?? DB::table('contract_regions')->value('region_id');
 
-        $productInput = $validated['product'] ?? [];
-        $product = null;
-        if (!empty($productInput['product_name'])) {
-            $product = $productSync->upsert($productInput);
-        }
+        $bundle = $this->syncAndFormatProducts($this->extractProductInputs($validated), $productSync);
+        $product = $bundle['primary'];
+        $productInput = $bundle['primary_input'];
+        $equipmentItems = $bundle['equipment_items'];
 
         $serialNumber = $productInput['serial_number'] ?? $product?->serial_number ?? ('PRS-ACT-' . $prsActivityId);
         if (Contract::where('serial_number', $serialNumber)->exists()) {
@@ -324,6 +391,15 @@ final class PrsClosingOutcomeController
 
         $sbuNumber = $product?->sbu_number
             ?? Product::formatSbuNumber($productInput['sbu_number'] ?? $productInput['sbu'] ?? 1);
+
+        $firstEquip = $equipmentItems[0] ?? null;
+        $productNames = array_values(array_filter(array_map(
+            static fn (array $item): string => trim((string) ($item['equipment_name'] ?? '')),
+            $equipmentItems
+        )));
+        $defaultDescription = count($productNames) > 1
+            ? sprintf('%d products: %s', count($productNames), implode(', ', $productNames))
+            : ($productInput['description'] ?? $product?->description ?? "PRS Closing Activity #{$prsActivityId}");
 
         $contract = Contract::create([
             'category_id'        => $category->category_id,
@@ -335,18 +411,19 @@ final class PrsClosingOutcomeController
             'source_system'      => 'PRS',
             'source_reference_id' => (string) $prsActivityId,
             'product_id'         => $product?->id,
-            'product_snapshot'   => $product?->toPrsProductPayload(),
-            'prs_institution_id' => $validated['institution']['prs_institution_id'] ?? null,
-            'prs_branch_id'      => $validated['institution']['prs_branch_id'] ?? null,
-            'bp_name'            => $validated['institution']['institution_name'],
-            'item_code'          => $product?->item_code ?? ($productInput['product_code'] ?? 'ITM-PRS'),
+            'product_snapshot'   => $bundle['snapshot'],
+            'prs_institution_id' => $institution['prs_institution_id'],
+            'prs_branch_id'      => $institution['prs_branch_id'],
+            'bp_name'            => $institution['institution_name'],
+            'item_code'          => $product?->item_code ?? ($productInput['product_code'] ?? $productInput['item_code'] ?? 'ITM-PRS'),
             'sbu_number'         => $sbuNumber,
             'serial_number'      => $serialNumber,
-            'description'        => $productInput['description'] ?? $product?->description ?? "PRS Closing Activity #{$prsActivityId}",
-            'equipment_name'     => $product?->product_name ?? ($productInput['product_name'] ?? null),
-            'brand'              => $product?->brand ?? $product?->manufacturer ?? ($productInput['brand'] ?? null),
-            'model'              => $product?->model ?? ($productInput['model'] ?? null),
-            'sbsi_branch'        => $validated['sbsi_branch'] ?? 'Main Office',
+            'description'        => trim((string) ($validated['description'] ?? '')) ?: $defaultDescription,
+            'equipment_name'     => $firstEquip['equipment_name'] ?? $product?->product_name ?? ($productInput['product_name'] ?? null),
+            'brand'              => $firstEquip['brand'] ?? $product?->brand ?? $product?->manufacturer ?? ($productInput['brand'] ?? null),
+            'model'              => $firstEquip['model'] ?? $product?->model ?? ($productInput['model'] ?? null),
+            'equipment_items'    => $equipmentItems !== [] ? $equipmentItems : null,
+            'sbsi_branch'        => $institution['sbsi_branch'],
             'start_date'         => $validated['start_date'] ?? now()->toDateString(),
             'end_date'           => $validated['end_date'] ?? now()->addYear()->toDateString(),
         ]);
@@ -362,6 +439,156 @@ final class PrsClosingOutcomeController
         );
 
         return $contract;
+    }
+
+    /**
+     * @param array<string, mixed> $validated
+     * @return array{institution_name: string, prs_institution_id: ?int, prs_branch_id: ?int, sbsi_branch: string}
+     */
+    private function resolveInstitution(array $validated): array
+    {
+        $inst = is_array($validated['institution'] ?? null) ? $validated['institution'] : [];
+        $name = trim((string) (
+            $inst['institution_name']
+            ?? $inst['clinic_name']
+            ?? $validated['institution_name']
+            ?? $validated['clinic_name']
+            ?? $validated['bp_name']
+            ?? ''
+        ));
+        $branch = trim((string) (
+            $validated['sbsi_branch']
+            ?? $inst['branch_name']
+            ?? $inst['branch']
+            ?? $validated['branch_name']
+            ?? $validated['branch']
+            ?? 'Main Office'
+        ));
+
+        return [
+            'institution_name'   => $name,
+            'prs_institution_id' => isset($inst['prs_institution_id']) ? (int) $inst['prs_institution_id'] : (isset($validated['prs_institution_id']) ? (int) $validated['prs_institution_id'] : null),
+            'prs_branch_id'      => isset($inst['prs_branch_id']) ? (int) $inst['prs_branch_id'] : (isset($validated['prs_branch_id']) ? (int) $validated['prs_branch_id'] : null),
+            'sbsi_branch'        => $branch !== '' ? $branch : 'Main Office',
+        ];
+    }
+
+    /**
+     * Collects single `product`, `products[]`, and `equipment_items[]` uniformly without duplicates.
+     *
+     * @param array<string, mixed> $validated
+     * @return array<int, array<string, mixed>>
+     */
+    private function extractProductInputs(array $validated): array
+    {
+        $rawList = [];
+        if (!empty($validated['products']) && is_array($validated['products'])) {
+            array_push($rawList, ...$validated['products']);
+        }
+        if (!empty($validated['equipment_items']) && is_array($validated['equipment_items'])) {
+            array_push($rawList, ...$validated['equipment_items']);
+        }
+        if (!empty($validated['product']) && is_array($validated['product'])) {
+            $rawList[] = $validated['product'];
+        }
+
+        $normalized = [];
+        $seen = [];
+
+        foreach ($rawList as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $name = trim((string) ($item['product_name'] ?? $item['equipment_name'] ?? ''));
+            $code = trim((string) ($item['product_code'] ?? $item['item_code'] ?? ''));
+            $brand = trim((string) ($item['brand'] ?? $item['manufacturer'] ?? ''));
+            $model = trim((string) ($item['model'] ?? ''));
+            $serial = trim((string) ($item['serial_number'] ?? ''));
+
+            if ($name === '' && $code === '' && $brand === '' && $model === '') {
+                continue;
+            }
+
+            if ($name !== '' && empty($item['product_name'])) {
+                $item['product_name'] = $name;
+            }
+            if ($code !== '' && empty($item['product_code'])) {
+                $item['product_code'] = $code;
+            }
+
+            $dedupeKey = strtolower(implode('|', [
+                (string) ($item['prs_product_id'] ?? $item['id'] ?? ''),
+                $code,
+                $serial,
+                $name,
+                $brand,
+                $model,
+            ]));
+            if (isset($seen[$dedupeKey])) {
+                continue;
+            }
+            $seen[$dedupeKey] = true;
+            $normalized[] = $item;
+        }
+
+        return $normalized;
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $productInputs
+     * @return array{primary: ?Product, primary_input: array<string, mixed>, equipment_items: array<int, array<string, ?string>>, snapshot: ?array<string, mixed>}
+     */
+    private function syncAndFormatProducts(array $productInputs, SyncPrsProductAction $productSync): array
+    {
+        $primary = null;
+        $primaryInput = $productInputs[0] ?? [];
+        $equipmentItems = [];
+        $snapshots = [];
+
+        foreach ($productInputs as $item) {
+            $synced = !empty($item['product_name']) ? $productSync->upsert($item) : null;
+            if ($primary === null && $synced !== null) {
+                $primary = $synced;
+            }
+
+            $equipName = trim((string) ($synced?->product_name ?? ($item['product_name'] ?? $item['equipment_name'] ?? '')));
+            $brand = trim((string) ($synced?->brand ?? $synced?->manufacturer ?? ($item['brand'] ?? $item['manufacturer'] ?? '')));
+            $model = trim((string) ($synced?->model ?? ($item['model'] ?? '')));
+
+            $equipmentItems[] = [
+                'equipment_name' => $equipName !== '' ? $equipName : null,
+                'brand'          => $brand !== '' ? $brand : null,
+                'model'          => $model !== '' ? $model : null,
+            ];
+
+            if ($synced !== null) {
+                $snapshots[] = $synced->toPrsProductPayload();
+            } else {
+                $snapshots[] = array_filter([
+                    'product_name'  => $equipName !== '' ? $equipName : null,
+                    'product_code'  => $item['product_code'] ?? $item['item_code'] ?? null,
+                    'serial_number' => $item['serial_number'] ?? null,
+                    'brand'         => $brand !== '' ? $brand : null,
+                    'model'         => $model !== '' ? $model : null,
+                ], static fn ($v): bool => $v !== null && $v !== '');
+            }
+        }
+
+        $snapshot = match (count($snapshots)) {
+            0 => null,
+            1 => $snapshots[0],
+            default => [
+                'primary'  => $snapshots[0],
+                'products' => $snapshots,
+            ],
+        };
+
+        return [
+            'primary'         => $primary,
+            'primary_input'   => $primaryInput,
+            'equipment_items' => $equipmentItems,
+            'snapshot'        => $snapshot,
+        ];
     }
 
     /**
