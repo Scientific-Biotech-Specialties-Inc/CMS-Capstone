@@ -137,13 +137,8 @@ function daysDisplay(days: number) {
       <template v-else>
         <!-- Primary row: the approve/reject decision -->
         <div class="flex flex-wrap items-center justify-end gap-3">
-          <!-- Draft Contract Actions: Generate Contract, Edit Draft & Submit for Approval -->
+          <!-- Draft Contract Actions: Edit Draft & Submit for Approval (Generate Contract lives inside Edit Draft) -->
           <template v-if="contract.approvalStatus === 'Draft' && !isSnapshot">
-            <button v-if="canGenerateContract" @click="$emit('generateContract')" :disabled="actionInProgress"
-              class="px-4 py-2.5 bg-white border border-brand-navy/30 text-brand-navy rounded-lg text-sm font-semibold flex items-center gap-2 hover:bg-brand-navy/5 transition-colors shadow-sm disabled:opacity-50">
-              <Sparkles class="w-4 h-4 text-brand-navy" />
-              Generate Contract
-            </button>
             <button @click="$emit('edit')" :disabled="actionInProgress"
               class="px-5 py-2.5 bg-white border border-black/15 text-black/75 rounded-lg text-sm font-semibold flex items-center gap-2 hover:text-black hover:bg-black/5 transition-colors shadow-sm disabled:opacity-50">
               <FilePenLine class="w-4 h-4 text-brand-blue" />

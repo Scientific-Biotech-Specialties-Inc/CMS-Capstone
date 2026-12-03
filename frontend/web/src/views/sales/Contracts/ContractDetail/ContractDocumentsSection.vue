@@ -197,7 +197,7 @@ function fmtSize(bytes: number) {
     <div v-if="isDraft && !hasPdfDoc"
       class="mb-4 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
       <AlertCircle class="w-4 h-4 shrink-0 text-amber-600" />
-      <span>Upload a PDF file in Edit Draft or use <strong>Generate Contract</strong> before saving or submitting this draft.</span>
+      <span>Open <strong>Edit Draft</strong> to upload a PDF file or use <strong>Generate Contract</strong> before saving or submitting this draft.</span>
     </div>
 
     <!-- Empty state (view mode) -->

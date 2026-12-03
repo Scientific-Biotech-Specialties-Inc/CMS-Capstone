@@ -430,11 +430,11 @@ const aiRiskAssessmentVisible = computed(() => aiPreferences.value.aiRiskAssessm
 onMounted(async () => {
   if (route.query.execution === '1') showWorkflowTracker.value = true
   const returningFromEditor = draft.active && draft.targetContractId === id
-  if (returningFromEditor && !draft.returnEditMode) {
+  if (returningFromEditor) {
     invalidateContracts()
   }
   await Promise.all([
-    loadContract(returningFromEditor && !draft.returnEditMode),
+    loadContract(returningFromEditor),
     loadExecution(),
     route.query.workflowMock ? Promise.resolve() : fetchWorkflowProgress(id),
     fetchAiPreferences(),
@@ -477,7 +477,10 @@ onMounted(async () => {
       startDate:       draft.form.startDate,
       endDate:         draft.form.endDate,
     })
-    contractDocs.value = [...draft.docs]
+    const serverDocs = contract.value.docs ?? []
+    const serverIds = new Set(serverDocs.map(d => d.id).filter(Boolean))
+    const extraDraftDocs = draft.docs.filter(d => !d.id || !serverIds.has(d.id))
+    contractDocs.value = [...serverDocs, ...extraDraftDocs]
     draft.active = false
   } else {
     if (returningFromEditor) {
@@ -572,6 +575,7 @@ function handleGenerateFromDraft() {
       equipmentName:   source.equipmentName ?? '',
       brand:           source.brand ?? '',
       model:           source.model ?? '',
+      equipmentItems:  (source.equipmentItems ?? []).map(item => ({ ...item })),
       region:          source.region,
       startDate:       source.startDate,
       endDate:         source.endDate,
