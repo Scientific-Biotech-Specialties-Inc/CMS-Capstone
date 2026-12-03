@@ -22,7 +22,7 @@ const route  = useRoute()
 const router = useRouter()
 const { state: authState } = useAuth()
 const { success, error } = useToast()
-const { state: cacheState, fetchRequests, updateRequestStatusInCache, updateRequestInCache, updateContractInCache } = useApiCache()
+const { state: cacheState, fetchRequests, updateRequestStatusInCache, removeRequestFromCache, updateRequestInCache, updateContractInCache, invalidateRequests } = useApiCache()
 
 const id = route.params.id as string
 const request = ref<ContractRequest | null>(null)
@@ -117,10 +117,11 @@ async function handleApprove() {
     const data = await res.json()
     if (!res.ok) { error('Failed to approve', data.message ?? 'Something went wrong.'); return }
 
-    updateRequestStatusInCache(id, 'Approved')
+    removeRequestFromCache(id)
+    invalidateRequests()
     updateContractInCache(contractId, { approvalStatus: 'Approved', workflowStatus: 'SBSI Review' })
     success('Request approved', `${request.value.businessPartner}'s contract request has been approved.`)
-    loadLocalRequest()
+    await router.push(backPath.value)
   } catch {
     error('Network error', 'Could not reach the server. Please try again.')
   } finally {

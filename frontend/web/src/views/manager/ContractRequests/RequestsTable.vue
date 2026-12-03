@@ -36,7 +36,6 @@ const emit = defineEmits<{
 const filterTabs: { label: string; value: RequestFilterTab }[] = [
   { label: 'All',      value: 'all'      },
   { label: 'Pending',  value: 'pending'  },
-  { label: 'Approved', value: 'approved' },
   { label: 'Rejected', value: 'rejected' },
 ]
 

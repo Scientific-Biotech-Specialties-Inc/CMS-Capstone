@@ -32,6 +32,7 @@ const props = defineProps<{
   isEngineRouted?: boolean
   hasActionableTask?: boolean
   canGenerateContract?: boolean
+  canSubmitDraft?: boolean
   executionState?: ExecutionState | null
   executionSubmitLabel?: string
 }>()
@@ -144,10 +145,14 @@ function daysDisplay(days: number) {
               <FilePenLine class="w-4 h-4 text-brand-blue" />
               Edit Draft
             </button>
-            <Button @click="$emit('submitDraft')" :disabled="actionInProgress"
+            <Button v-if="canSubmitDraft !== false" @click="$emit('submitDraft')" :disabled="actionInProgress"
               class="h-11 px-7 text-[15px] bg-brand-navy hover:bg-brand-dark text-white font-semibold shadow-md">
               <CheckCircle class="w-5 h-5" /> Submit for Approval
             </Button>
+            <span v-else
+              class="rounded-full border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-600">
+              Awaiting Employee / Officer Submission
+            </span>
           </template>
 
           <!-- Manager / Actionable Task: Approve / Reject -->

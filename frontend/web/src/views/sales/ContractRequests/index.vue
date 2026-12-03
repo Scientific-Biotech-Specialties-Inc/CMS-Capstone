@@ -44,16 +44,16 @@ const statCards = computed(() => ({
   total:     requests.value.length,
   pending:   requests.value.filter(r => r.status === 'Pending').length,
   reviewing: requests.value.filter(r => r.status === 'Under Review').length,
-  approved:  requests.value.filter(r => r.status === 'Approved').length,
+  rejected:  requests.value.filter(r => r.status === 'Rejected').length,
 }))
 
 const requestDeltas = computed(() => computeRequestStatDeltas(requests.value))
 
 const statCardList = computed(() => [
-  { label: 'Total Requests', value: statCards.value.total,     valueClass: 'text-black', delta: requestDeltas.value.total },
-  { label: 'Pending',        value: statCards.value.pending,   valueClass: 'text-black', delta: requestDeltas.value.pending },
-  { label: 'Under Review',   value: statCards.value.reviewing, valueClass: 'text-black', delta: requestDeltas.value.reviewing },
-  { label: 'Approved',       value: statCards.value.approved,  valueClass: 'text-black', delta: requestDeltas.value.approved },
+  { label: 'Total Requests', value: statCards.value.total,     valueClass: 'text-black',   delta: requestDeltas.value.total },
+  { label: 'Pending',        value: statCards.value.pending,   valueClass: 'text-black',   delta: requestDeltas.value.pending },
+  { label: 'Under Review',   value: statCards.value.reviewing, valueClass: 'text-black',   delta: requestDeltas.value.reviewing },
+  { label: 'Rejected',       value: statCards.value.rejected,  valueClass: 'text-red-600', delta: requestDeltas.value.rejected },
 ])
 
 const filtered = computed(() => {

@@ -36,10 +36,20 @@ import { AlertCircle } from 'lucide-vue-next'
 
 const route  = useRoute()
 const router = useRouter()
-const { state: authState, role, hasPermission } = useAuth()
+const { state: authState, role, navGroup, hasPermission } = useAuth()
 const isManager = computed(() => role.value === 'Manager' || role.value === 'Admin')
 const isOwner   = computed(() => !!contract.value && (contract.value.approvalStatus === 'Draft' || !contract.value.createdBy.startsWith('User #')))
 const canUseContractGenerator = computed(() => hasPermission('cms.ai.contract_generator'))
+const canSubmitDraft = computed(() => {
+  if (!contract.value) return false
+  const source = contract.value.sourceSystem
+  if (source === 'PRS' || source === 'SERMS') {
+    if (route.path.startsWith('/admin') || route.path.startsWith('/manager')) return false
+    if (navGroup.value) return navGroup.value === 'staff'
+    return !['Manager', 'Admin', 'Super Admin', 'CEO', 'Finance Manager', 'Supervisor', 'IT Admin'].includes(role.value ?? '')
+  }
+  return true
+})
 const { success, error } = useToast()
 const { state: cacheState, fetchContracts, updateContractInCache, invalidateContracts, invalidateRequests } = useApiCache()
 const { draft, saveDraft, setGeneratedDoc } = useCreateContractDraft()
@@ -623,8 +633,10 @@ async function handleSubmitDraft() {
     const updated = mapApiToContract(data.data)
     contract.value = updated
     updateContractInCache(id, updated)
+    invalidateContracts()
+    invalidateRequests()
     success('Draft submitted', `${updated.businessPartner}'s contract is now Pending approval.`)
-    await refreshExecution()
+    await router.push(backPath.value)
   } catch {
     error('Network error', 'Could not reach the server. Please try again.')
   } finally {
@@ -1178,6 +1190,7 @@ const activeSnapForDiff = computed(() => {
         :execution-state="currentExecution"
         :execution-submit-label="executionSubmitLabel"
         :can-generate-contract="canUseContractGenerator"
+        :can-submit-draft="canSubmitDraft"
         @back="viewingSnapshotVersion !== null ? clearSnapshotMode(true) : router.push(backPath)"
         @edit="handleEditClick"
         @execution-action="handleExecutionAction"

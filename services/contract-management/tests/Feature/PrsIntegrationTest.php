@@ -444,4 +444,106 @@ class PrsIntegrationTest extends TestCase
         $this->assertCount(2, $contract->equipment_items);
         $this->assertCount(2, $contract->product_snapshot['products']);
     }
+
+    public function test_prs_and_serms_drafts_can_only_be_submitted_by_employee_or_officer(): void
+    {
+        \Illuminate\Support\Facades\Bus::fake([\App\Jobs\SyncContractToMeilisearch::class]);
+        $draftStatus = ContractApprovalStatus::firstOrCreate(['status_name' => 'Draft']);
+        $region = ContractRegion::firstOrCreate(['region_name' => 'Luzon']);
+        $category = ContractCategory::firstOrCreate(['category_name' => 'Equipment Lease']);
+
+        $contract = Contract::create([
+            'contract_code'      => 'CTR-DRAFT-ROLE-1',
+            'bp_name'            => 'St. Luke\'s Medical Center',
+            'category_id'        => $category->category_id,
+            'item_code'          => 'ITM-0901',
+            'description'        => 'PRS Closing Draft',
+            'serial_number'      => 'SN-0901',
+            'region_id'          => $region->region_id,
+            'approval_status_id' => $draftStatus->approval_status_id,
+            'source_system'      => 'PRS',
+            'start_date'         => now()->toDateString(),
+            'end_date'           => now()->addYear()->toDateString(),
+        ]);
+
+        \App\Models\Document::create([
+            'contract_id' => $contract->contract_id,
+            'uploaded_by' => 1,
+            'file_name'   => 'draft.pdf',
+            'file_path'   => 'contracts/documents/draft.pdf',
+            'file_type'   => 'pdf',
+            'file_size'   => 1024,
+        ]);
+
+        Http::fake([
+            '*/internal/verify-token' => Http::sequence()
+                ->push([
+                    'valid' => true,
+                    'user'  => ['id' => 10, 'role' => 'Manager', 'permissions' => ['cms.contracts.edit', 'cms.contracts.create']],
+                ], 200)
+                ->push([
+                    'valid' => true,
+                    'user'  => ['id' => 11, 'role' => 'Admin', 'permissions' => ['cms.contracts.edit', 'cms.contracts.create']],
+                ], 200)
+                ->push([
+                    'valid' => true,
+                    'user'  => ['id' => 12, 'role' => 'Sales', 'permissions' => ['cms.contracts.edit', 'cms.contracts.create']],
+                ], 200),
+            '*' => Http::response(['ok' => true], 200),
+        ]);
+
+        $this->withToken('mgr-jwt')
+            ->postJson("/api/contracts/{$contract->contract_id}/submit-draft")
+            ->assertStatus(403);
+
+        $this->withToken('adm-jwt')
+            ->postJson("/api/contracts/{$contract->contract_id}/submit-draft")
+            ->assertStatus(403);
+
+        $this->withToken('sales-jwt')
+            ->postJson("/api/contracts/{$contract->contract_id}/submit-draft")
+            ->assertOk()
+            ->assertJsonPath('data.approval_status', 'Pending');
+    }
+
+    public function test_contract_requests_excludes_draft_and_approved_and_orders_pending_before_rejected(): void
+    {
+        $draftStatus = ContractApprovalStatus::firstOrCreate(['status_name' => 'Draft']);
+        $pendingStatus = ContractApprovalStatus::firstOrCreate(['status_name' => 'Pending']);
+        $approvedStatus = ContractApprovalStatus::firstOrCreate(['status_name' => 'Approved']);
+        $rejectedStatus = ContractApprovalStatus::firstOrCreate(['status_name' => 'Rejected']);
+        $region = ContractRegion::firstOrCreate(['region_name' => 'Luzon']);
+        $category = ContractCategory::firstOrCreate(['category_name' => 'Equipment Lease']);
+
+        $base = [
+            'category_id' => $category->category_id,
+            'description' => 'Request ordering test',
+            'region_id'   => $region->region_id,
+            'start_date'  => now()->toDateString(),
+            'end_date'    => now()->addYear()->toDateString(),
+        ];
+
+        Contract::create($base + ['contract_code' => 'CTR-REQ-1', 'bp_name' => 'Draft Partner', 'item_code' => 'ITM-1', 'serial_number' => 'SN-1', 'approval_status_id' => $draftStatus->approval_status_id]);
+        Contract::create($base + ['contract_code' => 'CTR-REQ-2', 'bp_name' => 'Rejected Partner', 'item_code' => 'ITM-2', 'serial_number' => 'SN-2', 'approval_status_id' => $rejectedStatus->approval_status_id]);
+        Contract::create($base + ['contract_code' => 'CTR-REQ-3', 'bp_name' => 'Approved Partner', 'item_code' => 'ITM-3', 'serial_number' => 'SN-3', 'approval_status_id' => $approvedStatus->approval_status_id]);
+        Contract::create($base + ['contract_code' => 'CTR-REQ-4', 'bp_name' => 'Pending Partner', 'item_code' => 'ITM-4', 'serial_number' => 'SN-4', 'approval_status_id' => $pendingStatus->approval_status_id]);
+
+        Http::fake([
+            '*/internal/verify-token' => Http::response([
+                'valid' => true,
+                'user'  => ['id' => 99, 'role' => 'Manager', 'permissions' => ['cms.contracts.approve', 'cms.contracts.view']],
+            ], 200),
+            '*' => Http::response(['data' => []], 200),
+        ]);
+
+        $res = $this->withToken('mgr-jwt')
+            ->getJson('/api/contract-requests')
+            ->assertOk()
+            ->assertJsonCount(2, 'data');
+
+        $this->assertSame('Pending', $res->json('data.0.approval_status'));
+        $this->assertSame('Pending Partner', $res->json('data.0.bp_name'));
+        $this->assertSame('Rejected', $res->json('data.1.approval_status'));
+        $this->assertSame('Rejected Partner', $res->json('data.1.bp_name'));
+    }
 }

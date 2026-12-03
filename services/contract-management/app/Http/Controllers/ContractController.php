@@ -935,6 +935,11 @@ class ContractController extends Controller
 
         $role = $request->get('auth_role');
         $userId = $request->get('auth_id');
+        if (in_array($contract->source_system, ['PRS', 'SERMS'], true) && $this->isManagementOrAdminRole($role)) {
+            return response()->json([
+                'message' => 'Drafts from PRS or SERMS can only be submitted for approval by an employee or officer.',
+            ], 403);
+        }
         if (in_array($role, ['Sales', 'Employee'], true) && !$this->salesCanAccessContract($contract, $userId)) {
             return response()->json(['message' => 'Forbidden.'], 403);
         }
@@ -1007,6 +1012,11 @@ class ContractController extends Controller
 
         $role = $request->get('auth_role');
         $userId = $request->get('auth_id');
+        if (in_array($contract->source_system, ['PRS', 'SERMS'], true) && $this->isManagementOrAdminRole($role)) {
+            return response()->json([
+                'message' => 'Drafts from PRS or SERMS can only be submitted for approval by an employee or officer.',
+            ], 403);
+        }
         if (in_array($role, ['Sales', 'Employee'], true) && !$this->salesCanAccessContract($contract, $userId)) {
             return response()->json(['message' => 'Forbidden.'], 403);
         }
@@ -1239,6 +1249,16 @@ class ContractController extends Controller
             $query->where('created_by', $request->created_by);
         }
 
+        $excludedStatusIds = ContractApprovalStatus::whereIn('status_name', ['Draft', 'Approved'])
+            ->pluck('approval_status_id')
+            ->all();
+        if (!empty($excludedStatusIds)) {
+            $query->where(function ($q) use ($excludedStatusIds) {
+                $q->whereNull('approval_status_id')
+                    ->orWhereNotIn('approval_status_id', $excludedStatusIds);
+            });
+        }
+
         if ($request->filled('approval_status')) {
             $approvalStatusId = DB::table('contract_approval_statuses')
                 ->where('status_name', $request->approval_status)
@@ -1249,7 +1269,13 @@ class ContractController extends Controller
             }
         }
 
-        $contracts = $query->orderByDesc('created_at')->get();
+        $rejectedId = (int) (ContractApprovalStatus::where('status_name', 'Rejected')->value('approval_status_id') ?? 0);
+        $query->orderByRaw(
+            'CASE WHEN approval_status_id = ? THEN 1 ELSE 0 END ASC',
+            [$rejectedId]
+        )->orderByDesc('contract_id');
+
+        $contracts = $query->get();
 
         $userIds = $contracts->pluck('created_by')->filter()->unique()->toArray();
         $users = $this->authService->getUsersBatch($userIds);
@@ -1622,5 +1648,18 @@ class ContractController extends Controller
             'CASE WHEN approval_status_id = ? THEN 0 WHEN approval_status_id = ? THEN 2 ELSE 1 END ASC',
             [$draftId, $rejectedId]
         )->orderByDesc('contract_id');
+    }
+
+    private function isManagementOrAdminRole(?string $role): bool
+    {
+        return in_array((string) $role, [
+            'Manager',
+            'Admin',
+            'Super Admin',
+            'CEO',
+            'Finance Manager',
+            'Supervisor',
+            'IT Admin',
+        ], true);
     }
 }
