@@ -514,7 +514,6 @@ class TsIntegrationController extends Controller
 
         return [
             'customer_uid' => $code !== '' ? $code : ('BP-' . str_pad((string) $id, 4, '0', STR_PAD_LEFT)),
-            'tin_id' => $partner['tin_id'] ?? null,
             'customer_type' => 'business_partner',
             'customer_source_id' => $id ?: null,
             'customer_name' => $partner['partner_name'] ?? null,
@@ -675,7 +674,6 @@ class TsIntegrationController extends Controller
             ->map(fn (object $row): array => [
                 'partner_id' => (int) ($row->partner_id ?? 0),
                 'bp_code' => $row->bp_code ?? null,
-                'tin_id' => $row->tin_id ?? null,
                 'partner_name' => $row->partner_name ?? null,
                 'contact_person' => $this->safeDecrypt($row->contact_person ?? null),
                 'email' => $this->safeDecrypt($row->email ?? null),

@@ -28,7 +28,7 @@ final class IndexController
                 return response()->json(['message' => 'Business partner not found.'], 404);
             }
 
-            $result = $service->syncForVendor('partner', (int) $partner->partner_id, $partner->tin_id, (string) $partner->partner_name);
+            $result = $service->syncForVendor('partner', (int) $partner->partner_id, null, (string) $partner->partner_name);
         } else {
             $supplier = Supplier::find(is_numeric($id) ? (int) $id : 0);
             if (!$supplier) {

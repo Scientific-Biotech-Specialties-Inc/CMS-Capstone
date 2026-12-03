@@ -76,7 +76,7 @@ final class SermsReimbursementService
     public function ingestFromWebhook(array $items): array
     {
         $suppliers = Supplier::query()->get(['supplier_id', 'supplier_name', 'tin_number']);
-        $partners = BusinessPartner::query()->get(['partner_id', 'partner_name', 'tin_id']);
+        $partners = BusinessPartner::query()->get(['partner_id', 'partner_name']);
 
         $upserted = 0;
         $matchedVendors = [];
@@ -86,7 +86,7 @@ final class SermsReimbursementService
                 continue;
             }
 
-            $incomingTin = $this->normalizeTin($row['tin_number'] ?? $row['tin_id'] ?? null);
+            $incomingTin = $this->normalizeTin($row['tin_number'] ?? null);
             $incomingName = mb_strtolower(trim((string) ($row['vendor_name'] ?? '')));
 
             foreach ($suppliers as $supplier) {
@@ -100,9 +100,8 @@ final class SermsReimbursementService
             }
 
             foreach ($partners as $partner) {
-                $tinMatch = $incomingTin !== '' && $this->normalizeTin($partner->tin_id) === $incomingTin;
                 $nameMatch = $incomingName !== '' && mb_strtolower(trim((string) $partner->partner_name)) === $incomingName;
-                if ($tinMatch || $nameMatch) {
+                if ($nameMatch) {
                     $this->upsertRows('partner', (int) $partner->partner_id, [$row]);
                     $upserted++;
                     $matchedVendors["partner:{$partner->partner_id}"] = (string) $partner->partner_name;

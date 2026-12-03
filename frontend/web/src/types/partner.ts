@@ -17,7 +17,6 @@ export interface Partner {
   address: string
   linkedContracts?: LinkedContract[]
   bpCode?: string | null
-  tinId?: string | null
   tinNumber?: string | null
   isAccredited?: boolean
   isFlagged?: boolean

@@ -65,10 +65,10 @@ const statusClass = computed(() => {
           </div>
           <div class="px-4 py-3">
             <p class="text-[9px] font-bold text-black/30 uppercase tracking-widest mb-1">
-              {{ activeTab === 'partners' ? 'TIN ID' : 'TIN Number' }}
+              {{ activeTab === 'partners' ? 'BP Code' : 'TIN Number' }}
             </p>
             <p class="text-sm font-mono text-black/70">
-              {{ activeTab === 'partners' ? (partner.tinId ?? partner.tinNumber ?? '—') : (partner.tinNumber ?? '—') }}
+              {{ activeTab === 'partners' ? (partner.bpCode ?? '—') : (partner.tinNumber ?? '—') }}
             </p>
           </div>
         </div>

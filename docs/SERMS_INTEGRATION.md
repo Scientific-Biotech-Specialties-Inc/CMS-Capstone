@@ -182,8 +182,8 @@ Instead of waiting for CMS's pull-on-demand sync or 20s open-tab poll, SERMS can
 
 - **Endpoint:** `POST /api/vendor/internal/reimbursements/webhook` *(alias: `POST /api/vendor/internal/reimbursements/sync`)*
 - **Header:** `X-Internal-Secret: <SERMS_INTERNAL_SECRET>`
-- **Request Body:** A single reimbursement object or `{ "data": [ ... ] }` / `{ "reimbursements": [ ... ] }` using the same fields as Section 3.1 (`reimbursement_id`, `reference_no`, `tin_number` / `tin_id`, `vendor_name`, `category`, `description`, `amount`, `status`, `employee_name`, `contract_id`, `expense_date`, `created_at`).
-- **Behavior:** Matches Suppliers (`tin_number` / `supplier_name`) and Business Partners (`tin_id` / `partner_name`), upserts idempotently into CMS, and broadcasts an SSE `serms_reimbursement_synced` event so open Partner/Supplier detail pages refresh immediately without a manual page reload.
+- **Request Body:** A single reimbursement object or `{ "data": [ ... ] }` / `{ "reimbursements": [ ... ] }` using the same fields as Section 3.1 (`reimbursement_id`, `reference_no`, `tin_number`, `vendor_name`, `category`, `description`, `amount`, `status`, `employee_name`, `contract_id`, `expense_date`, `created_at`).
+- **Behavior:** Matches Suppliers (`tin_number` / `supplier_name`) and Business Partners (`partner_name`), upserts idempotently into CMS, and broadcasts an SSE `serms_reimbursement_synced` event so open Partner/Supplier detail pages refresh immediately without a manual page reload.
 
 ---
 

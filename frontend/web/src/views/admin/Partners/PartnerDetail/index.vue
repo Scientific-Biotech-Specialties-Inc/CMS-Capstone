@@ -361,10 +361,10 @@ const statusClass = computed(() => {
           <div class="space-y-1 min-w-0">
             <div class="flex items-center gap-1.5 text-[10px] font-semibold text-black/35 uppercase tracking-wider">
               <FileText class="w-3 h-3" />
-              {{ type === 'bp' ? 'TIN ID' : 'TIN Number' }}
+              {{ type === 'bp' ? 'BP Code' : 'TIN Number' }}
             </div>
-            <p class="text-sm font-mono text-black/70 break-all" :title="type === 'bp' ? (partner.tinId ?? partner.tinNumber ?? '—') : (partner.tinNumber ?? '—')">
-              {{ type === 'bp' ? (partner.tinId ?? partner.tinNumber ?? '—') : (partner.tinNumber ?? '—') }}
+            <p class="text-sm font-mono text-black/70 break-all" :title="type === 'bp' ? (partner.bpCode ?? '—') : (partner.tinNumber ?? '—')">
+              {{ type === 'bp' ? (partner.bpCode ?? '—') : (partner.tinNumber ?? '—') }}
             </p>
           </div>
 

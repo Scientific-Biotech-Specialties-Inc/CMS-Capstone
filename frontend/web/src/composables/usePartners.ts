@@ -78,8 +78,6 @@ export function usePartners() {
             phone: item.contact_number || '',
             address: item.address || '',
             bpCode: bpCode,
-            tinId: item.tin_id ?? null,
-            tinNumber: item.tin_id ?? null,
             createdAt: item.created_at ?? null,
           }
         } else {
@@ -155,7 +153,6 @@ export function usePartners() {
       if (type === 'partners') {
         payload = {
           bp_code: form.id || `BP-${Date.now().toString().slice(-6)}`,
-          tin_id: form.tinNumber || null,
           partner_name: form.name,
           contact_number: form.phone,
           email: form.email,

@@ -15,7 +15,6 @@ class PrsInstitutionSimulationSeeder extends Seeder
         $institutions = [
             [
                 'bp_code'        => 'BP-1001',
-                'tin_id'         => '001-234-567-001',
                 'partner_name'   => "St. Luke's Medical Center",
                 'industry'       => 'Healthcare',
                 'contact_person' => 'Dr. Maria Santos',
@@ -46,7 +45,6 @@ class PrsInstitutionSimulationSeeder extends Seeder
             ],
             [
                 'bp_code'        => 'BP-1002',
-                'tin_id'         => '002-345-678-001',
                 'partner_name'   => 'Chong Hua Hospital',
                 'industry'       => 'Healthcare',
                 'contact_person' => 'Engr. Ramon Lim',
@@ -69,7 +67,6 @@ class PrsInstitutionSimulationSeeder extends Seeder
             ],
             [
                 'bp_code'        => 'BP-1003',
-                'tin_id'         => '003-456-789-001',
                 'partner_name'   => 'Davao Doctors Hospital',
                 'industry'       => 'Diagnostics',
                 'contact_person' => 'Carla Mendoza',

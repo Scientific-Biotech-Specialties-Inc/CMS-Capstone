@@ -49,7 +49,7 @@ final class SyncSermsReimbursementsCommand extends Command
                     $res = $service->syncForVendor(
                         'partner',
                         (int) $partner->partner_id,
-                        $partner->tin_id,
+                        null,
                         (string) $partner->partner_name
                     );
                     if ($res['serms_connected']) {

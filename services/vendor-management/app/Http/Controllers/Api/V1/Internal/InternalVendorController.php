@@ -108,7 +108,6 @@ class InternalVendorController extends Controller
 
         $validator = Validator::make($input, [
             'bp_code'        => 'required|string|max:100',
-            'tin_id'         => ['nullable', 'string', 'max:100', 'regex:/^\d{3}-\d{3}-\d{3}(-\d{3,5})?$/'],
             'partner_name'   => 'required|string|max:255',
             'industry'       => 'nullable|string|max:100',
             'contact_person' => 'nullable|string|max:255',
