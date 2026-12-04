@@ -10,7 +10,8 @@ RUN chmod +x /usr/local/bin/install-php-extensions && sync && \
     install-php-extensions mongodb zip
 
 RUN echo "upload_max_filesize = 12M" > /usr/local/etc/php/conf.d/uploads-limit.ini \
-    && echo "post_max_size = 15M" >> /usr/local/etc/php/conf.d/uploads-limit.ini
+    && echo "post_max_size = 15M" >> /usr/local/etc/php/conf.d/uploads-limit.ini \
+    && echo "expose_php = Off" > /usr/local/etc/php/conf.d/security.ini
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
@@ -18,9 +19,19 @@ WORKDIR /var/www/html
 
 COPY . .
 
-RUN composer install --no-scripts --prefer-dist
+RUN composer install --no-scripts --prefer-dist \
+    && mkdir -p bootstrap/cache \
+       storage/app/public \
+       storage/framework/cache/data \
+       storage/framework/sessions \
+       storage/framework/views \
+       storage/logs \
+    && ln -sf ../storage/app/public public/storage \
+    && chmod -R 775 bootstrap/cache storage
 
-RUN mkdir -p storage/app/public && ln -s ../storage/app/public public/storage
+COPY entrypoint.sh /usr/local/bin/entrypoint.sh
+RUN chmod +x /usr/local/bin/entrypoint.sh
 
 EXPOSE 8000
-CMD ["php", "artisan", "serve", "--host=0.0.0.0", "--port=8000"]
+ENTRYPOINT ["entrypoint.sh"]
+CMD ["php", "artisan", "serve", "--host=0.0.0.0", "--port=8000", "--no-reload"]

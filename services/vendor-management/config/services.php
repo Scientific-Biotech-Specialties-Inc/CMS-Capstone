@@ -35,4 +35,36 @@ return [
         ],
     ],
 
+    'internal' => [
+        'secret' => (string) env('INTERNAL_SERVICE_SECRET', ''),
+    ],
+
+    'notifications' => [
+        'url' => rtrim((string) env('NOTIFICATION_SERVICE_URL', 'http://notification:8000/api'), '/'),
+    ],
+
+    'contract' => [
+        'url' => rtrim((string) env('CONTRACT_SERVICE_URL', 'http://contract-management:8000/api'), '/'),
+        'secret' => (string) env('INTERNAL_SERVICE_SECRET', ''),
+    ],
+
+    'ts' => [
+        'inbound_key' => (string) env('TS_TO_CMS_INTEGRATION_KEY', ''),
+        'outbound_key' => (string) (env('TS_INTEGRATION_KEY', '') ?: env('TS_TO_CMS_INTEGRATION_KEY', '')),
+        'base_url' => rtrim((string) env('TS_BASE_URL', ''), '/'),
+    ],
+
+    'serms' => [
+        'url' => rtrim((string) env('SERMS_SERVICE_URL', 'http://serms-service:8000/api'), '/'),
+        'secret' => (string) (env('SERMS_INTERNAL_SECRET', '') ?: env('INTERNAL_SERVICE_SECRET', '')),
+    ],
+
+    'prs' => [
+        'inbound_key' => env('PRS_TO_CMS_INTEGRATION_KEY') ?: env('CMS_PRS_INTEGRATION_KEY'),
+        'outbound_key' => env('PRS_INTEGRATION_KEY') ?: env('CMS_PRS_INTEGRATION_KEY'),
+        'base_url' => rtrim((string) env('PRS_BASE_URL', ''), '/'),
+        'institutions_url' => env('PRS_INSTITUTIONS_URL', ''),
+        'internal_secret' => env('INTERNAL_SERVICE_SECRET', ''),
+    ],
+
 ];

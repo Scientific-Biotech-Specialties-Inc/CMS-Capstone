@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Jobs\SendBroadcastExpiryEmails;
+use App\Jobs\SendContractAlertEmail;
 use App\Jobs\SendContractExpiryEmail;
+use App\Mail\ContractAlertMail;
 use App\Models\EmailPreference;
 use App\Models\EmailSendLog;
 use App\Models\Notification;
@@ -22,7 +25,7 @@ final class EmailDispatchTest extends TestCase
     {
         return [
             'Accept' => 'application/json',
-            'X-Internal-Secret' => 'cms-internal-secret-key-2026',
+            'X-Internal-Secret' => (string) (env('INTERNAL_SERVICE_SECRET') ?: 'cms-internal-secret-key-2026'),
         ];
     }
 
@@ -231,5 +234,119 @@ final class EmailDispatchTest extends TestCase
             'notification_id' => $notification->notification_id,
             'user_id' => 99,
         ]);
+    }
+
+    public function test_repushed_broadcast_expiry_fans_out_to_newly_active_managers_without_duplicates(): void
+    {
+        Mail::fake();
+
+        Notification::create([
+            'contract_id' => 42,
+            'notification_type' => 'expiry_30',
+            'target_roles' => 'Admin,Manager',
+            'target_user_id' => null,
+            'message' => 'Contract SN-2026-0042 is less than a month away from expiring.',
+            'notification_date' => now(),
+            'is_read' => false,
+        ]);
+
+        // Existing manager #10 already received the alert previously.
+        $existingNotifId = (int) Notification::where('contract_id', 42)->value('notification_id');
+        EmailSendLog::create([
+            'notification_id' => $existingNotifId,
+            'user_id' => 10,
+            'recipient_email' => 'old.manager@example.com',
+            'subject' => '📅 REMINDER: Contract Expiring in Less than 30 Days',
+            'status' => 'sent',
+            'sent_at' => now()->subDay(),
+        ]);
+
+        Http::fake([
+            'http://auth-service:8000/api/internal/users-by-roles*' => Http::response([
+                'data' => [
+                    [
+                        'id' => 10,
+                        'email' => 'old.manager@example.com',
+                        'first_name' => 'Existing',
+                        'last_name' => 'Manager',
+                        'role' => 'Manager',
+                        'department' => 'Sales & Marketing',
+                    ],
+                    [
+                        'id' => 25,
+                        'email' => 'new.manager@example.com',
+                        'first_name' => 'New',
+                        'last_name' => 'Manager',
+                        'role' => 'Manager',
+                        'department' => 'Sales & Marketing',
+                    ],
+                ],
+            ], 200),
+            'http://auth-service:8000/api/internal/users/25' => Http::response([
+                'id' => 25,
+                'email' => 'new.manager@example.com',
+                'first_name' => 'New',
+                'last_name' => 'Manager',
+                'role' => 'Manager',
+                'department' => 'Sales & Marketing',
+            ], 200),
+            'http://contract-management:8000/api/internal/audit-event' => Http::response(['ok' => true], 200),
+        ]);
+
+        $this->withHeaders($this->getInternalHeaders())
+            ->postJson('/api/internal/push', [
+                'contract_id' => 42,
+                'notification_type' => 'expiry_30',
+                'target_roles' => 'Admin,Manager',
+                'message' => 'Contract SN-2026-0042 is less than a month away from expiring.',
+            ])
+            ->assertStatus(200);
+
+        Mail::assertSent(\App\Mail\ContractExpiryMail::class, 1);
+        Mail::assertSent(\App\Mail\ContractExpiryMail::class, fn ($mail) => $mail->hasTo('new.manager@example.com'));
+        Mail::assertNotSent(\App\Mail\ContractExpiryMail::class, fn ($mail) => $mail->hasTo('old.manager@example.com'));
+    }
+
+    public function test_approval_alert_emails_active_sales_marketing_managers_only(): void
+    {
+        Mail::fake();
+
+        Http::fake([
+            'http://auth-service:8000/api/internal/users-by-roles*' => Http::response([
+                'data' => [
+                    [
+                        'id' => 30,
+                        'email' => 'active.mgr@example.com',
+                        'first_name' => 'Active',
+                        'last_name' => 'Manager',
+                        'role' => 'Manager',
+                        'department' => 'Sales & Marketing',
+                        'is_active' => true,
+                    ],
+                    [
+                        'id' => 31,
+                        'email' => 'inactive.mgr@example.com',
+                        'first_name' => 'Inactive',
+                        'last_name' => 'Manager',
+                        'role' => 'Manager',
+                        'department' => 'Sales & Marketing',
+                        'is_active' => false,
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $this->withHeaders($this->getInternalHeaders())
+            ->postJson('/api/internal/push', [
+                'contract_id' => 77,
+                'notification_type' => 'manager_approval_request',
+                'target_roles' => 'Manager,Admin',
+                'message' => 'Draft contract St. Luke (ITM-0101) has been submitted for approval.',
+            ])
+            ->assertStatus(201);
+
+        Mail::assertSent(ContractAlertMail::class, 1);
+        Mail::assertSent(ContractAlertMail::class, fn ($mail) => $mail->hasTo('active.mgr@example.com'));
+        Mail::assertNotSent(ContractAlertMail::class, fn ($mail) => $mail->hasTo('inactive.mgr@example.com'));
     }
 }

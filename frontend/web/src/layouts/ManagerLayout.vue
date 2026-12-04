@@ -54,7 +54,7 @@ onMounted(async () => {
   }
 })
 
-const { notifications, unreadCount, fetchNotifications, markAllRead, markRead } = useNotifications();
+const { notifications, unreadCount, startNotificationStream, stopNotificationStream, markAllRead, markRead } = useNotifications();
 const recentNotifs = computed(() => notifications.value.filter(n => !n.isArchived).slice(0, 10));
 
 const isNotifOpen = ref(false);
@@ -62,12 +62,15 @@ const isNotifOpen = ref(false);
 function openNotification(n: Notification) {
   if (!n.isRead) markRead(n.id);
   isNotifOpen.value = false;
+  if (n.notifType?.startsWith('execution_confirmation_') && n.contractId) {
+    router.push({ name: 'manager-contracts-detail', params: { id: n.contractId }, query: { execution: '1' } });
+    return;
+  }
   router.push('/manager/notifications');
 }
 
-let pollTimer: ReturnType<typeof setInterval> | null = null;
-onMounted(() => { fetchNotifications(); pollTimer = setInterval(fetchNotifications, 5000); });
-onUnmounted(() => { if (pollTimer) clearInterval(pollTimer); });
+onMounted(() => { startNotificationStream(); });
+onUnmounted(() => { stopNotificationStream(); });
 
 const contractPaths = ["/manager/contracts", "/manager/contract-requests", "/manager/amendment-requests"];
 const contractsOpen = ref(contractPaths.includes(route.path));
@@ -81,7 +84,7 @@ const contractSubItems = computed(() => {
   if (hasPermission('cms.contracts.view')) {
     items.push({ title: "All Contracts", url: "/manager/contracts", icon: FileText });
   }
-  if (hasPermission('cms.contracts.create')) {
+  if (hasPermission('cms.contracts.approve')) {
     items.push({ title: "Contract Requests", url: "/manager/contract-requests", icon: FilePlus2 });
   }
   items.push({ title: "Amendments", url: "/manager/amendment-requests", icon: FilePenLine });
@@ -109,6 +112,8 @@ function lnk(active: boolean) {
 }
 function ico(active: boolean) { return active ? "text-white" : "text-white/45"; }
 function txt(active: boolean) { return active ? "text-white" : "text-white/45"; }
+
+
 </script>
 
 <template>

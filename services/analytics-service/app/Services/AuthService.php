@@ -17,8 +17,19 @@ class AuthService
 
     public function __construct()
     {
-        $this->baseUrl = env('AUTH_SERVICE_URL', 'http://auth-service:8000/api');
-        $this->secret  = env('INTERNAL_SERVICE_SECRET', '');
+        $this->baseUrl = self::resolveAuthBaseUrl();
+        $this->secret  = (string) (env('INTERNAL_SERVICE_SECRET') ?: config('app.internal_service_secret', ''));
+    }
+
+    public static function resolveAuthBaseUrl(): string
+    {
+        $raw = trim((string) (config('services.auth.url') ?: env('AUTH_SERVICE_URL') ?: 'https://sbsi.tech'));
+        $trimmed = rtrim($raw, '/');
+        if ($trimmed === '') {
+            return 'https://sbsi.tech/api';
+        }
+
+        return str_ends_with($trimmed, '/api') ? $trimmed : "{$trimmed}/api";
     }
 
     public function verifyToken(string $token): ?array

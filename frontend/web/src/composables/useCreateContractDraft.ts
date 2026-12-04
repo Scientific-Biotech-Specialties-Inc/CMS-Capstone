@@ -1,5 +1,9 @@
 import { reactive } from 'vue'
-import type { ContractRegion, UploadedDoc } from '@/types/contract'
+import type { ContractRegion, EquipmentItem, UploadedDoc } from '@/types/contract'
+
+function emptyEquipmentRow(): EquipmentItem {
+  return { equipmentName: '', brand: '', model: '' }
+}
 
 export interface DraftForm {
   businessPartner: string
@@ -8,10 +12,18 @@ export interface DraftForm {
   description:     string
   serialNo:        string
   sbuNumber:       string
+  sbsiBranch:      string
+  equipmentName:   string
+  brand:           string
+  model:           string
+  equipmentItems?: EquipmentItem[]
   region:          ContractRegion | ''
   startDate:       string
   endDate:         string
   prsActivityId?:  number | ''
+  productId?:      number
+  prsInstitutionId?: number
+  prsBranchId?:    number
 }
 
 export interface GeneratedDocument {
@@ -36,6 +48,10 @@ export interface Draft {
   role:   'sales' | 'manager' | 'admin' | ''
   generatedDoc?: GeneratedDocument | null
   headerFooter?: HeaderFooterConfig | null
+  targetContractId?: string
+  targetContractDbId?: number
+  returnPath?: string
+  returnEditMode?: boolean
 }
 
 // Module-level singleton
@@ -48,6 +64,11 @@ const draft = reactive<Draft>({
     description: '',
     serialNo: '',
     sbuNumber: '',
+    sbsiBranch: '',
+    equipmentName: '',
+    brand: '',
+    model: '',
+    equipmentItems: [emptyEquipmentRow()],
     region: '',
     startDate: '',
     endDate: '',
@@ -56,6 +77,10 @@ const draft = reactive<Draft>({
   docs: [],
   role: '',
   generatedDoc: null,
+  targetContractId: undefined,
+  targetContractDbId: undefined,
+  returnPath: undefined,
+  returnEditMode: false,
   headerFooter: {
     headerLeft: 'CONFIDENTIAL CONTRACT AGREEMENT',
     headerRight: 'SBSI CRMS',
@@ -67,16 +92,34 @@ const draft = reactive<Draft>({
   }
 })
 
+export interface SaveDraftTarget {
+  targetContractId?: string
+  targetContractDbId?: number
+  returnPath?: string
+  returnEditMode?: boolean
+}
+
 export function useCreateContractDraft() {
-  function saveDraft(form: DraftForm, docs: UploadedDoc[], role: Draft['role']) {
-    Object.assign(draft.form, form)
+  function saveDraft(form: DraftForm, docs: UploadedDoc[], role: Draft['role'], target?: SaveDraftTarget) {
+    const clonedItems = form.equipmentItems && form.equipmentItems.length > 0
+      ? form.equipmentItems.map(item => ({ ...item }))
+      : [{ equipmentName: form.equipmentName || '', brand: form.brand || '', model: form.model || '' }]
+    draft.form = { ...form, equipmentItems: clonedItems }
     draft.docs   = [...docs]
     draft.role   = role
+    draft.targetContractId = target?.targetContractId
+    draft.targetContractDbId = target?.targetContractDbId
+    draft.returnPath = target?.returnPath
+    draft.returnEditMode = target?.returnEditMode ?? false
     draft.active = true
   }
 
   function restoreDraft() {
-    return draft.active ? { ...draft, docs: [...draft.docs] } : null
+    if (!draft.active) return null
+    const clonedItems = draft.form.equipmentItems && draft.form.equipmentItems.length > 0
+      ? draft.form.equipmentItems.map(item => ({ ...item }))
+      : [{ equipmentName: draft.form.equipmentName || '', brand: draft.form.brand || '', model: draft.form.model || '' }]
+    return { ...draft, form: { ...draft.form, equipmentItems: clonedItems }, docs: [...draft.docs] }
   }
 
   function setGeneratedDoc(doc: GeneratedDocument | null) {
@@ -84,7 +127,12 @@ export function useCreateContractDraft() {
   }
 
   function attachDoc(doc: UploadedDoc) {
-    draft.docs.push(doc)
+    const existingIdx = draft.docs.findIndex(d => d.name === doc.name || (d.id && doc.id && d.id === doc.id))
+    if (existingIdx !== -1) {
+      draft.docs[existingIdx] = doc
+    } else {
+      draft.docs.push(doc)
+    }
     draft.active = true
   }
 
@@ -93,8 +141,16 @@ export function useCreateContractDraft() {
     draft.docs   = []
     draft.role   = ''
     draft.generatedDoc = null
-    Object.keys(draft.form).forEach(k => { 
-      (draft.form as any)[k] = '' 
+    draft.targetContractId = undefined
+    draft.targetContractDbId = undefined
+    draft.returnPath = undefined
+    draft.returnEditMode = false
+    Object.keys(draft.form).forEach(k => {
+      if (k === 'equipmentItems') {
+        draft.form.equipmentItems = [emptyEquipmentRow()]
+      } else {
+        (draft.form as any)[k] = ''
+      }
     })
   }
 

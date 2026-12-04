@@ -26,7 +26,7 @@ class AuditLogController extends Controller
                 'Accept' => 'application/json',
                 'Authorization' => 'Bearer ' . $token,
                 'X-Internal-Service' => 'contract-management',
-            ])->timeout(3)->get(env('AUTH_SERVICE_URL', 'http://auth-service:8000/api') . '/admin/users', [
+            ])->timeout(3)->get(\App\Services\AuthService::resolveAuthBaseUrl() . '/admin/users', [
                 'per_page' => 100
             ]);
 
@@ -189,6 +189,8 @@ class AuditLogController extends Controller
                 ? ($log->performed_at instanceof Carbon ? $log->performed_at->toIso8601String() : Carbon::parse($log->performed_at)->toIso8601String())
                 : now()->toIso8601String();
 
+            unset($old_data['ip_address'], $new_data['ip_address']);
+
             $merged[] = [
                 'id' => 'cms-' . $log->audit_id,
                 'source' => 'cms',
@@ -199,15 +201,15 @@ class AuditLogController extends Controller
                 'action' => $action,
                 'entity_type' => $log->entity_type,
                 'description' => $description,
-                'old_data' => $log->old_data,
-                'new_data' => $log->new_data,
+                'old_data' => !empty($old_data) ? $old_data : null,
+                'new_data' => !empty($new_data) ? $new_data : null,
                 'performed_at' => $performedAtStr,
             ];
         }
 
         // Search filter on merged logs
         if ($request->has('search') && !empty($request->search)) {
-            $search = strtolower($request->search);
+            $search = strtolower(mb_substr((string) $request->search, 0, 255));
             $merged = array_filter($merged, function ($item) use ($search) {
                 return str_contains(strtolower($item['user_name'] ?? ''), $search) ||
                        str_contains(strtolower($item['user_email'] ?? ''), $search) ||
@@ -224,8 +226,8 @@ class AuditLogController extends Controller
         });
 
         // 6. Paginate in-memory
-        $page = (int) $request->input('page', 1);
-        $perPage = (int) $request->input('per_page', 20);
+        $page = max(1, (int) $request->input('page', 1));
+        $perPage = max(1, min((int) $request->input('per_page', 20), 100));
         $total = count($merged);
 
         $offset = ($page - 1) * $perPage;

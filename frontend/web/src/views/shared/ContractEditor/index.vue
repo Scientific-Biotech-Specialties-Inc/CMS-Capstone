@@ -11,6 +11,8 @@ import {
 } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/composables/useToast'
+import { useAuth } from '@/composables/useAuth'
+import { useApiCache } from '@/composables/useApiCache'
 import { useCreateContractDraft, type HeaderFooterConfig } from '@/composables/useCreateContractDraft'
 import { useQuillEditor } from '@/composables/useQuillEditor'
 import { useContractGenerator } from '@/composables/useContractGenerator'
@@ -21,10 +23,13 @@ import type { PageMargins, MarginPreset } from '@/types/contract-margins'
 import { MARGIN_PRESETS } from '@/types/contract-margins'
 import EditorToolbar from './EditorToolbar.vue'
 import QuillCanvas from './QuillCanvas.vue'
+import ConfirmationDialog from '@/components/shared/ConfirmationDialog.vue'
 
 const router = useRouter()
 const { success, error: toastError } = useToast()
-const { draft, setGeneratedDoc, attachDoc } = useCreateContractDraft()
+const { state: authState } = useAuth()
+const { invalidateContracts } = useApiCache()
+const { draft, setGeneratedDoc, attachDoc, clearDraft } = useCreateContractDraft()
 const { isGenerating, generate } = useContractGenerator()
 const { uploadFile } = useDocumentUpload()
 const {
@@ -48,6 +53,16 @@ const {
 const docTitle = ref('Contract Agreement')
 const zoomLevel = ref(1)
 const isAttaching = ref(false)
+const showRegenerateConfirm = ref(false)
+
+function handleRegenerateClick() {
+  showRegenerateConfirm.value = true
+}
+
+async function confirmRegenerate() {
+  showRegenerateConfirm.value = false
+  await runContractGeneration(true)
+}
 const isPreparing = ref(true)
 const isEditingHeaderFooter = ref(false)
 
@@ -471,23 +486,60 @@ async function handleAttachToContract() {
       console.warn('Backend document upload skipped or failed, persisting locally in draft:', uploadErr)
     }
 
-    // If upload was completed, keep backend ID. If still pending or offline, mark success locally but retain file for pre-submit upload fallback
-    if (!newDoc.id) {
-      newDoc.uploadStatus = 'success'
-    }
+    const targetContractId = draft.targetContractId
+    const returnPath = draft.returnPath
+    const returnEditMode = draft.returnEditMode
 
-    attachDoc(newDoc)
-    setGeneratedDoc({
-      title: docTitle.value,
-      html,
-    })
+    if (targetContractId) {
+      if (!newDoc.id) {
+        toastError('Upload Failed', newDoc.errorMessage || 'Could not upload the generated PDF to the draft.')
+        return
+      }
+      const apiBase = import.meta.env.VITE_CONTRACT_API_URL as string
+      const attachRes = await fetch(`${apiBase}/contracts/${targetContractId}/draft-document`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'Authorization': `Bearer ${authState.token}`,
+        },
+        body: JSON.stringify({ document_id: newDoc.id }),
+      })
+      if (!attachRes.ok) {
+        const attachData = await attachRes.json().catch(() => ({}))
+        toastError('Attachment Error', attachData.message || 'Could not attach the generated PDF to the contract draft.')
+        return
+      }
+      newDoc.uploadStatus = 'success'
+      newDoc.category = 'draft'
+      newDoc.isCurrentDraft = true
+      attachDoc(newDoc)
+      setGeneratedDoc({
+        title: docTitle.value,
+        html,
+      })
+      invalidateContracts()
+      if (!returnEditMode) {
+        clearDraft()
+      }
+    } else {
+      // Create Contract flow (not yet persisted to backend): keep locally in draft until submit.
+      if (!newDoc.id) {
+        newDoc.uploadStatus = 'success'
+      }
+      attachDoc(newDoc)
+      setGeneratedDoc({
+        title: docTitle.value,
+        html,
+      })
+    }
 
     success('Contract Attached', 'Document attached to contract draft.')
 
     document.body.style.pointerEvents = 'auto'
     document.body.style.overflow = ''
 
-    const backRoute = draft.role ? `/${draft.role}/contracts/create` : '/sales/contracts/create'
+    const backRoute = returnPath || (draft.role ? `/${draft.role}/contracts/create` : '/sales/contracts/create')
     router.push(backRoute)
   } catch (err: any) {
     console.error('Error attaching contract:', err)
@@ -625,9 +677,6 @@ function handlePrint() {
 <head>
   <meta charset="utf-8">
   <title>${escapeHtml(docTitle.value || 'Contract Agreement')}</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,300..700;1,300..700&family=Poppins:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
   <style>
     @page {
       size: ${pageCssSize};
@@ -786,7 +835,7 @@ function handlePrint() {
 function handleBack() {
   document.body.style.pointerEvents = 'auto'
   document.body.style.overflow = ''
-  const backRoute = draft.role ? `/${draft.role}/contracts/create` : '/sales/contracts/create'
+  const backRoute = draft.returnPath || (draft.role ? `/${draft.role}/contracts/create` : '/sales/contracts/create')
   router.push(backRoute)
 }
 
@@ -852,7 +901,7 @@ onMounted(() => {
         <Button
           variant="outline"
           size="sm"
-          @click="runContractGeneration(true)"
+          @click="handleRegenerateClick"
           :disabled="isGenerating || isAttaching"
           class="h-8 text-xs border-brand-navy/20 text-brand-navy hover:bg-brand-navy/5 gap-1.5 hidden sm:inline-flex"
           title="Regenerate fresh draft with AI"
@@ -925,6 +974,15 @@ onMounted(() => {
         @update:header-footer="(val) => Object.assign(headerFooter, val)"
       />
     </div>
+    <ConfirmationDialog
+      v-model:open="showRegenerateConfirm"
+      title="Regenerate Contract with AI"
+      description="Are you sure you want to regenerate this contract draft? This will compose a fresh document using AI and replace any unsaved edits on the current pages."
+      confirm-label="Regenerate"
+      variant="ai"
+      :loading="isGenerating"
+      @confirm="confirmRegenerate"
+    />
   </div>
 </template>
 

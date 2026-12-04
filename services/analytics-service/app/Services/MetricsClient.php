@@ -15,18 +15,22 @@ use Illuminate\Support\Facades\Log;
 class MetricsClient
 {
     protected string $secret;
+    protected string $sermsSecret;
     protected string $contractServiceUrl;
     protected string $vendorServiceUrl;
     protected string $notificationServiceUrl;
     protected string $aiServiceUrl;
+    protected string $sermsServiceUrl;
 
     public function __construct()
     {
-        $this->secret                 = env('INTERNAL_SERVICE_SECRET', '');
-        $this->contractServiceUrl     = env('CONTRACT_SERVICE_URL', 'http://contract-management:8000/api');
-        $this->vendorServiceUrl       = env('VENDOR_SERVICE_URL', 'http://vendor-management:8000/api');
-        $this->notificationServiceUrl = env('NOTIFICATION_SERVICE_URL', 'http://notification:8000/api');
-        $this->aiServiceUrl           = env('AI_SERVICE_URL', 'http://ai-service:8000/api');
+        $this->secret                 = (string) (env('INTERNAL_SERVICE_SECRET', '') ?: config('services.internal.secret', ''));
+        $this->sermsSecret            = (string) (env('SERMS_INTERNAL_SECRET', '') ?: config('services.serms.secret', '') ?: $this->secret);
+        $this->contractServiceUrl     = rtrim((string) (env('CONTRACT_SERVICE_URL', '') ?: config('services.contract.url', 'http://contract-management:8000/api')), '/');
+        $this->vendorServiceUrl       = rtrim((string) (env('VENDOR_SERVICE_URL', '') ?: config('services.vendor.url', 'http://vendor-management:8000/api')), '/');
+        $this->notificationServiceUrl = rtrim((string) (env('NOTIFICATION_SERVICE_URL', '') ?: config('services.notification.url', 'http://notification:8000/api')), '/');
+        $this->aiServiceUrl           = rtrim((string) (env('AI_SERVICE_URL', '') ?: config('services.ai.url', 'http://ai-service:8000/api')), '/');
+        $this->sermsServiceUrl        = rtrim((string) (env('SERMS_SERVICE_URL', '') ?: config('services.serms.url', 'http://serms-service:8000/api')), '/');
     }
 
     public function contractMetrics(): ?array
@@ -54,13 +58,43 @@ class MetricsClient
         return $this->getJson("{$this->aiServiceUrl}/internal/metrics/ai");
     }
 
-    protected function getJson(string $url): ?array
+    public function activeContracts(): ?array
     {
+        return $this->getJson("{$this->contractServiceUrl}/internal/contracts/active");
+    }
+
+    public function sermsExpensesByContract(): ?array
+    {
+        if ($this->sermsServiceUrl === '') {
+            return null;
+        }
+
+        return $this->getJson("{$this->sermsServiceUrl}/internal/expenses/by-contract", $this->sermsSecret);
+    }
+
+    public function sermsContractExpenses(int $contractId): ?array
+    {
+        if ($this->sermsServiceUrl === '') {
+            return null;
+        }
+
+        return $this->getJson("{$this->sermsServiceUrl}/internal/contracts/{$contractId}/expenses", $this->sermsSecret);
+    }
+
+    protected function getJson(string $url, ?string $secretOverride = null): ?array
+    {
+        if (trim($url) === '') {
+            return null;
+        }
+
         try {
-            $response = Http::withHeaders([
-                'Accept'            => 'application/json',
-                'X-Internal-Secret' => $this->secret,
-            ])->get($url);
+            $response = Http::connectTimeout(5)
+                ->timeout(10)
+                ->withHeaders([
+                    'Accept'            => 'application/json',
+                    'X-Internal-Secret' => $secretOverride ?? $this->secret,
+                ])
+                ->get($url);
 
             if (!$response->successful()) {
                 Log::warning('MetricsClient: request failed', ['url' => $url, 'status' => $response->status()]);
@@ -68,7 +102,7 @@ class MetricsClient
             }
 
             return $response->json();
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             Log::error('MetricsClient: connection error', ['url' => $url, 'message' => $e->getMessage()]);
             return null;
         }

@@ -7,10 +7,12 @@ import { Button } from '@/components/ui/button'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
 import SalesContractsTable  from './SalesContractsTable.vue'
-import { remainingDays } from '@/types/contract'
+import { contractLifecycle, remainingDays } from '@/types/contract'
 import type { ContractWithDays, StatusFilter, FilterTab } from '@/types/contract'
 import { sortContractsForAll } from '@/utils/contractSort'
+import { computeContractStatDeltas } from '@/utils/statDelta'
 import ConfirmationDialog from '@/components/shared/ConfirmationDialog.vue'
+import StatDeltaPill from '@/components/shared/StatDeltaPill.vue'
 
 const router = useRouter()
 const { success, error } = useToast()
@@ -40,22 +42,24 @@ const withDays = computed(() =>
 const statCards = computed(() => {
   return {
     total:    cacheState.contractsStats?.total ?? withDays.value.length,
-    active:   cacheState.contractsStats?.active ?? withDays.value.filter(c => c.days > 30 && c.approvalStatus === 'Approved').length,
-    inactive: cacheState.contractsStats?.inactive ?? withDays.value.filter(c => c.approvalStatus !== 'Approved').length,
-    expiring: cacheState.contractsStats?.expiring ?? withDays.value.filter(c => c.days >= 0 && c.days <= 30 && c.approvalStatus === 'Approved').length,
-    expired:  cacheState.contractsStats?.expired ?? withDays.value.filter(c => c.days < 0 && c.approvalStatus === 'Approved').length,
+    active:   cacheState.contractsStats?.active ?? withDays.value.filter(c => contractLifecycle(c) === 'active').length,
+    inactive: cacheState.contractsStats?.inactive ?? withDays.value.filter(c => contractLifecycle(c) === 'inactive').length,
+    expiring: cacheState.contractsStats?.expiring ?? withDays.value.filter(c => contractLifecycle(c) === 'expiring').length,
+    expired:  cacheState.contractsStats?.expired ?? withDays.value.filter(c => contractLifecycle(c) === 'expired').length,
   }
 })
 
+const contractDeltas = computed(() => computeContractStatDeltas(withDays.value))
+
 const statCardList = computed(() => [
-  { label: 'My Contracts',  value: statCards.value.total,    valueClass: 'text-black', change: '+2.1%', positive: true },
-  { label: 'Active',        value: statCards.value.active,   valueClass: 'text-black', change: '+4.0%', positive: true },
-  { label: 'Inactive',      value: statCards.value.inactive, valueClass: 'text-black', change: '+0.5%', positive: true },
-  { label: 'Expiring Soon', value: statCards.value.expiring, valueClass: 'text-black', change: '+5.2%', positive: true },
-  { label: 'Expired',       value: statCards.value.expired,  valueClass: 'text-black', change: '-1.3%', positive: false },
+  { label: 'My Contracts',  value: statCards.value.total,    valueClass: 'text-black', delta: contractDeltas.value.total },
+  { label: 'Active',        value: statCards.value.active,   valueClass: 'text-black', delta: contractDeltas.value.active },
+  { label: 'Inactive',      value: statCards.value.inactive, valueClass: 'text-black', delta: contractDeltas.value.inactive },
+  { label: 'Expiring Soon', value: statCards.value.expiring, valueClass: 'text-black', delta: contractDeltas.value.expiring },
+  { label: 'Expired',       value: statCards.value.expired,  valueClass: 'text-black', delta: contractDeltas.value.expired },
 ])
 
-const approvalStatuses = new Set(['Pending', 'Approved', 'Rejected'])
+const approvalStatuses = new Set(['Draft', 'Pending', 'Approved', 'Rejected'])
 
 const filtered = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
@@ -73,12 +77,8 @@ const filtered = computed(() => {
       || c.category.toLowerCase().includes(q)
       || c.itemCode.toLowerCase().includes(q)
 
-    const byTab =
-      activeFilter.value === 'all'      ? true :
-      activeFilter.value === 'active'   ? (c.days > 30 && c.approvalStatus === 'Approved') :
-      activeFilter.value === 'expiring' ? (c.days >= 0 && c.days <= 30 && c.approvalStatus === 'Approved') :
-      activeFilter.value === 'expired'  ? (c.days < 0 && c.approvalStatus === 'Approved') :
-      (c.approvalStatus !== 'Approved')
+    const byTab = activeFilter.value === 'all'
+      || (activeFilter.value === 'draft' ? c.approvalStatus === 'Draft' : contractLifecycle(c) === activeFilter.value)
 
     const byCategory = !cat || c.category === cat
     const byRegion = !reg || c.region === reg
@@ -193,7 +193,8 @@ async function executeApprove() {
       body: JSON.stringify({ approval_status: 'Approved', workflow_status: 'SBSI Review' })
     })
     if (!res.ok) throw new Error()
-    updateContractInCache(contractToApprove.value, { approvalStatus: 'Approved', workflowStatus: 'SBSI Review' })
+    const { data: approved } = await res.json()
+    updateContractInCache(contractToApprove.value, { approvalStatus: approved.approval_status, workflowStatus: approved.workflow_status, lifecycleStatus: approved.lifecycle_status })
     success('Contract approved', 'The contract has been approved.')
     await fetchContracts()
   } catch (e) {
@@ -243,10 +244,7 @@ async function executeApprove() {
           <p class="text-xs font-medium text-black/40 uppercase tracking-wide mb-3">{{ card.label }}</p>
           <div class="flex items-end justify-between gap-2">
             <span class="text-3xl font-semibold tabular-nums" :class="card.valueClass">{{ card.value }}</span>
-            <span class="text-xs font-medium px-2 py-0.5 rounded-md mb-0.5 shrink-0"
-              :class="card.positive ? 'bg-emerald-50 text-emerald-600' : 'bg-red-50 text-red-500'">
-              {{ card.change }}
-            </span>
+            <StatDeltaPill :delta="card.delta" />
           </div>
         </div>
       </template>

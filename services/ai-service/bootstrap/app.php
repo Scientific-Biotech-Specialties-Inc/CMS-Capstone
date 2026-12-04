@@ -13,9 +13,17 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->trustProxies(at: '*');
+        $middleware->append(\App\Http\Middleware\SecurityHeaders::class);
+
         $middleware->alias([
             'internal.secret' => \App\Http\Middleware\ValidateInternalSecret::class,
             'auth.internal'   => \App\Http\Middleware\AuthenticateInternal::class,
+        ]);
+
+        $middleware->encryptCookies(except: [
+            'session_id',
+            'access_token',
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

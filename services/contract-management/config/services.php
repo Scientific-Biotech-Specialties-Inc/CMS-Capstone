@@ -1,6 +1,44 @@
 <?php
 
 return [
+    'prs' => [
+        'inbound_key' => env('PRS_TO_CMS_INTEGRATION_KEY') ?: env('CMS_PRS_INTEGRATION_KEY'),
+        'outbound_key' => env('PRS_INTEGRATION_KEY') ?: env('CMS_PRS_INTEGRATION_KEY'),
+        'base_url' => rtrim((string) env('PRS_BASE_URL', ''), '/'),
+        'webhook_url' => env('PRS_WEBHOOK_URL', ''),
+        'products_url' => env('PRS_PRODUCTS_URL', ''),
+        'catalog_networks' => env('PRS_CATALOG_ALLOWED_NETWORKS', ''),
+        'catalog_public_read' => filter_var(env('PRS_CATALOG_PUBLIC_READ', false), FILTER_VALIDATE_BOOLEAN),
+        'institutions_url' => env('PRS_INSTITUTIONS_URL', ''),
+        'institution_partners' => json_decode((string) env('PRS_INSTITUTION_PARTNERS', '{}'), true) ?: [],
+    ],
+
+    'ts' => [
+        'inbound_key' => env('TS_TO_CMS_INTEGRATION_KEY'),
+        'outbound_key' => env('TS_INTEGRATION_KEY') ?: env('TS_TO_CMS_INTEGRATION_KEY'),
+        'base_url' => rtrim((string) env('TS_BASE_URL', ''), '/'),
+        'webhook_url' => env('TS_WEBHOOK_URL', ''),
+        'internal_secret' => env('INTERNAL_SERVICE_SECRET'),
+        'public_read' => filter_var(env('TS_SYNC_PUBLIC_READ', false), FILTER_VALIDATE_BOOLEAN),
+    ],
+
+    'notifications' => [
+        'url' => rtrim((string) env('NOTIFICATION_SERVICE_URL', 'http://notification:8000/api'), '/'),
+    ],
+
+    'vendor' => [
+        'url' => rtrim((string) env('VENDOR_SERVICE_URL', 'http://vendor-management:8000/api'), '/'),
+        'secret' => env('INTERNAL_SERVICE_SECRET'),
+    ],
+
+    'internal' => [
+        'secret' => (string) env('INTERNAL_SERVICE_SECRET', ''),
+    ],
+
+    'serms' => [
+        'url' => rtrim((string) env('SERMS_SERVICE_URL', ''), '/'),
+        'secret' => (string) (env('SERMS_INTERNAL_SECRET', '') ?: env('INTERNAL_SERVICE_SECRET', '')),
+    ],
 
     /*
     |--------------------------------------------------------------------------
@@ -59,6 +97,14 @@ return [
 
     'features' => [
         'high_risk_approval_gate_enabled' => env('HIGH_RISK_APPROVAL_GATE_ENABLED', false),
+
+        /*
+        | enforce_sod: Four-eyes Separation of Duties on contract approval.
+        | Rejects approval or rejection if the acting user is also the contract
+        | creator. Default true in production; false in local/testing to allow
+        | single-user seeders and dev tests.
+        */
+        'enforce_sod' => env('ENFORCE_SOD', !in_array(env('APP_ENV', 'production'), ['local', 'testing'], true)),
 
         /*
         | workflow_engine_enabled: Phase 5 of the dynamic approval workflow

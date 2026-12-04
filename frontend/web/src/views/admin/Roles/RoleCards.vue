@@ -6,6 +6,7 @@ defineProps<{
   activeRole:    ApiRole | null
   roleMetaFn:    (role: ApiRole) => RoleMeta
   enabledCounts: Record<number, number>
+  dirtyRoleIds:  Set<number>
 }>()
 
 defineEmits<{ 'update:activeRole': [role: ApiRole] }>()
@@ -22,7 +23,7 @@ defineEmits<{ 'update:activeRole': [role: ApiRole] }>()
         ? 'bg-brand-navy/5 border-brand-navy/30 ring-1 ring-brand-navy/20'
         : 'bg-white border-black/8 hover:border-black/15'"
     >
-      <div class="flex items-center gap-3 mb-3">
+      <div class="flex flex-wrap items-center gap-3 mb-3">
         <div
           class="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
           :class="activeRole?.id === role.id ? 'bg-brand-navy/10' : 'bg-black/5'"
@@ -34,12 +35,18 @@ defineEmits<{ 'update:activeRole': [role: ApiRole] }>()
           />
         </div>
         <span
-          class="text-xs font-semibold px-2.5 py-1 rounded-full border"
+          class="text-xs font-semibold px-2.5 py-1 rounded-full border min-w-0 truncate"
           :class="activeRole?.id === role.id
             ? 'bg-brand-navy/8 text-brand-navy border-brand-navy/20'
             : 'bg-black/4 text-black/50 border-black/8'"
         >
           {{ role.name.toUpperCase() }}
+        </span>
+        <span
+          v-if="dirtyRoleIds.has(role.id)"
+          class="ml-auto text-xs font-semibold px-2.5 py-0.5 rounded-full border bg-amber-50 text-amber-700 border-amber-300 shrink-0"
+        >
+          Editing
         </span>
       </div>
 

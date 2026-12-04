@@ -16,17 +16,27 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue
 } from '@/components/ui/select'
 import TablePagination from '@/components/shared/TablePagination.vue'
-import { approvalStatusBadge, workflowStatusBadge, fmtDate, deriveLifecycleStatus, formatRemainingTime } from '@/types/contract'
+import { approvalStatusBadge, fmtDate, contractLifecycle, formatRemainingTime } from '@/types/contract'
 import type { ContractWithDays, FilterTab, StatusFilter } from '@/types/contract'
 import { contractGroup, CONTRACT_GROUPS, groupCounts } from '@/utils/contractSort'
 import type { ContractGroupKey } from '@/utils/contractSort'
 import ContractLifecycleBadge from '@/components/shared/ContractLifecycleBadge.vue'
+import ContractWorkflowStatusBadge from '@/components/shared/ContractWorkflowStatusBadge.vue'
+import SourceSystemBadge from '@/components/shared/SourceSystemBadge.vue'
 import { useRiskAssessment } from '@/composables/useRiskAssessment'
 import type { RiskLevel } from '@/types/riskAssessment'
 import { severityIconColor, severityLabel } from '@/types/riskAssessment'
 
 const { fetchBulkLevels } = useRiskAssessment()
-const { hasPermission } = useAuth()
+const { hasPermission, navGroup } = useAuth()
+
+function canEditContractRow(c: ContractWithDays): boolean {
+  if (!hasPermission('cms.contracts.edit')) return false
+  if (c.approvalStatus === 'Draft' && (c.sourceSystem === 'PRS' || c.sourceSystem === 'SERMS')) {
+    return navGroup.value === 'staff'
+  }
+  return true
+}
 
 const aiRiskAssessmentVisible = computed(() => hasPermission('cms.ai.risk_assessment'))
 const riskLevels = ref<Record<string, { riskLevel: RiskLevel, findingsCount: number, status: string }>>({})
@@ -171,8 +181,10 @@ function removeChip(key: string) {
 
 const filterTabs: { label: string; value: FilterTab }[] = [
   { label: 'All',           value: 'all'      },
+  { label: 'Draft',         value: 'draft'    },
   { label: 'Active',        value: 'active'   },
   { label: 'Inactive',      value: 'inactive' },
+  { label: 'Pending Execution', value: 'pending_execution' },
   { label: 'Expiring Soon', value: 'expiring' },
   { label: 'Expired',       value: 'expired'  },
 ]
@@ -186,10 +198,13 @@ const categories = [
 ]
 
 const statusOptions: { label: string; value: StatusFilter }[] = [
+  { label: 'Draft',         value: 'Draft'        },
   { label: 'Pending',       value: 'Pending'      },
   { label: 'Approved',      value: 'Approved'     },
   { label: 'Rejected',      value: 'Rejected'     },
-  { label: 'Notarized Pdf', value: 'Notarized PDF'},
+  { label: 'For Signing', value: 'For Signing' },
+  { label: 'Signed', value: 'Signed' },
+  { label: 'Notarized PDF', value: 'Notarized PDF' },
   { label: 'SBSI Review',   value: 'SBSI Review'  },
   { label: 'Client Review', value: 'Client Review'},
 ]
@@ -446,7 +461,13 @@ function avatarColor(name: string) {
                   :title="`AI Risk: ${severityLabel[riskLevels[c.id].riskLevel]}${riskLevels[c.id].findingsCount ? ` (${riskLevels[c.id].findingsCount} flagged clause${riskLevels[c.id].findingsCount === 1 ? '' : 's'})` : ''}`"
                 />
               </div>
-              <p class="text-xs font-mono text-black/40 mt-0.5">{{ c.contractCode || c.id }}</p>
+              <div class="flex items-center gap-2 mt-0.5 flex-wrap">
+                <p class="text-xs font-mono text-black/40">{{ c.contractCode || c.id }}</p>
+                <SourceSystemBadge
+                  :source-system="c.sourceSystem"
+                  :source-reference-id="c.sourceReferenceId"
+                />
+              </div>
             </TableCell>
 
             <!-- Category -->
@@ -466,7 +487,7 @@ function avatarColor(name: string) {
 
             <!-- Contract State -->
             <TableCell class="py-4">
-              <ContractLifecycleBadge :status="deriveLifecycleStatus(c.days, c.approvalStatus)" />
+              <ContractLifecycleBadge :status="contractLifecycle(c)" />
             </TableCell>
 
             <!-- Status -->
@@ -476,11 +497,12 @@ function avatarColor(name: string) {
                   :class="approvalStatusBadge[c.approvalStatus]">
                   {{ c.approvalStatus }}
                 </span>
-                <span v-if="c.workflowStatus"
-                  class="text-xs font-medium px-2.5 py-0.5 rounded-full border whitespace-nowrap w-fit"
-                  :class="workflowStatusBadge[c.workflowStatus]">
-                  {{ c.workflowStatus }}
-                </span>
+                <ContractWorkflowStatusBadge
+                  :workflow-status="c.workflowStatus"
+                  :approval-status="c.approvalStatus"
+                  :has-pending-approval-workflow="c.hasPendingApprovalWorkflow"
+                  :has-category-workflow="c.hasCategoryWorkflow"
+                />
               </div>
             </TableCell>
 
@@ -510,7 +532,7 @@ function avatarColor(name: string) {
                   <DropdownMenuItem @click="emit('openDetail', c)" class="gap-2.5 text-sm cursor-pointer">
                     <Eye class="w-3.5 h-3.5 text-black/40" /> View details
                   </DropdownMenuItem>
-                  <DropdownMenuItem v-if="hasPermission('cms.contracts.edit')" @click="emit('openEdit', c)" class="gap-2.5 text-sm cursor-pointer">
+                  <DropdownMenuItem v-if="canEditContractRow(c)" @click="emit('openEdit', c)" class="gap-2.5 text-sm cursor-pointer">
                     <Pencil class="w-3.5 h-3.5 text-black/40" /> Edit contract
                   </DropdownMenuItem>
                   <DropdownMenuSeparator v-if="hasPermission('cms.contracts.delete')" />

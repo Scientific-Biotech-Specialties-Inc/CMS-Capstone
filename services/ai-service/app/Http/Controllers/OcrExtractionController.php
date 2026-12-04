@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\OcrExtraction;
+use App\Rules\ValidContractDocument;
 use App\Services\ContractDocumentClient;
 use App\Services\Gemini\GeminiClient;
 use App\Services\Ocr\OcrTextExtractor;
@@ -26,7 +27,7 @@ class OcrExtractionController extends Controller
     public function extract(Request $request)
     {
         $validator = Validator::make($request->all(), [
-            'file' => 'nullable|file|max:10240', // 10MB limit
+            'file' => ['nullable', 'file', 'max:10240', new ValidContractDocument()],
             'document_id' => 'nullable|string', // soft ref ID
             'candidate_partners' => 'nullable|array',
             'candidate_partners.*' => 'string|max:255',
@@ -64,6 +65,16 @@ class OcrExtractionController extends Controller
                     ], 404);
                 }
 
+                // Row-level authorization: Sales/Employee may only extract from documents
+                // belonging to contracts they created, or pre-link documents they uploaded.
+                $role = $request->get('auth_role');
+                if (in_array($role, ['Sales', 'Employee'], true)) {
+                    $ownerId = $metadata['contract_created_by'] ?? $metadata['uploaded_by'] ?? null;
+                    if ($ownerId === null || (int) $ownerId !== (int) $request->get('auth_id')) {
+                        return response()->json(['message' => 'Forbidden.'], 403);
+                    }
+                }
+
                 $fileBytes = $this->documentClient->fetchFileBytes($documentId);
                 if (!$fileBytes) {
                     return response()->json([
@@ -97,7 +108,7 @@ class OcrExtractionController extends Controller
             $systemInstruction = "You are an AI assistant specialized in analyzing contract text. Extract metadata fields from the provided text and format them into the requested JSON schema.
 For fields that are not mentioned or found in the text, return an empty string (\"\").
 For dates (start_date, end_date), return them in YYYY-MM-DD format if possible.
-For the category, match one of the allowed values: 'Service Agreement', 'Partnership Agreement', 'Supply Contract', 'Equipment Lease', 'Equipment Maintenance'. If it does not match exactly, select the closest category.
+For the category, match one of the system contract categories (e.g., 'Service Agreement', 'Partnership Agreement', 'Supply Contract', 'Equipment Lease', 'Equipment Maintenance', 'Field Service'). If it does not match exactly, select the closest category.
 For the region, match one of: 'Luzon', 'Visayas', 'Mindanao'. If not mentioned, return an empty string (\"\").";
 
             $userPrompt = "Here is the contract text:\n\n" . $text;
@@ -116,7 +127,7 @@ For the region, match one of: 'Luzon', 'Visayas', 'Mindanao'. If not mentioned, 
                     ],
                     'category' => [
                         'type' => 'STRING',
-                        'enum' => ['Service Agreement', 'Partnership Agreement', 'Supply Contract', 'Equipment Lease', 'Equipment Maintenance'],
+                        'enum' => ['Service Agreement', 'Partnership Agreement', 'Supply Contract', 'Equipment Lease', 'Equipment Maintenance', 'Field Service'],
                         'description' => 'The contract category matching the allowed options.'
                     ],
                     'item_code' => [

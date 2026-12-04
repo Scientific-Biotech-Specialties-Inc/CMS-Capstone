@@ -32,7 +32,7 @@ interface PartnerItem {
 const partners = ref<PartnerItem[]>([])
 
 async function fetchPartnersAndSuppliers() {
-  const vendorApiUrl = import.meta.env.VITE_VENDOR_API_URL || 'http://localhost:8001/api'
+  const vendorApiUrl = import.meta.env.VITE_VENDOR_API_URL || '/api/vendor'
   const token = authState.token
   const headers = { 'Authorization': `Bearer ${token}`, 'Accept': 'application/json' }
 

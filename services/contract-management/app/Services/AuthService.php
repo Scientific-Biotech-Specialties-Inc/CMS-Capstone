@@ -11,11 +11,22 @@ class AuthService
 
     public function __construct()
     {
-        $this->baseUrl = config('services.auth.url', env('AUTH_SERVICE_URL', 'http://auth-service:8000/api'));
+        $this->baseUrl = self::resolveAuthBaseUrl();
+    }
+
+    public static function resolveAuthBaseUrl(): string
+    {
+        $raw = trim((string) (config('services.auth.url') ?: env('AUTH_SERVICE_URL') ?: 'https://sbsi.tech'));
+        $trimmed = rtrim($raw, '/');
+        if ($trimmed === '') {
+            return 'https://sbsi.tech/api';
+        }
+
+        return str_ends_with($trimmed, '/api') ? $trimmed : "{$trimmed}/api";
     }
 
     /**
-     * Verify a token with the auth-service.
+     * Verify a token with auth-service (/internal/verify-token).
      */
     public function verifyToken(string $token): ?array
     {
@@ -102,6 +113,46 @@ class AuthService
                 'message' => $e->getMessage()
             ]);
             return [];
+        }
+    }
+
+    /**
+     * Fetch SBSI branches from auth-service internal endpoint.
+     *
+     * @return array<int, string>
+     */
+    public function getBranches(): array
+    {
+        try {
+            $secret = config('services.ts.internal_secret') ?: config('services.vendor.secret');
+            $response = Http::connectTimeout(3)->timeout(5)->withHeaders([
+                'Accept' => 'application/json',
+                'X-Internal-Service' => 'contract-management',
+                'X-Internal-Secret' => (string) $secret,
+            ])->get("{$this->baseUrl}/internal/branches");
+
+            if ($response->successful()) {
+                $branches = collect($response->json('data') ?? [])
+                    ->pluck('name')
+                    ->filter(fn ($name) => is_string($name) && trim($name) !== '')
+                    ->values()
+                    ->all();
+
+                return $branches !== [] ? $branches : ['Main Office'];
+            }
+
+            Log::warning('Auth service getBranches failed', [
+                'status' => $response->status(),
+                'response' => $response->body(),
+            ]);
+
+            return ['Main Office'];
+        } catch (\Throwable $e) {
+            Log::error('Auth service connection error in getBranches', [
+                'message' => $e->getMessage(),
+            ]);
+
+            return ['Main Office'];
         }
     }
 }

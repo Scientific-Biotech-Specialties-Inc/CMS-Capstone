@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { ArrowLeft, FileText, FilePenLine, Clock, AlertTriangle, Loader2, CheckCircle, XCircle, Workflow } from 'lucide-vue-next'
+import { ArrowLeft, FileText, FilePenLine, Clock, AlertTriangle, Loader2, CheckCircle, CheckCircle2, XCircle, Workflow, Sparkles } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
-import { approvalStatusBadge, workflowStatusBadge } from '@/types/contract'
+import { approvalStatusBadge } from '@/types/contract'
 import type { StoredContract } from '@/composables/useContractStore'
 import type { RiskLevel } from '@/types/riskAssessment'
+import type { ExecutionAction, ExecutionState } from '@/composables/useContractExecution'
 import RiskFlagBadge from '@/components/shared/RiskFlagBadge.vue'
+import ContractWorkflowStatusBadge from '@/components/shared/ContractWorkflowStatusBadge.vue'
 import LockedStatusBadge from '@/components/shared/LockedStatusBadge.vue'
+import SourceSystemBadge from '@/components/shared/SourceSystemBadge.vue'
 
 const props = defineProps<{
   contract:  StoredContract
@@ -27,11 +30,18 @@ const props = defineProps<{
   // contract is engine-routed (relaxes the Pending-only visibility).
   nudgeLabel?: string
   isEngineRouted?: boolean
+  hasActionableTask?: boolean
+  canGenerateContract?: boolean
+  canEditDraft?: boolean
+  canSubmitDraft?: boolean
+  executionState?: ExecutionState | null
+  executionSubmitLabel?: string
 }>()
 
 defineEmits<{ 
-  back: []; edit: []; save: []; cancel: []; notifyStep: [];
-  approve: []; toggleReject: []; confirmReject: []; openHistory: []; openRiskAssessment: []; openWorkflowTracker: []
+  back: []; edit: []; save: []; cancel: []; notifyStep: []; submitDraft: []; generateContract: [];
+  approve: []; toggleReject: []; confirmReject: []; openHistory: []; openRiskAssessment: []; openWorkflowTracker: [];
+  executionAction: [action: ExecutionAction]
 }>()
 
 function daysDisplay(days: number) {
@@ -44,21 +54,21 @@ function daysDisplay(days: number) {
 <template>
   <div class="flex flex-col md:flex-row md:items-end justify-between gap-6">
     
-    <div class="flex items-start gap-4">
+    <div class="flex items-start gap-4 min-w-0 flex-1">
       <!-- Back button -->
       <button @click="$emit('back')"
         class="w-10 h-10 bg-white rounded-lg border border-black/10 flex items-center justify-center hover:bg-black/5 transition-colors shadow-sm shrink-0">
         <ArrowLeft class="w-5 h-5 text-brand-navy" />
       </button>
 
-      <div>
-        <div class="flex items-center gap-3 mb-1">
+      <div class="min-w-0 flex-1">
+        <div class="flex items-center gap-3 mb-1 min-w-0">
           <!-- Icon box -->
-          <div class="p-2 bg-brand-navy/10 rounded-lg text-brand-navy flex items-center justify-center">
+          <div class="p-2 bg-brand-navy/10 rounded-lg text-brand-navy flex items-center justify-center shrink-0">
             <FileText class="w-5 h-5" />
           </div>
           <!-- Title -->
-          <h2 class="text-2xl font-bold text-black">{{ contract.businessPartner }}</h2>
+          <h2 class="text-2xl font-bold text-black truncate" :title="contract.businessPartner">{{ contract.businessPartner }}</h2>
         </div>
         
         <!-- Subtitle -->
@@ -71,9 +81,13 @@ function daysDisplay(days: number) {
           <span class="px-3 py-1 text-xs font-semibold rounded-full border" :class="approvalStatusBadge[contract.approvalStatus]">
             {{ contract.approvalStatus }}
           </span>
-          <span v-if="contract.workflowStatus" class="px-3 py-1 text-xs font-semibold rounded-full border" :class="workflowStatusBadge[contract.workflowStatus]">
-            {{ contract.workflowStatus }}
-          </span>
+          <ContractWorkflowStatusBadge
+            :workflow-status="contract.workflowStatus"
+            :approval-status="contract.approvalStatus"
+            :has-pending-approval-workflow="contract.hasPendingApprovalWorkflow || isEngineRouted"
+            :has-category-workflow="contract.hasCategoryWorkflow"
+            size="md"
+          />
           <span class="px-3 py-1 text-xs font-medium rounded-full border flex items-center gap-1.5"
             :class="daysDisplay(days).cls">
             <component :is="daysDisplay(days).icon" class="w-3.5 h-3.5" />
@@ -88,6 +102,11 @@ function daysDisplay(days: number) {
             @click="$emit('openRiskAssessment')"
           />
           <LockedStatusBadge v-if="approvalLocked" size="md" />
+          <SourceSystemBadge
+            :source-system="contract.sourceSystem"
+            :source-reference-id="contract.sourceReferenceId"
+            size="md"
+          />
         </div>
       </div>
     </div>
@@ -96,9 +115,14 @@ function daysDisplay(days: number) {
          (visible at first glance, right-aligned with the title);
          bottom row = quieter secondary tools. -->
     <div class="flex flex-col items-end gap-2.5 shrink-0">
-      <!-- Edit Mode (Save/Cancel) -->
+      <!-- Edit Mode (Save/Cancel + Draft Generator) -->
       <template v-if="isEditing">
         <div class="flex flex-wrap items-center justify-end gap-3">
+          <button v-if="contract.approvalStatus === 'Draft' && canGenerateContract && canEditDraft !== false" @click="$emit('generateContract')" :disabled="saving || actionInProgress"
+            class="px-4 py-2.5 bg-white border border-brand-navy/30 text-brand-navy rounded-lg text-sm font-semibold flex items-center gap-2 hover:bg-brand-navy/5 transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
+            <Sparkles class="w-4 h-4 text-brand-navy" />
+            Generate Contract
+          </button>
           <button @click="$emit('cancel')" :disabled="actionInProgress"
             class="px-6 py-2.5 bg-white border border-black/15 text-black/60 rounded-lg text-sm font-medium hover:text-black hover:bg-black/5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
             Cancel
@@ -115,8 +139,25 @@ function daysDisplay(days: number) {
       <template v-else>
         <!-- Primary row: the approve/reject decision -->
         <div class="flex flex-wrap items-center justify-end gap-3">
-          <!-- Manager: Approve / Reject -->
-          <template v-if="isManager && contract.approvalStatus === 'Pending' && !isSnapshot">
+          <!-- Draft Contract Actions: Edit Draft & Submit for Approval (Generate Contract lives inside Edit Draft) -->
+          <template v-if="contract.approvalStatus === 'Draft' && !isSnapshot">
+            <button v-if="canEditDraft !== false" @click="$emit('edit')" :disabled="actionInProgress"
+              class="px-5 py-2.5 bg-white border border-black/15 text-black/75 rounded-lg text-sm font-semibold flex items-center gap-2 hover:text-black hover:bg-black/5 transition-colors shadow-sm disabled:opacity-50">
+              <FilePenLine class="w-4 h-4 text-brand-blue" />
+              Edit Draft
+            </button>
+            <Button v-if="canSubmitDraft !== false" @click="$emit('submitDraft')" :disabled="actionInProgress"
+              class="h-11 px-7 text-[15px] bg-brand-navy hover:bg-brand-dark text-white font-semibold shadow-md">
+              <CheckCircle class="w-5 h-5" /> Submit for Approval
+            </Button>
+            <span v-else
+              class="rounded-full border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-600">
+              Awaiting Employee / Officer Submission
+            </span>
+          </template>
+
+          <!-- Manager / Actionable Task: Approve / Reject -->
+          <template v-if="contract.approvalStatus === 'Pending' && !isSnapshot && ((isManager && !isEngineRouted) || hasActionableTask)">
             <template v-if="!showRejectInput">
               <Button @click="$emit('toggleReject')" :disabled="actionInProgress" variant="outline"
                 class="h-11 px-6 border-black/15 text-black/65 hover:text-red-600 hover:border-red-200 hover:bg-red-50 font-semibold">
@@ -141,17 +182,59 @@ function daysDisplay(days: number) {
 
           <!-- Notify responsible role (Phase 7: manager-targeted legacy,
                role-aware "Nudge {Role}" for engine-routed contracts) -->
-          <button v-if="!isManager && !disabled && !isSnapshot && (contract.approvalStatus === 'Pending' || isEngineRouted)" @click="$emit('notifyStep')"
+          <button v-if="!isManager && !hasActionableTask && !disabled && !isSnapshot && (contract.approvalStatus === 'Pending' || (isEngineRouted && !['Approved', 'Rejected', 'Draft'].includes(contract.approvalStatus)))" @click="$emit('notifyStep')"
             class="px-6 py-2.5 bg-white border border-brand-navy text-brand-navy rounded-lg text-sm font-semibold flex items-center gap-2 hover:bg-brand-navy/5 transition-colors shadow-sm">
             {{ nudgeLabel ?? 'Notify Manager' }}
           </button>
 
-          <!-- Create Amendment Button — only for Approved contracts -->
-          <button v-if="!showRejectInput && !isSnapshot && contract.approvalStatus === 'Approved'" @click="$emit('edit')"
-            class="px-6 py-2.5 bg-brand-navy text-white rounded-lg text-sm font-semibold flex items-center gap-2 hover:opacity-90 transition-opacity shadow-sm">
-            <FilePenLine class="w-4 h-4" />
-            Create Amendment
-          </button>
+          <!-- Approved Contract Actions: Execution Status Update & Create Amendment -->
+          <template v-if="!showRejectInput && !isSnapshot && contract.approvalStatus === 'Approved'">
+            <!-- Confirm Pending Submission -->
+            <template v-if="executionState?.allowed?.confirm">
+              <Button @click="$emit('executionAction', 'confirm')" :disabled="actionInProgress"
+                class="h-10 px-5 text-sm bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-sm flex items-center gap-1.5">
+                <CheckCircle class="w-4 h-4" /> Confirm Submission
+              </Button>
+              <Button @click="$emit('executionAction', 'return')" :disabled="actionInProgress" variant="outline"
+                class="h-10 px-4 text-sm border-black/15 text-black/65 hover:text-red-600 hover:border-red-200 hover:bg-red-50 font-semibold">
+                Return Submission
+              </Button>
+            </template>
+
+            <!-- Submit the current stage -->
+            <template v-else-if="executionState?.allowed?.submit">
+              <Button @click="$emit('executionAction', 'submit')" :disabled="actionInProgress"
+                class="h-10 px-5 text-sm bg-brand-navy hover:bg-brand-dark text-white font-semibold shadow-sm flex items-center gap-1.5">
+                <CheckCircle2 class="w-4 h-4 text-emerald-400" /> {{ executionSubmitLabel ?? 'Update Execution Status' }}
+              </Button>
+            </template>
+
+            <!-- Resume / Revise when paused -->
+            <template v-else-if="executionState?.allowed?.resume">
+              <Button @click="$emit('executionAction', 'resume')" :disabled="actionInProgress" variant="outline"
+                class="h-10 px-4 text-sm border-brand-navy text-brand-navy font-semibold">
+                Resume Workflow
+              </Button>
+            </template>
+            <template v-else-if="executionState?.allowed?.revise">
+              <Button @click="$emit('executionAction', 'revise')" :disabled="actionInProgress"
+                class="h-10 px-5 text-sm bg-brand-navy hover:bg-brand-dark text-white font-semibold shadow-sm">
+                Resubmit for Approval
+              </Button>
+            </template>
+
+            <span v-else-if="executionState?.awaiting_confirmation" role="status"
+              class="rounded-full border border-amber-200 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-900">
+              Awaiting Confirmation
+            </span>
+
+            <!-- Create Amendment Button -->
+            <button @click="$emit('edit')"
+              class="px-5 py-2 bg-white border border-black/15 text-black/70 rounded-lg text-sm font-semibold flex items-center gap-2 hover:text-black hover:bg-black/5 transition-colors shadow-sm">
+              <FilePenLine class="w-4 h-4 text-brand-blue" />
+              Create Amendment
+            </button>
+          </template>
         </div>
 
         <!-- Secondary row: quieter timeline tools -->

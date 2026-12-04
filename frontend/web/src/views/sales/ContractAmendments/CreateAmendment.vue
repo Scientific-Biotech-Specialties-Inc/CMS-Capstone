@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, computed, ref, onMounted } from 'vue'
+import { reactive, computed, ref, onMounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ArrowLeft, Loader2 } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
@@ -19,6 +19,38 @@ const { state: cacheState, fetchContracts } = useApiCache()
 const amendmentStore = useAmendmentStore()
 
 const id = route.params.id as string
+const draftStorageKey = `cms_amend_draft_${id}`
+
+function saveDraftSession() {
+  try {
+    const serializableDocs = contractDocs.value
+      .filter(d => d.uploadStatus !== 'error')
+      .map(({ file: _file, previewUrl: _url, ...rest }) => rest)
+    sessionStorage.setItem(draftStorageKey, JSON.stringify({
+      form: { ...form },
+      docs: serializableDocs,
+    }))
+  } catch { /* ignore quota errors */ }
+}
+
+function clearDraftSession() {
+  try {
+    sessionStorage.removeItem(draftStorageKey)
+  } catch { /* ignore */ }
+}
+
+function restoreDraftSession(): boolean {
+  try {
+    const raw = sessionStorage.getItem(draftStorageKey)
+    if (!raw) return false
+    const parsed = JSON.parse(raw)
+    if (parsed?.form) Object.assign(form, parsed.form)
+    if (Array.isArray(parsed?.docs)) contractDocs.value = parsed.docs
+    return true
+  } catch {
+    return false
+  }
+}
 
 // Derive role prefix from current URL path
 const rolePrefix = computed(() => {
@@ -158,6 +190,7 @@ async function confirmSubmit() {
     }
 
     await amendmentStore.createAmendment(contract.value, payload, form.reason)
+    clearDraftSession()
 
     success('Amendment Submitted', 'Contract amendment request has been sent for review.')
     // Redirect back to the contract detail page
@@ -171,9 +204,14 @@ async function confirmSubmit() {
 
 function handlePreviewDoc(doc: UploadedDoc) {
   if (!doc.id) return
+  saveDraftSession()
   const role = route.path.startsWith('/admin') ? 'admin' : route.path.startsWith('/manager') ? 'manager' : 'sales'
   router.push(`/${role}/contracts/${id}/documents/${doc.id}?from=amend&docName=${encodeURIComponent(doc.name)}&docSize=${doc.size}&docType=${doc.type}&role=${role}`)
 }
+
+watch([() => ({ ...form }), contractDocs], () => {
+  if (contract.value) saveDraftSession()
+}, { deep: true })
 
 onMounted(async () => {
   let c = (cacheState.contracts || []).find(item => item.id === id)
@@ -196,24 +234,27 @@ onMounted(async () => {
 
   if (c) {
     if (c.approvalStatus !== 'Approved') {
+      clearDraftSession()
       error('Error', 'Cannot create amendment for an unapproved contract.')
       router.push(`${rolePrefix.value}/contracts/${id}`)
       return
     }
     contract.value = c
-    Object.assign(form, {
-      businessPartner: c.businessPartner,
-      category:        c.category,
-      itemCode:        c.itemCode,
-      description:     c.description,
-      serialNo:        c.serialNo,
-      sbuNumber:       c.sbuNumber || '',
-      region:          c.region,
-      startDate:       c.startDate,
-      endDate:         c.endDate,
-      reason:          '',
-    })
-    contractDocs.value = [...(c.docs || [])]
+    if (!restoreDraftSession()) {
+      Object.assign(form, {
+        businessPartner: c.businessPartner,
+        category:        c.category,
+        itemCode:        c.itemCode,
+        description:     c.description,
+        serialNo:        c.serialNo,
+        sbuNumber:       c.sbuNumber || '',
+        region:          c.region,
+        startDate:       c.startDate,
+        endDate:         c.endDate,
+        reason:          '',
+      })
+      contractDocs.value = [...(c.docs || [])]
+    }
   } else {
     error('Error', 'Contract details could not be loaded.')
     router.push(`${rolePrefix.value}/contracts`)
@@ -225,7 +266,7 @@ onMounted(async () => {
   <div class="p-8 space-y-6">
     <!-- Header -->
     <div class="flex items-center gap-4">
-      <button @click="router.push(`${rolePrefix}/contracts/${id}`)"
+      <button @click="clearDraftSession(); router.push(`${rolePrefix}/contracts/${id}`)"
         class="flex items-center justify-center w-9 h-9 rounded-lg border border-black/10 bg-white hover:bg-black/4 text-black/50 hover:text-black transition shrink-0">
         <ArrowLeft class="w-4 h-4" />
       </button>
@@ -436,7 +477,7 @@ onMounted(async () => {
 
       <!-- Footer -->
       <div class="px-6 py-4 flex items-center justify-end gap-3 bg-black/[0.005]">
-        <Button variant="outline" @click="router.push(`/sales/contracts/${id}`)"
+        <Button variant="outline" @click="clearDraftSession(); router.push(`${rolePrefix}/contracts/${id}`)"
           class="h-9 px-5 text-sm border-black/15 text-black/60 hover:text-black">
           Cancel
         </Button>

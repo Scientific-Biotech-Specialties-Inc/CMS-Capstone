@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { LayoutDashboard, Sparkles, TrendingUp } from 'lucide-vue-next'
+import { Coins, LayoutDashboard, Sparkles, TrendingUp } from 'lucide-vue-next'
 import { useAuth } from '@/composables/useAuth'
 import { useApiCache } from '@/composables/useApiCache'
 import { useToast } from '@/composables/useToast'
@@ -8,12 +8,13 @@ import { remainingDays } from '@/types/contract'
 import DashboardOverviewTab from './DashboardOverviewTab.vue'
 import DiagnosticInsightsTab from '@/components/dashboard/insights/DiagnosticInsightsTab.vue'
 import PredictiveInsightsTab from '@/components/dashboard/insights/PredictiveInsightsTab.vue'
+import ContractMarginsTab from '@/components/dashboard/insights/ContractMarginsTab.vue'
 
 type Role   = 'Admin' | 'Manager' | 'Sales'
 type Status = 'Active' | 'Inactive'
 
 interface DashUser {
-  id: string; name: string; email: string; role: Role; status: Status
+  id: string; name: string; email: string; role: Role; status: Status; createdAt?: string | null
 }
 
 interface PartnerItem {
@@ -44,11 +45,13 @@ const formattedTime = computed(() =>
   now.value.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 )
 
-const { state: authState, hasPermission } = useAuth()
+const { state: authState, role, hasPermission } = useAuth()
 const userFirstName = computed(() => (authState.user as any)?.profile?.first_name || authState.user?.first_name || 'Admin')
+const canViewUsers = computed(() => ['Admin', 'Super Admin'].includes(role.value || ''))
+const canViewAuditLogs = computed(() => ['Admin', 'Super Admin'].includes(role.value || '') || hasPermission('cms.audit.view') || hasPermission('view-audit-logs'))
 
 // ── Tabs ─────────────────────────────────────────────────────────────
-type Tab = 'overview' | 'diagnostic' | 'predictive'
+type Tab = 'overview' | 'diagnostic' | 'predictive' | 'margins'
 const activeTab = ref<Tab>('overview')
 const canUseAiInsights = computed(() => hasPermission('cms.ai.risk_assessment'))
 
@@ -103,47 +106,52 @@ function normalizeRole(roleName: string): Role {
 
 async function fetchAdminDashboard() {
   loading.value = true
-  const authApiUrl = import.meta.env.VITE_AUTH_API_URL || 'http://localhost:8000/api'
-  const contractApiUrl = import.meta.env.VITE_CONTRACT_API_URL || 'http://localhost:8002/api'
-  const vendorApiUrl = import.meta.env.VITE_VENDOR_API_URL || 'http://localhost:8001/api'
+  const authApiUrl = import.meta.env.VITE_AUTH_API_URL || '/api'
+  const contractApiUrl = import.meta.env.VITE_CONTRACT_API_URL || '/api/contract'
+  const vendorApiUrl = import.meta.env.VITE_VENDOR_API_URL || '/api/vendor'
   const token = authState.token
 
   try {
     // 1. Fetch contracts through API cache
     await fetchDashboard()
 
-    // 2. Fetch users list
-    const usersRes = await fetch(`${authApiUrl}/admin/users?per_page=100`, {
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'X-Session-ID': localStorage.getItem('session_id') || '',
-        'Accept': 'application/json'
-      }
-    })
-    if (usersRes.ok) {
-      const data = await usersRes.json()
-      if (data.data) {
-        users.value = data.data.map((u: any) => ({
-          id: u.id.toString(),
-          name: `${u.profile?.first_name || ''} ${u.profile?.last_name || ''}`.trim() || u.email,
-          email: u.email,
-          role: normalizeRole(u.profile?.role?.name || 'Unknown'),
-          status: (u.is_active ? 'Active' : 'Inactive') as Status,
-        }))
+    // 2. Fetch users list (Admin / Super Admin only; CEO does not hold user-management permission)
+    if (canViewUsers.value) {
+      const usersRes = await fetch(`${authApiUrl}/admin/users?per_page=100`, {
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'X-Session-ID': localStorage.getItem('session_id') || '',
+          'Accept': 'application/json'
+        }
+      })
+      if (usersRes.ok) {
+        const data = await usersRes.json()
+        if (data.data) {
+          users.value = data.data.map((u: any) => ({
+            id: u.id.toString(),
+            name: `${u.profile?.first_name || ''} ${u.profile?.last_name || ''}`.trim() || u.email,
+            email: u.email,
+            role: normalizeRole(u.profile?.role?.name || 'Unknown'),
+            status: (u.is_active ? 'Active' : 'Inactive') as Status,
+            createdAt: u.created_at ?? null,
+          }))
+        }
       }
     }
 
-    // 3. Fetch audit logs (latest 5)
-    const logsRes = await fetch(`${contractApiUrl}/audit-logs?per_page=5`, {
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Accept': 'application/json'
-      }
-    })
-    if (logsRes.ok) {
-      const data = await logsRes.json()
-      if (data.data) {
-        rawAuditLogs.value = data.data
+    // 3. Fetch audit logs (latest 5, only when permitted)
+    if (canViewAuditLogs.value) {
+      const logsRes = await fetch(`${contractApiUrl}/audit-logs?per_page=5`, {
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Accept': 'application/json'
+        }
+      })
+      if (logsRes.ok) {
+        const data = await logsRes.json()
+        if (data.data) {
+          rawAuditLogs.value = data.data
+        }
       }
     }
 
@@ -249,6 +257,14 @@ onMounted(() => {
         <TrendingUp class="w-4 h-4 text-brand-navy" />
         Predictive
       </button>
+      <button
+        @click="activeTab = 'margins'"
+        class="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-lg transition-all"
+        :class="activeTab === 'margins' ? 'bg-white text-black shadow-xs' : 'text-black/50 hover:text-black'"
+      >
+        <Coins class="w-4 h-4 text-brand-blue" />
+        Contract Margins
+      </button>
     </div>
 
     <!-- Skeletal loader during fetch -->
@@ -283,6 +299,7 @@ onMounted(() => {
     <!-- Diagnostic / Predictive tabs (AI-permission gated) -->
     <DiagnosticInsightsTab v-else-if="activeTab === 'diagnostic' && canUseAiInsights" />
     <PredictiveInsightsTab v-else-if="activeTab === 'predictive' && canUseAiInsights" />
+    <ContractMarginsTab v-else-if="activeTab === 'margins'" />
 
   </div>
 </template>

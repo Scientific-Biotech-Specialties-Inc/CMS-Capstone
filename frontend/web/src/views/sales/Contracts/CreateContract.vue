@@ -8,7 +8,8 @@ import { useAuth } from '@/composables/useAuth'
 import { useApiCache } from '@/composables/useApiCache'
 import { useRiskAssessment } from '@/composables/useRiskAssessment'
 import DocumentUpload from './DocumentUpload.vue'
-import type { ContractRegion, UploadedDoc } from '@/types/contract'
+import type { ContractRegion, EquipmentItem, UploadedDoc } from '@/types/contract'
+import EquipmentItemsInput from '@/components/shared/EquipmentItemsInput.vue'
 import { useCreateContractDraft } from '@/composables/useCreateContractDraft'
 import OcrImportDialog from '@/views/admin/Contracts/OcrImportDialog.vue'
 import type { OcrExtractedData } from '@/types/ocr'
@@ -16,6 +17,16 @@ import PrefixedNumberInput from '@/components/shared/PrefixedNumberInput.vue'
 import FormSelect from '@/components/shared/FormSelect.vue'
 import { useDocumentUpload } from '@/composables/useDocumentUpload'
 import { useContractTypes } from '@/composables/useContractTypes'
+import { useSbsiBranches } from '@/composables/useSbsiBranches'
+import {
+  applyCatalogProductToForm,
+  findFirstEmptyEquipmentRowIndex,
+  readPrsContractLink,
+  usePrsContractHandoff,
+  type CatalogProduct,
+} from '@/composables/usePrsContractHandoff'
+import ProductCatalogSelect from '@/components/shared/ProductCatalogSelect.vue'
+import ProductPlacementDialog from '@/components/shared/ProductPlacementDialog.vue'
 
 import ConfirmationDialog from '@/components/shared/ConfirmationDialog.vue'
 
@@ -27,6 +38,8 @@ const { state: cacheState, fetchContracts, invalidateContracts, invalidateReques
 const { draft, saveDraft, restoreDraft, clearDraft } = useCreateContractDraft()
 const { triggerScan } = useRiskAssessment()
 const { contractTypes, fetchContractTypes } = useContractTypes()
+const { branches: sbsiBranches, fetchBranches: fetchSbsiBranches } = useSbsiBranches()
+const { fetchPrsPrefill } = usePrsContractHandoff()
 
 const canUseOcr = computed(() => hasPermission('cms.ai.ocr'))
 const canUseRiskAssessment = computed(() => hasPermission('cms.ai.risk_assessment'))
@@ -91,6 +104,8 @@ function handleOcrSuccess(data: OcrExtractedData, file: File) {
 }
 const loading      = ref(false)
 const showConfirm  = ref(false)
+const showGenerateConfirm = ref(false)
+const generatingContract = ref(false)
 const contractDocs = ref<UploadedDoc[]>([])
 
 const today = new Date().toISOString().split('T')[0]
@@ -108,10 +123,18 @@ interface FormState {
   description:     string
   serialNo:        string
   sbuNumber:       string
+  sbsiBranch:      string
+  equipmentName:   string
+  brand:           string
+  model:           string
+  equipmentItems:  EquipmentItem[]
   region:          ContractRegion | ''
   startDate:       string
   endDate:         string
   prsActivityId:   number | ''
+  productId?: number
+  prsInstitutionId?: number
+  prsBranchId?: number
 }
 
 const form = reactive<FormState>({
@@ -121,6 +144,11 @@ const form = reactive<FormState>({
   description:     '',
   serialNo:        '',
   sbuNumber:       '',
+  sbsiBranch:      '',
+  equipmentName:   '',
+  brand:           '',
+  model:           '',
+  equipmentItems:  [{ equipmentName: '', brand: '', model: '' }],
   region:          '',
   startDate:       '',
   endDate:         '',
@@ -134,10 +162,18 @@ const touched = reactive<Record<keyof FormState, boolean>>({
   description:     false,
   serialNo:        false,
   sbuNumber:       false,
+  sbsiBranch:      false,
+  equipmentName:   false,
+  brand:           false,
+  model:           false,
+  equipmentItems:  false,
   region:          false,
   startDate:       false,
   endDate:         false,
   prsActivityId:   false,
+  productId:       false,
+  prsInstitutionId: false,
+  prsBranchId:     false,
 })
 
 const serverErrors = reactive({
@@ -149,14 +185,6 @@ const serverErrors = reactive({
 watch(() => form.serialNo, () => { serverErrors.serialNo = '' })
 watch(() => form.itemCode, () => { serverErrors.itemCode = '' })
 watch(() => form.sbuNumber, () => { serverErrors.sbuNumber = '' })
-
-const existingSerialNumbers = computed(() => {
-  return new Set(
-    (cacheState.contracts || [])
-      .map(c => c.serialNo?.trim().toLowerCase())
-      .filter(Boolean)
-  )
-})
 
 const isVerifiedPartner = computed(() => {
   const name = String(form.businessPartner || '').trim().toLowerCase()
@@ -183,14 +211,15 @@ const errors = computed(() => ({
     ? 'Serial number is required.'
     : touched.serialNo && !/^SN-\d{4}-\d{4}$/.test(String(form.serialNo || '').trim())
     ? 'Serial number must be in the format SN-YYYY-xxxx (e.g., SN-2024-0041).'
-    : touched.serialNo && existingSerialNumbers.value.has(String(form.serialNo || '').trim().toLowerCase())
-    ? 'This serial number is already registered in an existing contract.'
     : serverErrors.serialNo || '',
   sbuNumber:       touched.sbuNumber       && !String(form.sbuNumber || '').trim()
     ? 'SBU number is required.'
     : touched.sbuNumber && !/^SBU-\d{3}$/.test(String(form.sbuNumber || '').trim())
     ? 'SBU number must start with SBU- followed by 3 digits (e.g., SBU-001).'
     : serverErrors.sbuNumber || '',
+  sbsiBranch:      touched.sbsiBranch      && !form.sbsiBranch                ? 'SBSI branch is required.' : '',
+  brand:           touched.brand           && !String(form.brand || '').trim() ? 'Brand is required.' : '',
+  model:           touched.model           && !String(form.model || '').trim() ? 'Model is required.' : '',
   region:          touched.region          && !form.region                    ? 'Region is required.' : '',
   startDate:       touched.startDate       && !form.startDate
     ? 'Start date is required.'
@@ -215,8 +244,75 @@ const categories = computed(() => contractTypes.value)
 
 const regions: ContractRegion[] = ['Luzon', 'Visayas', 'Mindanao']
 
+const equipmentTouched = ref<Array<{ brand: boolean; model: boolean }>>([{ brand: false, model: false }])
+
+watch(
+  () => form.equipmentItems,
+  (items) => {
+    const first = items[0]
+    form.equipmentName = first?.equipmentName ?? ''
+    form.brand = first?.brand ?? ''
+    form.model = first?.model ?? ''
+    while (equipmentTouched.value.length < items.length) {
+      equipmentTouched.value.push({ brand: false, model: false })
+    }
+  },
+  { deep: true }
+)
+
+const equipmentErrors = computed(() =>
+  form.equipmentItems.map((item, idx) => ({
+    brand: equipmentTouched.value[idx]?.brand && !String(item.brand || '').trim() ? 'Brand is required.' : '',
+    model: equipmentTouched.value[idx]?.model && !String(item.model || '').trim() ? 'Model is required.' : '',
+  }))
+)
+
+function handleEquipmentBlur(index: number, field: keyof EquipmentItem) {
+  if (field === 'brand' || field === 'model') {
+    if (!equipmentTouched.value[index]) {
+      equipmentTouched.value[index] = { brand: false, model: false }
+    }
+    equipmentTouched.value[index][field] = true
+  }
+}
+
+function handleAddEquipmentRow() {
+  equipmentTouched.value.push({ brand: false, model: false })
+}
+
+function handleRemoveEquipmentRow(index: number) {
+  equipmentTouched.value.splice(index, 1)
+}
+
+const pendingCatalogProduct = ref<CatalogProduct | null>(null)
+const showProductPlacementDialog = ref(false)
+
+function handleProductSelect(p: CatalogProduct) {
+  if (findFirstEmptyEquipmentRowIndex(form.equipmentItems) >= 0) {
+    applyCatalogProductToForm(form, p, 'fill-empty')
+    return
+  }
+  pendingCatalogProduct.value = p
+  showProductPlacementDialog.value = true
+}
+
+function handleAddProductAsNewRow() {
+  if (!pendingCatalogProduct.value) return
+  applyCatalogProductToForm(form, pendingCatalogProduct.value, 'append')
+  pendingCatalogProduct.value = null
+  showProductPlacementDialog.value = false
+}
+
+function handleReplaceFirstProduct() {
+  if (!pendingCatalogProduct.value) return
+  applyCatalogProductToForm(form, pendingCatalogProduct.value, 'replace-first')
+  pendingCatalogProduct.value = null
+  showProductPlacementDialog.value = false
+}
+
 function touchAll() {
   (Object.keys(touched) as (keyof FormState)[]).forEach(k => { touched[k] = true })
+  equipmentTouched.value = form.equipmentItems.map(() => ({ brand: true, model: true }))
 }
 
 function isValid() {
@@ -228,8 +324,10 @@ function isValid() {
     String(form.itemCode || '').trim() && /^ITM-\d{4}$/.test(String(form.itemCode || '').trim()) &&
     String(form.description || '').trim() &&
     String(form.serialNo || '').trim() && /^SN-\d{4}-\d{4}$/.test(String(form.serialNo || '').trim()) &&
-    !existingSerialNumbers.value.has(String(form.serialNo || '').trim().toLowerCase()) &&
     String(form.sbuNumber || '').trim() && /^SBU-\d{3}$/.test(String(form.sbuNumber || '').trim()) &&
+    form.sbsiBranch &&
+    form.equipmentItems.length > 0 &&
+    form.equipmentItems.every(item => String(item.brand || '').trim() && String(item.model || '').trim()) &&
     form.region &&
     form.startDate && form.startDate >= minDate && form.startDate <= maxDate &&
     form.endDate && form.endDate <= maxDate &&
@@ -256,8 +354,16 @@ function handleGenerateContract() {
     error('Missing Required Information', 'Please complete all required fields with valid values before generating a contract.')
     return
   }
+  showGenerateConfirm.value = true
+}
+
+async function confirmGenerateContract() {
+  generatingContract.value = true
   saveDraft(form, contractDocs.value, 'sales')
+  await new Promise(resolve => setTimeout(resolve, 250))
+  showGenerateConfirm.value = false
   router.push('/sales/contracts/editor')
+  generatingContract.value = false
 }
 
 function handleSubmit() {
@@ -289,6 +395,12 @@ async function confirmSubmit() {
       .filter(d => d.id && /^[0-9a-fA-F]{24}$/.test(d.id))
       .map(d => d.id as string)
 
+    const draftId = contractDocs.value.find(doc => doc.type === 'pdf' && doc.id && validDocIds.includes(doc.id))?.id
+    if (!draftId) {
+      error('Draft PDF required', 'Upload a draft PDF before submitting the contract.')
+      return
+    }
+
     const payload = {
       bp_name:       form.businessPartner,
       category:      form.category,
@@ -296,11 +408,24 @@ async function confirmSubmit() {
       description:   form.description,
       serial_number: form.serialNo,
       sbu_number:    form.sbuNumber,
+      sbsi_branch:   form.sbsiBranch,
+      equipment_name: String(form.equipmentItems[0]?.equipmentName || '').trim() || null,
+      brand:         String(form.equipmentItems[0]?.brand || '').trim(),
+      model:         String(form.equipmentItems[0]?.model || '').trim(),
+      equipment_items: form.equipmentItems.map(item => ({
+        equipment_name: String(item.equipmentName || '').trim() || null,
+        brand: String(item.brand || '').trim(),
+        model: String(item.model || '').trim(),
+      })),
       region:        form.region,
       start_date:    form.startDate,
       end_date:      form.endDate,
       document_ids:  validDocIds,
+      draft_document_id: draftId,
       prs_activity_id: form.prsActivityId ? Number(form.prsActivityId) : null,
+      product_id: form.productId,
+      prs_institution_id: form.prsInstitutionId,
+      prs_branch_id: form.prsBranchId,
     }
 
     const res = await fetch(`${import.meta.env.VITE_CONTRACT_API_URL}/contracts`, {
@@ -362,7 +487,7 @@ const vendorOptions = ref<VendorOption[]>([])
 
 async function fetchPartnerNames() {
   try {
-    const apiBase = import.meta.env.VITE_VENDOR_API_URL || 'http://localhost:8001/api'
+    const apiBase = import.meta.env.VITE_VENDOR_API_URL || '/api/vendor'
     const headers = {
       'Authorization': `Bearer ${authState.token || ''}`,
       'Accept': 'application/json'
@@ -392,15 +517,13 @@ async function fetchPartnerNames() {
   }
 }
 
-const prefilledFromPrs = ref(false)
-
 onMounted(() => {
   document.body.style.pointerEvents = 'auto'
   document.body.style.overflow = ''
 
   fetchPartnerNames()
-  fetchPrsActivities()
   fetchContractTypes()
+  fetchSbsiBranches()
   if (!cacheState.contracts) {
     fetchContracts().catch(() => {})
   }
@@ -411,17 +534,15 @@ onMounted(() => {
     if (saved) {
       Object.assign(form, saved.form)
       contractDocs.value = [...saved.docs]
-      if (saved.form.prsActivityId) prefilledFromPrs.value = true
     }
     // Deactivate active draft state but preserve draft.generatedDoc for re-editing
     draft.active = false
   }
 
   // 2. Otherwise auto-populate fields from PRS integration query params
-  const prsIdParam = route.query.prs_activity_id
-  if (prsIdParam) {
-    form.prsActivityId = Number(prsIdParam)
-    prefilledFromPrs.value = true
+  const link = readPrsContractLink(route.query)
+  if (link.prsActivityId) {
+    form.prsActivityId = link.prsActivityId
   }
   const partnerParam = route.query.partner
   if (partnerParam) {
@@ -431,19 +552,37 @@ onMounted(() => {
   if (bpNameParam) {
     form.businessPartner = String(bpNameParam)
   }
-  const sbuParam = route.query.sbu
-  if (sbuParam) {
-    form.sbuNumber = String(sbuParam)
-  }
+  if (link.sbuNumber) form.sbuNumber = link.sbuNumber
   const itemCodeParam = route.query.item_code
-  if (itemCodeParam) {
+  if (typeof itemCodeParam === 'string' && /^ITM-\d{4}$/.test(itemCodeParam)) {
     form.itemCode = String(itemCodeParam)
   }
   const descParam = route.query.description
   if (descParam) {
     form.description = String(descParam)
   }
+  form.prsInstitutionId = link.prsInstitutionId ?? form.prsInstitutionId
+  form.prsBranchId = link.prsBranchId ?? form.prsBranchId
+  const idsToFetch = link.productIds.length > 0 ? link.productIds : (form.productId ? [form.productId] : [])
+  if (idsToFetch.length > 0) void selectCatalogProducts(idsToFetch)
 })
+
+async function selectCatalogProducts(productIds: number[]) {
+  const primaryId = productIds[0]
+  if (!primaryId) return
+  form.productId = primaryId
+  try {
+    const prefill = await fetchPrsPrefill(productIds)
+    if (!prefill || form.productId !== primaryId) return
+    Object.assign(form, prefill.primary)
+    form.equipmentItems = prefill.equipmentItems
+  } catch {
+    if (form.productId === primaryId) {
+      form.productId = undefined
+      error('Could not load the PRS product.')
+    }
+  }
+}
 
 function previewDocument(doc: UploadedDoc) {
   if (!doc.id) return
@@ -485,70 +624,6 @@ function selectSuggestion(name: string) {
 onClickOutside(suggestionsContainer, () => {
   showSuggestions.value = false
 })
-
-interface PrsActivityOption {
-  id: number
-  institution: string
-  sbu: string | null
-  description: string | null
-  activity_date: string | null
-  product_name: string | null
-  status: string
-}
-
-const prsActivities = ref<PrsActivityOption[]>([])
-const loadingPrsActivities = ref(false)
-const showPrsDropdown = ref(false)
-const prsContainer = ref<HTMLElement | null>(null)
-
-async function fetchPrsActivities() {
-  loadingPrsActivities.value = true
-  try {
-    const apiBase = import.meta.env.VITE_PRS_API_URL || '/api/prs'
-    const headers = {
-      'Authorization': `Bearer ${authState.token || ''}`,
-      'Accept': 'application/json'
-    }
-    const res = await fetch(`${apiBase}/analytics/submissions?activity_type=Closing&per_page=100`, { headers })
-    if (res.ok) {
-      const json = await res.json()
-      prsActivities.value = (json.data || []).map((item: any) => ({
-        id: item.id,
-        institution: item.institution,
-        sbu: item.sbu,
-        description: item.description,
-        activity_date: item.activity_date,
-        product_name: item.product_name || (item.demo_submissions?.[0]?.product?.product_name) || null,
-        status: item.status
-      }))
-    }
-  } catch (err) {
-    console.error('Failed to fetch PRS activities:', err)
-  } finally {
-    loadingPrsActivities.value = false
-  }
-}
-
-function selectPrsActivity(activity: PrsActivityOption) {
-  form.prsActivityId = activity.id
-  if (activity.institution) {
-    form.businessPartner = String(activity.institution)
-  }
-  if (activity.sbu) {
-    form.sbuNumber = String(activity.sbu)
-  }
-  if (activity.description) {
-    form.description = String(activity.description)
-  }
-  if (activity.product_name) {
-    form.itemCode = String(activity.product_name)
-  }
-  showPrsDropdown.value = false
-}
-
-onClickOutside(prsContainer, () => {
-  showPrsDropdown.value = false
-})
 </script>
 
 <template>
@@ -572,8 +647,10 @@ onClickOutside(prsContainer, () => {
       </Button>
 
       <Button v-if="canUseContractGenerator" @click="handleGenerateContract" variant="outline"
-        class="h-9 px-4 text-sm border-brand-navy/30 text-brand-navy hover:text-brand-dark hover:bg-brand-navy/5 flex items-center gap-2 font-medium shadow-xs">
-        <Sparkles class="w-4 h-4 text-brand-navy" />
+        :disabled="generatingContract"
+        class="h-9 px-4 text-sm border-brand-navy/30 text-brand-navy hover:text-brand-dark hover:bg-brand-navy/5 flex items-center gap-2 font-medium shadow-xs disabled:opacity-60 disabled:cursor-not-allowed">
+        <Loader2 v-if="generatingContract" class="w-4 h-4 animate-spin text-brand-navy" />
+        <Sparkles v-else class="w-4 h-4 text-brand-navy" />
         {{ draft.generatedDoc ? 'Edit Generated Contract' : 'Generate Contract' }}
       </Button>
     </div>
@@ -584,7 +661,7 @@ onClickOutside(prsContainer, () => {
       <!-- Section: Contract Info -->
       <div class="px-6 py-5 border-b border-black/6">
         <h2 class="text-xs font-semibold text-black/40 uppercase tracking-widest mb-4">Contract Info</h2>
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
 
           <!-- Business Partner -->
           <div class="flex flex-col gap-1.5">
@@ -632,56 +709,17 @@ onClickOutside(prsContainer, () => {
             <p v-if="errors.category" class="text-xs text-red-500">{{ errors.category }}</p>
           </div>
 
-          <!-- Connected PRS Activity ID (Optional) -->
-          <div class="flex flex-col gap-1.5 relative" ref="prsContainer">
-            <label class="text-xs font-semibold text-black/55">Connected PRS Activity ID (Optional)</label>
-            <div class="relative w-full">
-              <input
-                v-model="form.prsActivityId"
-                @focus="!prefilledFromPrs && (showPrsDropdown = true)"
-                type="number"
-                :readonly="prefilledFromPrs"
-                placeholder="e.g. 12 (Select or type)"
-                class="h-9 rounded-lg border px-3 text-sm placeholder:text-black/25 focus:outline-none focus:ring-2 transition w-full border-black/12 focus:border-brand-blue focus:ring-brand-blue/15"
-                :class="prefilledFromPrs ? 'bg-black/[0.02] border-black/8 cursor-not-allowed' : ''"
-              />
-              <p v-if="prefilledFromPrs" class="text-xs text-emerald-600 mt-1 font-medium">
-                ✓ Linked from PRS Activity #{{ form.prsActivityId }}
-              </p>
-              <div
-                v-if="showPrsDropdown && prsActivities.length > 0"
-                class="absolute left-0 right-0 top-[calc(100%+4px)] z-50 max-h-48 overflow-y-auto bg-white border border-black/8 rounded-lg shadow-lg py-1 font-poppins divide-y divide-black/[0.04]"
-              >
-                <button
-                  v-for="act in prsActivities"
-                  :key="act.id"
-                  type="button"
-                  @click="selectPrsActivity(act)"
-                  class="w-full text-left px-3.5 py-2 text-xs text-black/75 hover:bg-black/[0.03] hover:text-brand-blue font-medium transition-colors"
-                >
-                  <div class="flex items-center justify-between font-semibold">
-                    <span>ID: {{ act.id }} - {{ act.institution }}</span>
-                    <span :class="[
-                      'text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider',
-                      act.status === 'Approved' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
-                      act.status === 'Pending' ? 'bg-amber-50 text-amber-700 border border-amber-200' :
-                      'bg-red-50 text-red-700 border border-red-200'
-                    ]">
-                      {{ act.status }}
-                    </span>
-                  </div>
-                  <div class="text-[10px] text-black/40">{{ act.description || 'No description' }} | {{ act.sbu || 'No SBU' }}</div>
-                </button>
-              </div>
-            </div>
-          </div>
-
         </div>
       </div>
 
       <!-- Section: Item Details -->
       <div class="px-6 py-5 border-b border-black/6">
         <h2 class="text-xs font-semibold text-black/40 uppercase tracking-widest mb-4">Item Details</h2>
+        <ProductCatalogSelect
+          :selected-product-id="form.productId"
+          @select="handleProductSelect"
+          @clear="form.productId = undefined"
+        />
         <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
 
           <!-- Item Code -->
@@ -746,13 +784,35 @@ onClickOutside(prsContainer, () => {
             <p v-if="errors.sbuNumber" class="text-xs text-red-500">{{ errors.sbuNumber }}</p>
           </div>
 
+          <!-- Equipment / Machine Name, Brand, Model (Repeatable Rows) -->
+          <EquipmentItemsInput
+            v-model="form.equipmentItems"
+            :errors="equipmentErrors"
+            @blur-field="handleEquipmentBlur"
+            @add-row="handleAddEquipmentRow"
+            @remove-row="handleRemoveEquipmentRow"
+          />
+
         </div>
       </div>
 
       <!-- Section: Schedule & Location -->
       <div class="px-6 py-5 border-b border-black/6">
         <h2 class="text-xs font-semibold text-black/40 uppercase tracking-widest mb-4">Schedule & Location</h2>
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+
+          <!-- SBSI Branch -->
+          <div class="flex flex-col gap-1.5">
+            <label class="text-xs font-semibold text-black/55">SBSI Branch <span class="text-red-500">*</span></label>
+            <FormSelect
+              v-model="form.sbsiBranch"
+              :options="sbsiBranches"
+              placeholder="Select branch"
+              :error="!!errors.sbsiBranch"
+              @blur="touched.sbsiBranch = true"
+            />
+            <p v-if="errors.sbsiBranch" class="text-xs text-red-500">{{ errors.sbsiBranch }}</p>
+          </div>
 
           <!-- Region -->
           <div class="flex flex-col gap-1.5">
@@ -808,6 +868,7 @@ onClickOutside(prsContainer, () => {
       <div class="px-6 py-5 border-b border-black/6">
         <h2 class="text-xs font-semibold text-black/40 uppercase tracking-widest mb-1">Documents</h2>
         <p class="text-xs text-black/35 mb-4">Attach all documents. Accepted formats: PDF, DOCX · Max 10 MB per file.</p>
+        <p class="mb-4 text-sm text-slate-600">Upload the contract draft as a PDF. The first PDF will be sent for approval.</p>
         <DocumentUpload v-model="contractDocs" :on-preview="previewDocument" />
       </div>
 
@@ -843,5 +904,27 @@ onClickOutside(prsContainer, () => {
     v-model:open="ocrOpen"
     :candidate-partners="activePartnerNames"
     @success="handleOcrSuccess"
+  />
+
+
+  <ConfirmationDialog
+    v-model:open="showGenerateConfirm"
+    title="Generate Contract with AI"
+    :description="draft.generatedDoc
+      ? `Open the Contract Editor to view and customize the generated agreement for ${form.businessPartner || 'this partner'}?`
+      : `Generate a formal agreement draft for ${form.businessPartner || 'this partner'} (${form.category || 'Standard'}) using AI? You will be navigated to the contract editor to review and customize the clauses.`"
+    :confirm-label="draft.generatedDoc ? 'Open Editor' : 'Generate Contract'"
+    variant="ai"
+    :loading="generatingContract"
+    @confirm="confirmGenerateContract"
+  />
+  <ProductPlacementDialog
+    :open="showProductPlacementDialog"
+    :product="pendingCatalogProduct"
+    :existing-count="form.equipmentItems.length"
+    :first-item-label="form.equipmentItems[0]?.equipmentName"
+    @update:open="open => { showProductPlacementDialog = open; if (!open) pendingCatalogProduct = null }"
+    @add-row="handleAddProductAsNewRow"
+    @replace-first="handleReplaceFirstProduct"
   />
 </template>

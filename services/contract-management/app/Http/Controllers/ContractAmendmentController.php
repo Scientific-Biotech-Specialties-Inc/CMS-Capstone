@@ -69,6 +69,7 @@ class ContractAmendmentController extends Controller
             'businessPartner' => $amd->bp_name,
             'category'        => $amd->category,
             'itemCode'        => $amd->item_code,
+            'productSnapshot' => $amd->product_snapshot,
             'description'     => $amd->description,
             'serialNo'        => $amd->serial_number,
             'sbuNumber'       => $amd->sbu_number,
@@ -159,6 +160,11 @@ class ContractAmendmentController extends Controller
         $userId = $request->get('auth_id');
         $role   = $request->get('auth_role');
 
+        $targetContract = Contract::findOrFail($incoming['contract_id']);
+        if (in_array($role, ['Sales', 'Employee'], true) && (int) $targetContract->created_by !== (int) $userId) {
+            return response()->json(['message' => 'Forbidden.'], 403);
+        }
+
         // Extract document IDs (frontend maps docs as objects with IDs)
         $docIds = [];
         if (!empty($data['docs'])) {
@@ -169,6 +175,18 @@ class ContractAmendmentController extends Controller
                     $docIds[] = $d;
                 }
             }
+        }
+
+        // Only allow documents that are unassigned or already linked to this contract
+        if (!empty($docIds)) {
+            $docIds = \App\Models\Document::whereIn('_id', $docIds)
+                ->where(function ($q) use ($incoming) {
+                    $q->whereNull('contract_id')
+                      ->orWhere('contract_id', $incoming['contract_id']);
+                })
+                ->get()
+                ->map(fn ($doc) => (string) $doc->getKey())
+                ->all();
         }
 
         // Calculate next version
@@ -199,6 +217,7 @@ class ContractAmendmentController extends Controller
             'bp_name'          => $incoming['bp_name'],
             'category'         => $incoming['category'],
             'item_code'        => $incoming['item_code'],
+            'product_snapshot' => $targetContract->product_snapshot,
             'description'      => $incoming['description'],
             'serial_number'    => $incoming['serial_number'],
             'sbu_number'       => $incoming['sbu_number'],
@@ -244,6 +263,7 @@ class ContractAmendmentController extends Controller
                 'bp_name'       => $contract->bp_name,
                 'category'      => $contract->category?->category_name ?? '',
                 'item_code'     => $contract->item_code,
+                'product_snapshot' => $contract->product_snapshot,
                 'description'   => $contract->description,
                 'serial_number' => $contract->serial_number,
                 'sbu_number'    => $contract->sbu_number,
@@ -281,6 +301,7 @@ class ContractAmendmentController extends Controller
             //    - Unlink any that were removed in this amendment
             //    - Link any kept or newly added documents
             $existingDocIds = $contract->documents
+                ->reject(fn ($d) => $contract->execution_required && ($d->doc_category || (string) $d->getKey() === $contract->execution_draft_id))
                 ->map(fn ($d) => (string)($d->document_id ?? $d->_id))
                 ->toArray();
             $amendmentDocIds = array_map('strval', $amd->document_ids ?? []);
@@ -291,8 +312,18 @@ class ContractAmendmentController extends Controller
                     ->update(['contract_id' => null]);
             }
             if (!empty($amendmentDocIds)) {
-                \App\Models\Document::whereIn('_id', $amendmentDocIds)
-                    ->update(['contract_id' => $contract->contract_id]);
+                $linkableDocIds = \App\Models\Document::whereIn('_id', $amendmentDocIds)
+                    ->where(function ($q) use ($contract) {
+                        $q->whereNull('contract_id')
+                          ->orWhere('contract_id', $contract->contract_id);
+                    })
+                    ->get()
+                    ->map(fn ($doc) => (string) $doc->getKey())
+                    ->all();
+                if (!empty($linkableDocIds)) {
+                    \App\Models\Document::whereIn('_id', $linkableDocIds)
+                        ->update(['contract_id' => $contract->contract_id]);
+                }
             }
 
             // Audit Log – approval
@@ -394,6 +425,17 @@ class ContractAmendmentController extends Controller
         $idInt = (int) str_replace('AMD-', '', $id);
         $amd = ContractAmendment::findOrFail($idInt);
 
+        $userId = $request->get('auth_id');
+
+        // Separation of duties: the person who requested an amendment cannot
+        // also approve or reject it. Combined with permission:cms.contracts.approve
+        // on the route, this is the four-eyes rule for amendments.
+        if ($amd->created_by !== null && (int) $amd->created_by === (int) $userId) {
+            return response()->json([
+                'message' => 'You cannot review your own amendment request.',
+            ], 403);
+        }
+
         $request->validate([
             'status' => 'required|string|in:Approved,Rejected',
             'rejection_reason' => 'required_if:status,Rejected|nullable|string',
@@ -401,7 +443,6 @@ class ContractAmendmentController extends Controller
 
         $status = $request->status;
         $rejectionReason = $request->rejection_reason;
-        $userId = $request->get('auth_id');
         
         $authUser = $request->get('auth_user') ?? [];
         $managerName = trim(($authUser['first_name'] ?? '') . ' ' . ($authUser['last_name'] ?? ''));
@@ -446,6 +487,7 @@ class ContractAmendmentController extends Controller
                 'bp_name'       => $contract->bp_name,
                 'category'      => $contract->category?->category_name ?? '',
                 'item_code'     => $contract->item_code,
+                'product_snapshot' => $contract->product_snapshot,
                 'description'   => $contract->description,
                 'serial_number' => $contract->serial_number,
                 'sbu_number'    => $contract->sbu_number,
@@ -483,6 +525,7 @@ class ContractAmendmentController extends Controller
             //    - Unlink any that were removed in this amendment
             //    - Link any kept or newly added documents
             $existingDocIds = $contract->documents
+                ->reject(fn ($d) => $contract->execution_required && ($d->doc_category || (string) $d->getKey() === $contract->execution_draft_id))
                 ->map(fn ($d) => (string)($d->document_id ?? $d->_id))
                 ->toArray();
             $amendmentDocIds = array_map('strval', $amd->document_ids ?? []);
@@ -493,8 +536,18 @@ class ContractAmendmentController extends Controller
                     ->update(['contract_id' => null]);
             }
             if (!empty($amendmentDocIds)) {
-                \App\Models\Document::whereIn('_id', $amendmentDocIds)
-                    ->update(['contract_id' => $contract->contract_id]);
+                $linkableDocIds = \App\Models\Document::whereIn('_id', $amendmentDocIds)
+                    ->where(function ($q) use ($contract) {
+                        $q->whereNull('contract_id')
+                          ->orWhere('contract_id', $contract->contract_id);
+                    })
+                    ->get()
+                    ->map(fn ($doc) => (string) $doc->getKey())
+                    ->all();
+                if (!empty($linkableDocIds)) {
+                    \App\Models\Document::whereIn('_id', $linkableDocIds)
+                        ->update(['contract_id' => $contract->contract_id]);
+                }
             }
 
             // 5. Update Amendment status
@@ -571,6 +624,15 @@ class ContractAmendmentController extends Controller
         $contract = \App\Models\Contract::where('contract_code', $contractId)
             ->orWhere('contract_id', $contractId)
             ->first();
+
+        if ($contract) {
+            $role = $request->get('auth_role');
+            $userId = $request->get('auth_id');
+            if (in_array($role, ['Sales', 'Employee'], true) && (int) $contract->created_by !== (int) $userId) {
+                return response()->json(['message' => 'Forbidden.'], 403);
+            }
+        }
+
         $numericId = $contract ? $contract->contract_id : $contractId;
 
         $snapshots = ContractVersionSnapshot::where('contract_id', $numericId)
@@ -583,6 +645,7 @@ class ContractAmendmentController extends Controller
                 'businessPartner' => $s->bp_name,
                 'category'        => $s->category,
                 'itemCode'        => $s->item_code,
+                'productSnapshot' => $s->product_snapshot,
                 'description'     => $s->description,
                 'serialNo'        => $s->serial_number,
                 'sbuNumber'       => $s->sbu_number,

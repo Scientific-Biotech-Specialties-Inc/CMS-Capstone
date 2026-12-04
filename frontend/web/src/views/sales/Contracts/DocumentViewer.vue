@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, FileText, Download, ExternalLink, Loader2, Printer, Menu, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, RotateCcw } from 'lucide-vue-next'
+import { ArrowLeft, FileText, Download, ExternalLink, Loader2, Printer, Menu, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, RotateCcw, AlertCircle } from 'lucide-vue-next'
 import { useApiCache } from '@/composables/useApiCache'
 import { useAuth } from '@/composables/useAuth'
 import { setBreadcrumbTitle } from '@/composables/useBreadcrumbs'
-import VuePdfEmbed from 'vue-pdf-embed'
+import VuePdfEmbed from '@/lib/pdfViewer'
 import mammoth from 'mammoth'
 import DOMPurify from 'dompurify'
 
@@ -30,6 +30,8 @@ watchEffect(() => {
   }
 })
 const pdfBlobUrl = ref('')
+const fileMissingError = ref('')
+const fallbackDocument = ref<any>(null)
 
 // DOCX state
 const docxHtml = ref('')
@@ -134,12 +136,45 @@ const document = computed(() => {
       type: docTypeParam.value
     }
   }
-  if (!contract.value) return null
-  return contract.value.docs.find((d: any) => String(d.id) === docId)
+  const matched = contract.value?.docs?.find((d: any) => String(d.id) === docId)
+  if (matched) return matched
+  return fallbackDocument.value
 })
+
+async function fetchDocumentMetadata() {
+  if (!docId || fallbackDocument.value) return
+  try {
+    const res = await fetch(`${apiBase}/documents/${encodeURIComponent(docId)}`, {
+      headers: {
+        'Authorization': `Bearer ${authState.token}`,
+        'Accept': 'application/json',
+      },
+    })
+    if (!res.ok) return
+    const json = await res.json()
+    const d = json?.data
+    if (!d) return
+    fallbackDocument.value = {
+      id: String(d.document_id || docId),
+      name: d.file_name || 'Execution Document.pdf',
+      type: d.file_type || 'pdf',
+      size: Number(d.file_size ?? 0),
+      fileAvailable: d.file_available,
+      fileStatus: d.file_status,
+      docCategory: d.doc_category ?? null,
+    }
+  } catch {
+    // Non-fatal: handled cleanly if document stays null
+  }
+}
 
 async function fetchFileBlob() {
   if (!docId) return
+  if (document.value?.fileAvailable === false || document.value?.fileStatus === 'missing') {
+    fileMissingError.value = 'This document file is missing from persistent storage and needs to be re-uploaded.'
+    return
+  }
+  fileMissingError.value = ''
   loadingFile.value = true
   try {
     const res = await fetch(`${apiBase}/documents/${docId}/file`, {
@@ -171,10 +206,12 @@ async function fetchFileBlob() {
         }
       }
     } else {
-      console.error('Failed to fetch file from API')
+      fileMissingError.value = res.status === 404
+        ? 'This document file is missing from persistent storage and needs to be re-uploaded.'
+        : 'Unable to load this document file right now.'
     }
-  } catch (err) {
-    console.error('Error fetching file blob:', err)
+  } catch {
+    fileMissingError.value = 'Unable to reach storage to load this document file.'
   } finally {
     loadingFile.value = false
   }
@@ -187,23 +224,67 @@ onMounted(async () => {
     return
   }
 
+  const findContractMatch = (list: any[] | null | undefined) =>
+    list?.find(
+      c => String(c.id) === contractId
+        || c.contractCode === contractId
+        || (c.contractDbId !== undefined && String(c.contractDbId) === contractId)
+    )
+
   // Try to find in cache first
-  const cached = cacheState.contracts?.find(c => String(c.id) === contractId)
+  const cached = findContractMatch(cacheState.contracts)
   if (cached) {
     contract.value = cached
     loading.value = false
     await fetchFileBlob()
   }
 
-  // Load fresh contract details
+  // Load fresh contract details (supports numeric DB IDs as well as contract codes)
   try {
+    const res = await fetch(`${apiBase}/contracts/${contractId}`, {
+      headers: {
+        'Authorization': `Bearer ${authState.token}`,
+        'Accept': 'application/json',
+      }
+    })
+    if (res.ok) {
+      const json = await res.json()
+      const d = json.data
+      if (d) {
+        contract.value = {
+          id: String(d.contract_code || d.contract_id || contractId),
+          contractCode: d.contract_code,
+          contractDbId: d.contract_db_id ? Number(d.contract_db_id) : (typeof d.contract_id === 'number' ? d.contract_id : undefined),
+          businessPartner: d.bp_name ?? '',
+          docs: (d.documents ?? []).map((doc: any) => ({
+            id: doc.document_id || doc._id,
+            name: doc.file_name,
+            type: doc.file_type,
+            size: doc.file_size ?? 0,
+            fileAvailable: doc.file_available,
+            fileStatus: doc.file_status,
+          })),
+        }
+        if (!contract.value.docs.some((doc: any) => String(doc.id) === docId)) {
+          await fetchDocumentMetadata()
+        }
+        await fetchFileBlob()
+        return
+      }
+    }
+
     const isAdmin = route.path.startsWith('/admin')
     const isManager = route.path.startsWith('/manager')
     const userId = (isAdmin || isManager) ? undefined : authState.user?.id
-    await fetchContracts(userId, true) // force reload
-    const fresh = cacheState.contracts?.find(c => String(c.id) === contractId)
+    await fetchContracts(userId, true) // force reload fallback
+    const fresh = findContractMatch(cacheState.contracts)
     if (fresh) {
       contract.value = fresh
+    }
+    if (!contract.value?.docs?.some((doc: any) => String(doc.id) === docId)) {
+      await fetchDocumentMetadata()
+    }
+    if (document.value) {
       await fetchFileBlob()
     }
   } catch (err) {
@@ -440,6 +521,22 @@ function printFile() {
           <FileText class="w-12 h-12 text-black/20" />
           <p class="text-sm font-semibold text-black/55">Document not found</p>
           <p class="text-xs text-black/35">The requested document is not attached to this contract.</p>
+        </div>
+
+        <!-- Storage file missing / unreachable -->
+        <div v-else-if="fileMissingError" class="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
+          <div class="w-14 h-14 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600">
+            <AlertCircle class="w-7 h-7" />
+          </div>
+          <p class="text-base font-semibold text-slate-800">Document File Unavailable</p>
+          <p class="text-xs text-slate-500 max-w-md font-montserrat leading-relaxed">{{ fileMissingError }}</p>
+          <button
+            type="button"
+            @click="router.push(backPath)"
+            class="mt-2 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-brand-navy text-white text-xs font-semibold hover:bg-brand-dark transition-colors"
+          >
+            <ArrowLeft class="w-3.5 h-3.5" /> Back to Contract
+          </button>
         </div>
 
         <!-- ── PDF viewer ── -->
