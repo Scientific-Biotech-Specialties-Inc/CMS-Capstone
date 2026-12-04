@@ -44,6 +44,13 @@ Route::middleware(['auth.internal'])->group(function () {
     });
 
     Route::get('/lookups/{type}', [LookupController::class, 'show']);
+
+    Route::get('/me/ai-permissions', [\App\Http\Controllers\RoleAiPermissionController::class, 'me']);
+    Route::middleware('role:Admin,Super Admin')->group(function () {
+        Route::get('/roles/ai-permissions', [\App\Http\Controllers\RoleAiPermissionController::class, 'index']);
+        Route::put('/roles/{roleName}/ai-permissions', [\App\Http\Controllers\RoleAiPermissionController::class, 'update'])
+            ->where('roleName', '.+');
+    });
     
     Route::get('/dashboard',           [ContractController::class, 'dashboardSummary']);
     // Contracts REST endpoints
