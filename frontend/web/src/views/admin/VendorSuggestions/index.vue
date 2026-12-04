@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { ArrowLeft, Sparkles, Loader2 } from 'lucide-vue-next'
+import { ArrowLeft, Sparkles, Loader2, Trash2 } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import ConfirmationDialog from '@/components/shared/ConfirmationDialog.vue'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
 import { useVendorSuggestions } from '@/composables/useVendorSuggestions'
@@ -14,9 +15,9 @@ import SermsSuggestedVendorsSection from './SermsSuggestedVendorsSection.vue'
 // poll until the async Gemini pipeline completes, then let the Admin
 // multi-select candidates before proceeding to the review/tabs page.
 const router = useRouter()
-const { error } = useToast()
+const { success, error } = useToast()
 const { role } = useAuth()
-const { batch, loading, requesting, requestSuggestions, fetchBatch, fetchLatestBatch } = useVendorSuggestions()
+const { batch, loading, requesting, requestSuggestions, fetchBatch, fetchLatestBatch, decideCandidate } = useVendorSuggestions()
 
 function roleBase(): string {
   if (role.value === 'Manager') return '/manager'
@@ -31,6 +32,8 @@ function goBack() {
 const industryHint = ref('')
 const regionHint = ref('')
 const selectedIds = ref<number[]>([])
+const deleteDialogOpen = ref(false)
+const deleting = ref(false)
 
 let pollTimer: ReturnType<typeof setInterval> | null = null
 
@@ -105,6 +108,50 @@ function toggleSelectAll() {
     selectedIds.value = pendingCandidates.value.map(c => c.id)
   }
 }
+
+function openDeleteDialog() {
+  if (selectedIds.value.length === 0) return
+  deleteDialogOpen.value = true
+}
+
+async function confirmDeleteSelected() {
+  if (selectedIds.value.length === 0 || deleting.value) return
+  deleting.value = true
+  try {
+    const idsToDelete = [...selectedIds.value]
+    const results = await Promise.all(
+      idsToDelete.map(async id => ({ id, res: await decideCandidate(id, 'dismissed') }))
+    )
+
+    const deletedIds = new Set(results.filter(r => r.res.ok).map(r => r.id))
+    const failedCount = results.length - deletedIds.size
+
+    if (batch.value && deletedIds.size > 0) {
+      batch.value.candidates.forEach(c => {
+        if (deletedIds.has(c.id)) c.decision = 'dismissed'
+      })
+    }
+
+    selectedIds.value = selectedIds.value.filter(id => !deletedIds.has(id))
+    deleteDialogOpen.value = false
+
+    if (failedCount === 0) {
+      success(
+        'Suggestions deleted',
+        `${deletedIds.size} vendor ${deletedIds.size === 1 ? 'suggestion has' : 'suggestions have'} been deleted.`
+      )
+    } else if (deletedIds.size > 0) {
+      error(
+        'Partially deleted',
+        `Deleted ${deletedIds.size}, but ${failedCount} could not be deleted. Please try again.`
+      )
+    } else {
+      error('Delete failed', 'Could not delete the selected vendor suggestions. Please try again.')
+    }
+  } finally {
+    deleting.value = false
+  }
+}
 </script>
 
 <template>
@@ -172,9 +219,20 @@ function toggleSelectAll() {
             {{ allSelected ? 'Deselect All' : 'Select All' }}
           </button>
         </div>
-        <Button :disabled="selectedIds.length === 0" @click="proceedToReview" class="h-9 px-5 text-sm bg-brand-navy hover:bg-brand-dark text-white disabled:opacity-40">
-          Accept Selected ({{ selectedIds.length }})
-        </Button>
+        <div class="flex items-center gap-2">
+          <Button
+            variant="outline"
+            :disabled="selectedIds.length === 0 || deleting"
+            @click="openDeleteDialog"
+            class="h-9 px-4 text-sm border-[#EF4444]/30 text-[#EF4444] hover:bg-[#FEF2F2] hover:text-[#DC2626] disabled:opacity-40"
+          >
+            <Trash2 class="w-4 h-4 mr-1.5" />
+            Delete Selected ({{ selectedIds.length }})
+          </Button>
+          <Button :disabled="selectedIds.length === 0 || deleting" @click="proceedToReview" class="h-9 px-5 text-sm bg-brand-navy hover:bg-brand-dark text-white disabled:opacity-40">
+            Accept Selected ({{ selectedIds.length }})
+          </Button>
+        </div>
       </div>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
         <VendorSuggestionCard
@@ -192,5 +250,15 @@ function toggleSelectAll() {
     </div>
 
     <SermsSuggestedVendorsSection />
+
+    <ConfirmationDialog
+      v-model:open="deleteDialogOpen"
+      variant="destructive"
+      :loading="deleting"
+      :title="`Delete ${selectedIds.length} Selected ${selectedIds.length === 1 ? 'Suggestion' : 'Suggestions'}?`"
+      :description="`Are you sure you want to delete ${selectedIds.length === 1 ? 'this selected AI vendor suggestion' : `these ${selectedIds.length} selected AI vendor suggestions`}? This will remove ${selectedIds.length === 1 ? 'it' : 'them'} from your pending list.`"
+      confirm-label="Delete"
+      @confirm="confirmDeleteSelected"
+    />
   </div>
 </template>
