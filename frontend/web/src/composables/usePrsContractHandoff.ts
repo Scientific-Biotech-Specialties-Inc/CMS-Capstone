@@ -2,6 +2,97 @@ import { ref } from 'vue'
 import type { LocationQuery } from 'vue-router'
 import { useAuth } from './useAuth'
 
+export const MAX_EQUIPMENT_ITEMS = 20
+
+export interface EquipmentFormRow {
+  equipmentName: string
+  brand: string
+  model: string
+}
+
+export interface ProductPlacementTargetForm {
+  productId?: number
+  itemCode: string
+  sbuNumber: string
+  description: string
+  serialNo: string
+  equipmentItems: EquipmentFormRow[]
+}
+
+export function isEquipmentRowEmpty(item?: Partial<EquipmentFormRow> | null): boolean {
+  if (!item) return true
+  return !String(item.equipmentName ?? '').trim()
+    && !String(item.brand ?? '').trim()
+    && !String(item.model ?? '').trim()
+}
+
+export function findFirstEmptyEquipmentRowIndex(items: readonly EquipmentFormRow[]): number {
+  return items.findIndex(item => isEquipmentRowEmpty(item))
+}
+
+export function catalogProductToEquipmentItem(
+  p: CatalogProduct,
+  fallback: EquipmentFormRow = { equipmentName: '', brand: '', model: '' }
+): EquipmentFormRow {
+  return {
+    equipmentName: p.productName,
+    brand: (p.brand || p.manufacturer) ? (p.brand ?? p.manufacturer ?? '') : fallback.brand,
+    model: p.model ? p.model : fallback.model,
+  }
+}
+
+export function applyCatalogProductToForm(
+  form: ProductPlacementTargetForm,
+  product: CatalogProduct,
+  mode: 'fill-empty' | 'append' | 'replace-first'
+): { index: number } {
+  const applyPrimaryScalars = (overwriteExisting: boolean) => {
+    if (overwriteExisting || !form.productId) {
+      form.productId = product.productId
+    }
+    if (overwriteExisting || !String(form.itemCode || '').trim()) {
+      form.itemCode = product.productCode
+    }
+    if (overwriteExisting || !String(form.sbuNumber || '').trim()) {
+      form.sbuNumber = product.sbuNumber
+    }
+    if (overwriteExisting || !String(form.description || '').trim()) {
+      form.description = product.description || product.productName
+    }
+    if (product.serialNumber && (overwriteExisting || !String(form.serialNo || '').trim())) {
+      form.serialNo = product.serialNumber
+    }
+  }
+
+  if (mode === 'fill-empty') {
+    const emptyIdx = findFirstEmptyEquipmentRowIndex(form.equipmentItems)
+    const targetIdx = emptyIdx >= 0 ? emptyIdx : 0
+    const existing = form.equipmentItems[targetIdx] ?? { equipmentName: '', brand: '', model: '' }
+    const nextItems = [...form.equipmentItems]
+    nextItems[targetIdx] = catalogProductToEquipmentItem(product, existing)
+    form.equipmentItems = nextItems
+    applyPrimaryScalars(targetIdx === 0)
+    return { index: targetIdx }
+  }
+
+  if (mode === 'append') {
+    if (form.equipmentItems.length >= MAX_EQUIPMENT_ITEMS) {
+      return { index: -1 }
+    }
+    const nextItems = [...form.equipmentItems, catalogProductToEquipmentItem(product)]
+    form.equipmentItems = nextItems
+    applyPrimaryScalars(false)
+    return { index: nextItems.length - 1 }
+  }
+
+  const existingFirst = form.equipmentItems[0] ?? { equipmentName: '', brand: '', model: '' }
+  const nextItems = [...form.equipmentItems]
+  nextItems[0] = catalogProductToEquipmentItem(product, existingFirst)
+  form.equipmentItems = nextItems
+  applyPrimaryScalars(true)
+  return { index: 0 }
+}
+
 export interface CatalogProduct {
   id: number
   productId: number
@@ -69,7 +160,7 @@ export function usePrsContractHandoff() {
       equipmentName: data.product_name ? String(data.product_name) : undefined,
       brand: data.brand || data.manufacturer ? String(data.brand ?? data.manufacturer) : undefined,
       model: data.model ? String(data.model) : undefined,
-      category: data.category ? String(data.category) : undefined,
+      productCategory: data.category ? String(data.category) : undefined,
     }
   }
 

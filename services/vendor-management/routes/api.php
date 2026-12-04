@@ -28,6 +28,10 @@ Route::middleware(['internal.secret'])->group(function () {
     Route::get('/internal/prs/institutions', [\App\Http\Controllers\Api\V1\PrsInstitutionIntegrationController::class, 'institutions']);
     Route::get('/internal/prs/locations', [\App\Http\Controllers\Api\V1\PrsInstitutionIntegrationController::class, 'locations']);
     Route::post('/internal/prs/institutions/sync', [\App\Http\Controllers\Api\V1\PrsInstitutionIntegrationController::class, 'sync']);
+
+    // Contract-management <-> Vendor-management split-DB association sync
+    Route::post('/internal/vendor-contracts/sync', [\App\Http\Controllers\Api\V1\Internal\InternalVendorContractController::class, 'sync']);
+    Route::delete('/internal/vendor-contracts/{contractId}', [\App\Http\Controllers\Api\V1\Internal\InternalVendorContractController::class, 'destroyByContract']);
 });
 
 // Integration Endpoint for retrieving SBSI customer details

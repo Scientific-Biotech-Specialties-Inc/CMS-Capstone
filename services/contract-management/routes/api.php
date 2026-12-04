@@ -95,6 +95,8 @@ Route::middleware(['auth.internal'])->group(function () {
         ->middleware(['permission:cms.contracts.create', 'throttle:10,1']);
 
     // Document Retrieve Route
+    Route::get('/documents/{id}', [\App\Http\Controllers\Api\V1\Documents\DownloadController::class, 'metadata'])
+        ->middleware('permission:cms.contracts.view');
     Route::get('/documents/{id}/file', [\App\Http\Controllers\Api\V1\Documents\DownloadController::class, 'show'])
         ->middleware('permission:cms.contracts.view');
     Route::get('/documents/{id}/presigned-url', [\App\Http\Controllers\Api\V1\Documents\DownloadController::class, 'presignedUrl'])
@@ -139,6 +141,7 @@ Route::middleware(['internal.secret'])->group(function () {
     Route::get('/internal/contracts/{contractId}/documents', [\App\Http\Controllers\Api\V1\Documents\InternalDocumentController::class, 'listForContract']);
     Route::get('/internal/documents/{id}', [\App\Http\Controllers\Api\V1\Documents\InternalDocumentController::class, 'show']);
     Route::get('/internal/documents/{id}/file', [\App\Http\Controllers\Api\V1\Documents\InternalDocumentController::class, 'file']);
+    Route::get('/internal/contracts/by-ids', [\App\Http\Controllers\Api\V1\Internal\InternalVendorContractsController::class, 'byIds']);
     Route::get('/internal/contracts/{id}/owner', function (string $id) {
         $contract = \App\Models\Contract::where('contract_code', $id)
             ->orWhere('contract_id', is_numeric($id) ? (int) $id : 0)

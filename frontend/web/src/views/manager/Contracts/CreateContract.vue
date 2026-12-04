@@ -5,8 +5,15 @@ import { ArrowLeft, Loader2, ScanLine, Sparkles } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
-import { readPrsContractLink, usePrsContractHandoff, type CatalogProduct } from '@/composables/usePrsContractHandoff'
+import {
+  applyCatalogProductToForm,
+  findFirstEmptyEquipmentRowIndex,
+  readPrsContractLink,
+  usePrsContractHandoff,
+  type CatalogProduct,
+} from '@/composables/usePrsContractHandoff'
 import ProductCatalogSelect from '@/components/shared/ProductCatalogSelect.vue'
+import ProductPlacementDialog from '@/components/shared/ProductPlacementDialog.vue'
 import { useApiCache } from '@/composables/useApiCache'
 import { useRiskAssessment } from '@/composables/useRiskAssessment'
 import DocumentUpload from '@/views/sales/Contracts/DocumentUpload.vue'
@@ -288,18 +295,30 @@ function handleRemoveEquipmentRow(index: number) {
   equipmentTouched.value.splice(index, 1)
 }
 
+const pendingCatalogProduct = ref<CatalogProduct | null>(null)
+const showProductPlacementDialog = ref(false)
+
 function handleProductSelect(p: CatalogProduct) {
-  form.productId = p.productId
-  form.itemCode = p.productCode
-  form.sbuNumber = p.sbuNumber
-  form.description = p.description || p.productName
-  if (p.serialNumber) form.serialNo = p.serialNumber
-  const existingFirst = form.equipmentItems[0] ?? { equipmentName: '', brand: '', model: '' }
-  form.equipmentItems[0] = {
-    equipmentName: p.productName,
-    brand: (p.brand || p.manufacturer) ? (p.brand ?? p.manufacturer ?? '') : existingFirst.brand,
-    model: p.model ? p.model : existingFirst.model,
+  if (findFirstEmptyEquipmentRowIndex(form.equipmentItems) >= 0) {
+    applyCatalogProductToForm(form, p, 'fill-empty')
+    return
   }
+  pendingCatalogProduct.value = p
+  showProductPlacementDialog.value = true
+}
+
+function handleAddProductAsNewRow() {
+  if (!pendingCatalogProduct.value) return
+  applyCatalogProductToForm(form, pendingCatalogProduct.value, 'append')
+  pendingCatalogProduct.value = null
+  showProductPlacementDialog.value = false
+}
+
+function handleReplaceFirstProduct() {
+  if (!pendingCatalogProduct.value) return
+  applyCatalogProductToForm(form, pendingCatalogProduct.value, 'replace-first')
+  pendingCatalogProduct.value = null
+  showProductPlacementDialog.value = false
 }
 
 function touchAll() {
@@ -881,5 +900,14 @@ onClickOutside(suggestionsContainer, () => {
     variant="ai"
     :loading="generatingContract"
     @confirm="confirmGenerateContract"
+  />
+  <ProductPlacementDialog
+    :open="showProductPlacementDialog"
+    :product="pendingCatalogProduct"
+    :existing-count="form.equipmentItems.length"
+    :first-item-label="form.equipmentItems[0]?.equipmentName"
+    @update:open="open => { showProductPlacementDialog = open; if (!open) pendingCatalogProduct = null }"
+    @add-row="handleAddProductAsNewRow"
+    @replace-first="handleReplaceFirstProduct"
   />
 </template>

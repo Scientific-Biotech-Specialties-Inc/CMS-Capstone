@@ -36,7 +36,7 @@ final class AuthService
     {
         try {
             $secret = env('INTERNAL_SERVICE_SECRET') ?: $this->secret;
-            $response = Http::withHeaders([
+            $response = Http::connectTimeout(2)->timeout(8)->withHeaders([
                 'Accept' => 'application/json',
                 'X-Internal-Service' => 'notification',
                 'X-Internal-Secret' => $secret,
@@ -67,7 +67,7 @@ final class AuthService
     {
         try {
             $secret = env('INTERNAL_SERVICE_SECRET') ?: $this->secret;
-            $response = Http::withHeaders([
+            $response = Http::connectTimeout(2)->timeout(8)->withHeaders([
                 'Accept'            => 'application/json',
                 'X-Internal-Secret' => $secret,
             ])->get("{$this->baseUrl}/internal/users/{$userId}");
@@ -102,7 +102,7 @@ final class AuthService
     {
         try {
             $secret = env('INTERNAL_SERVICE_SECRET') ?: $this->secret;
-            $response = Http::withHeaders([
+            $response = Http::connectTimeout(2)->timeout(8)->withHeaders([
                 'Accept'            => 'application/json',
                 'X-Internal-Secret' => $secret,
             ])->get("{$this->baseUrl}/internal/users-by-roles", [

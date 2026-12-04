@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { type LinkedContract, engagementBadge } from '@/types/partner'
-import { ExternalLink } from 'lucide-vue-next'
+import { ExternalLink, Trash2 } from 'lucide-vue-next'
 
 defineProps<{
   contracts: LinkedContract[]
@@ -12,6 +12,11 @@ const emit = defineEmits<{
   (e: 'detach', associationId: string): void
   (e: 'open-contract', contractId: string): void
 }>()
+const badgeLabels: Record<LinkedContract['engagementStatus'], string> = {
+  active: 'Active',
+  expiring: 'Expiring',
+  expired: 'Expired',
+}
 </script>
 
 <template>
@@ -68,10 +73,10 @@ const emit = defineEmits<{
             </td>
             <td class="px-4 py-3 text-xs">
               <span
-                class="px-2 py-0.5 text-[10px] font-semibold border rounded-full uppercase tracking-wider"
+                class="px-2 py-0.5 text-[11px] font-semibold border rounded-full tracking-normal"
                 :class="engagementBadge[c.engagementStatus]"
               >
-                {{ c.engagementStatus }}
+                {{ badgeLabels[c.engagementStatus] ?? 'Active' }}
               </span>
             </td>
             <td v-if="canManage" class="px-4 py-3 text-xs text-right" @click.stop>
@@ -81,9 +86,7 @@ const emit = defineEmits<{
                 class="p-1 text-black/30 hover:text-red-600 hover:bg-red-50 rounded transition-colors"
                 title="Detach contract"
               >
-                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                </svg>
+                <Trash2 class="h-4 w-4" />
               </button>
             </td>
           </tr>

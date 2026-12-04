@@ -43,6 +43,11 @@ return [
         'url' => rtrim((string) env('NOTIFICATION_SERVICE_URL', 'http://notification:8000/api'), '/'),
     ],
 
+    'contract' => [
+        'url' => rtrim((string) env('CONTRACT_SERVICE_URL', 'http://contract-management:8000/api'), '/'),
+        'secret' => (string) env('INTERNAL_SERVICE_SECRET', ''),
+    ],
+
     'ts' => [
         'inbound_key' => (string) env('TS_TO_CMS_INTEGRATION_KEY', ''),
         'outbound_key' => (string) (env('TS_INTEGRATION_KEY', '') ?: env('TS_TO_CMS_INTEGRATION_KEY', '')),

@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { ClipboardCheck, Loader2, UploadCloud, AlertCircle, ArrowRight } from 'lucide-vue-next'
+import { ClipboardCheck, Loader2, UploadCloud, AlertCircle, ArrowRight, FileText, ExternalLink, Eye, EyeOff } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import type { ExecutionAction, ExecutionState } from '@/composables/useContractExecution'
+import { useToast } from '@/composables/useToast'
+import { ExecutionSubmitError, type ExecutionAction, type ExecutionState } from '@/composables/useContractExecution'
 
 const props = defineProps<{
   contractId: string
@@ -15,9 +16,10 @@ const props = defineProps<{
   draftUrl: string
 }>()
 
-const emit = defineEmits<{ close: []; saved: [] }>()
+const emit = defineEmits<{ close: []; saved: []; refresh: [] }>()
 const router = useRouter()
 const route = useRoute()
+const { error: toastError } = useToast()
 
 const portal = computed(() => route.path.split('/')[1] || 'sales')
 const reason = ref('')
@@ -28,11 +30,51 @@ const attemptedSubmit = ref(false)
 const error = ref('')
 const operationId = crypto.randomUUID()
 
+const showInlinePreview = ref(false)
+const loadingPreview = ref(false)
+const previewError = ref('')
+const previewBlobUrl = ref('')
+
 const signing = computed(() => props.action === 'submit' && props.execution.stage === 'For Signing')
 const needsFile = computed(() => props.action === 'revise' || (props.action === 'submit' && props.execution.stage === 'Signed') || (signing.value && signingMethod.value === 'scanned_upload'))
 const eSigning = computed(() => signing.value && signingMethod.value === 'e_signature')
 const needsReason = computed(() => ['return', 'pause', 'resume'].includes(props.action))
 const uploadForm = computed(() => needsFile.value)
+const isReviewAction = computed(() => props.action === 'confirm' || props.action === 'return')
+
+const reviewDocumentId = computed(() => {
+  if (!isReviewAction.value) return null
+  const pending = props.execution.pending
+  return pending?.review_document_id
+    || pending?.document_id
+    || pending?.draft_document_id
+    || props.execution.draft_document_id
+    || null
+})
+
+const reviewDocumentLabel = computed(() => {
+  const pending = props.execution.pending
+  if (pending?.document_category === 'notarized' || pending?.stage === 'Signed') return 'Notarized PDF'
+  if (pending?.document_category === 'signed' || pending?.stage === 'For Signing') return 'Signed PDF'
+  return 'Draft PDF'
+})
+
+const reviewDocumentName = computed(() =>
+  props.execution.pending?.document_name || `${reviewDocumentLabel.value}.pdf`
+)
+
+const reviewDocumentSize = computed(() => {
+  const bytes = props.execution.pending?.document_size
+  if (!bytes || bytes <= 0) return ''
+  return bytes >= 1024 * 1024
+    ? `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+    : `${Math.max(1, Math.round(bytes / 1024))} KB`
+})
+
+const reviewDocumentUrl = computed(() => {
+  if (!reviewDocumentId.value) return ''
+  return router.resolve(`/${portal.value}/contracts/${props.contractId}/documents/${reviewDocumentId.value}`).href
+})
 
 const fileLabel = computed(() => {
   if (signing.value) return 'Signed PDF Document'
@@ -61,11 +103,37 @@ const description = computed(() => {
       return props.execution.allowed.auto_confirm
         ? 'Submitting advances the contract to the next stage.'
         : 'The contract stays at its current stage until an eligible reviewer confirms this submission.'
-    case 'confirm': return 'Confirm this submission and advance the contract to the next stage.'
+    case 'confirm': return 'Review the attached document and confirm this submission to advance the contract to the next stage.'
     case 'return': return 'Return this submission to the owner with a reason. The contract stays at its current stage.'
     case 'pause': return 'Pause review and signing while the owner prepares a revised draft.'
     case 'resume': return 'Resume at the same stage with the existing approved draft.'
     case 'revise': return 'Attach the revised PDF to restart internal approval from the first step.'
+  }
+})
+
+async function togglePreview() {
+  if (showInlinePreview.value) {
+    showInlinePreview.value = false
+    return
+  }
+  showInlinePreview.value = true
+  if (previewBlobUrl.value || !reviewDocumentId.value) return
+
+  loadingPreview.value = true
+  previewError.value = ''
+  try {
+    const bytes = await props.loadDraft(reviewDocumentId.value)
+    previewBlobUrl.value = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }))
+  } catch (err) {
+    previewError.value = err instanceof Error ? err.message : 'Unable to load PDF preview right now.'
+  } finally {
+    loadingPreview.value = false
+  }
+}
+
+onUnmounted(() => {
+  if (previewBlobUrl.value) {
+    URL.revokeObjectURL(previewBlobUrl.value)
   }
 })
 
@@ -126,7 +194,12 @@ async function confirm() {
     await props.save(body)
     emit('saved')
   } catch (failure) {
-    error.value = failure instanceof Error ? failure.message : 'The action could not be saved.'
+    const msg = failure instanceof Error ? failure.message : 'The action could not be saved.'
+    error.value = msg
+    toastError('Submission could not be completed', msg)
+    if (failure instanceof ExecutionSubmitError && failure.status === 409) {
+      emit('refresh')
+    }
   } finally {
     submitting.value = false
   }
@@ -135,7 +208,10 @@ async function confirm() {
 
 <template>
   <Dialog :open="true" @update:open="open => { if (!open && !submitting) emit('close') }">
-    <DialogContent class="max-h-[90dvh] w-[calc(100%_-_2rem)] overflow-y-auto rounded-2xl border-0 p-6 shadow-2xl sm:p-8 font-poppins max-w-lg">
+    <DialogContent
+      class="max-h-[90dvh] w-[calc(100%_-_2rem)] overflow-y-auto rounded-2xl border-0 p-6 shadow-2xl sm:p-8 font-poppins"
+      :class="showInlinePreview ? 'max-w-3xl' : 'max-w-lg'"
+    >
       <DialogHeader :class="uploadForm ? 'text-left border-b border-slate-100 pb-5 mb-5' : 'items-center text-center pb-2'">
         <span class="inline-flex size-12 items-center justify-center rounded-full bg-brand-blue/10 text-brand-navy mb-3">
           <ClipboardCheck class="size-6" />
@@ -147,6 +223,73 @@ async function confirm() {
       </DialogHeader>
 
       <form class="space-y-6 mt-6" @submit.prevent="handleContinue">
+        <!-- Submitted Document Review Card for Confirm / Return -->
+        <div
+          v-if="isReviewAction && reviewDocumentId"
+          class="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-white border border-slate-200 text-brand-navy">
+                <FileText class="size-4" />
+              </span>
+              <div class="min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <p class="text-xs font-semibold text-slate-800 truncate max-w-[220px]">{{ reviewDocumentName }}</p>
+                  <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-brand-navy border border-blue-200">
+                    {{ reviewDocumentLabel }}
+                  </span>
+                </div>
+                <p class="text-[11px] text-slate-500 font-montserrat">
+                  <span v-if="reviewDocumentSize">{{ reviewDocumentSize }} · </span>
+                  <span v-if="execution.pending?.submitted_by_name">Submitted by {{ execution.pending.submitted_by_name }}</span>
+                  <span v-else>Ready for review before decision</span>
+                </p>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                class="h-8 px-2.5 text-xs bg-white"
+                @click="togglePreview"
+              >
+                <EyeOff v-if="showInlinePreview" class="size-3.5" />
+                <Eye v-else class="size-3.5" />
+                {{ showInlinePreview ? 'Hide Preview' : 'Preview Here' }}
+              </Button>
+              <a
+                :href="reviewDocumentUrl"
+                target="_blank"
+                rel="noopener"
+                class="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-semibold text-brand-navy hover:border-brand-blue transition-colors"
+              >
+                <span>Full Viewer</span>
+                <ExternalLink class="size-3 opacity-70" />
+              </a>
+            </div>
+          </div>
+
+          <div v-if="showInlinePreview" class="rounded-lg border border-slate-200 bg-white overflow-hidden">
+            <div v-if="loadingPreview" class="h-64 p-4 space-y-3" role="status" aria-label="Loading PDF preview">
+              <div class="h-6 w-1/3 animate-pulse rounded bg-slate-100" />
+              <div class="h-44 w-full animate-pulse rounded bg-slate-100" />
+            </div>
+            <div v-else-if="previewError" role="alert" class="p-4 flex items-center justify-between gap-3 text-xs text-red-700 bg-red-50">
+              <span>{{ previewError }}</span>
+              <Button type="button" variant="outline" size="sm" @click="togglePreview(); togglePreview()">Retry</Button>
+            </div>
+            <iframe
+              v-else-if="previewBlobUrl"
+              :src="previewBlobUrl"
+              title="Execution submission document preview"
+              class="w-full h-80 border-0"
+            />
+          </div>
+        </div>
+
         <!-- Signing Method Choice for For Signing stage -->
         <fieldset v-if="signing" class="space-y-2 pb-1" :disabled="submitting">
           <legend class="text-sm font-semibold text-slate-800">

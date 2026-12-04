@@ -11,11 +11,15 @@ use App\Jobs\NotifyExecutionReviewers;
 use App\Models\Contract;
 use App\Models\ContractExecutionEvent;
 use App\Models\ApprovalTask;
+use App\Models\Document;
 use App\Policies\ContractExecutionPolicy;
 use App\Services\ApprovalEngineService;
 use App\Services\AuthService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 final class ContractExecutionController extends Controller
 {
@@ -41,9 +45,14 @@ final class ContractExecutionController extends Controller
         $actor = (int) $request->input('auth_id');
         $selfSubmitted = $pending && (int) $pending->submitted_by === $actor;
         $canConfirmDecision = $reviewer && (!$enforceSod || $policy->hasBypass($request) || (!$owner && !$selfSubmitted));
+        $historyEvents = $canSeeHistory && ($isApproved || $contract->execution_required)
+            ? $contract->executionEvents()->latest('id')->limit(100)->get()
+            : collect();
+        $docsById = $this->loadEventDocuments($contract, $pending, $historyEvents);
+
         $pendingDetails = null;
         if ($pending && $canSeeHistory) {
-            $pendingDetails = $this->event($pending);
+            $pendingDetails = $this->event($pending, $contract, $docsById);
             $submitter = $auth->getUsersBatch([(int) $pending->submitted_by])[0] ?? [];
             $pendingDetails['submitted_by_name'] = trim(($submitter['first_name'] ?? '').' '.($submitter['last_name'] ?? '')) ?: null;
             $pendingDetails['reviewer_roles'] = $policy->reviewerRoleNames($reviewers, $stage);
@@ -58,8 +67,7 @@ final class ContractExecutionController extends Controller
             'notarized_document_id' => $contract->notarized_document_id,
             'pending' => $pendingDetails,
             'awaiting_confirmation' => $pending !== null,
-            'history' => $canSeeHistory && ($isApproved || $contract->execution_required)
-                ? $contract->executionEvents()->latest('id')->limit(100)->get()->map($this->event(...)) : [],
+            'history' => $historyEvents->map(fn (ContractExecutionEvent $item): array => $this->event($item, $contract, $docsById))->values(),
             'allowed' => [
                 'submit' => $canAdvance && !$paused && !$pending && $canSubmit,
                 'confirm' => $canAdvance && !$paused && $pending && $canConfirmDecision,
@@ -76,11 +84,26 @@ final class ContractExecutionController extends Controller
         $contract = $this->contract($request, $id, $policy);
         $event = $action->handle($contract, $request, $request->validated());
         if ($event->wasRecentlyCreated && $event->state === 'pending') {
-            NotifyExecutionReviewers::dispatch((int) $event->getKey())->afterCommit();
+            try {
+                NotifyExecutionReviewers::dispatch((int) $event->getKey())->afterCommit();
+            } catch (Throwable $e) {
+                Log::warning('Execution reviewer notification failed after commit', [
+                    'contract_id' => $contract->getKey(),
+                    'event_id' => $event->getKey(),
+                    'error' => $e->getMessage(),
+                ]);
+            }
         }
-        SyncContractToMeilisearch::dispatch((int) $contract->getKey());
+        try {
+            SyncContractToMeilisearch::dispatch((int) $contract->getKey());
+        } catch (Throwable $e) {
+            Log::warning('Meilisearch sync dispatch failed after execution update', [
+                'contract_id' => $contract->getKey(),
+                'error' => $e->getMessage(),
+            ]);
+        }
 
-        return response()->json(['data' => $this->event($event)]);
+        return response()->json(['data' => $this->event($event, $contract)]);
     }
 
     private function contract(Request $request, string $id, ContractExecutionPolicy $policy, bool $allowUnassignedDraft = false): Contract
@@ -95,10 +118,50 @@ final class ContractExecutionController extends Controller
         return $contract;
     }
 
-    private function event(ContractExecutionEvent $event): array
+    /**
+     * @param Collection<int, ContractExecutionEvent> $history
+     * @return Collection<string, Document>
+     */
+    private function loadEventDocuments(Contract $contract, ?ContractExecutionEvent $pending, Collection $history): Collection
     {
-        return $event->only(['id', 'action', 'stage', 'state', 'draft_document_id', 'document_id',
+        $ids = collect([$contract->execution_draft_id, $pending?->document_id, $pending?->draft_document_id])
+            ->merge($history->pluck('document_id'))
+            ->merge($history->pluck('draft_document_id'))
+            ->filter(fn ($value): bool => is_string($value) && $value !== '')
+            ->unique()
+            ->values()
+            ->all();
+
+        if ($ids === []) {
+            return collect();
+        }
+
+        return Document::whereIn('_id', $ids)->get()->keyBy(fn (Document $doc): string => (string) $doc->getKey());
+    }
+
+    /**
+     * @param Collection<string, Document> $docsById
+     * @return array<string, mixed>
+     */
+    private function event(ContractExecutionEvent $event, ?Contract $contract = null, ?Collection $docsById = null): array
+    {
+        $payload = $event->only(['id', 'action', 'stage', 'state', 'draft_document_id', 'document_id',
             'submitted_by', 'decided_by', 'created_at', 'decided_at', 'reason']);
+
+        $reviewDocId = $event->document_id ?: $event->draft_document_id ?: $contract?->execution_draft_id;
+        $payload['review_document_id'] = $reviewDocId ?: null;
+
+        if ($reviewDocId) {
+            $doc = $docsById?->get((string) $reviewDocId) ?? Document::find((string) $reviewDocId);
+            if ($doc) {
+                $payload['document_name'] = $doc->file_name;
+                $payload['document_type'] = $doc->file_type;
+                $payload['document_size'] = $doc->file_size;
+                $payload['document_category'] = $doc->doc_category;
+            }
+        }
+
+        return $payload;
     }
 
     private function hasApprovalAssignment(Contract $contract, int $actor, ApprovalEngineService $approval): bool

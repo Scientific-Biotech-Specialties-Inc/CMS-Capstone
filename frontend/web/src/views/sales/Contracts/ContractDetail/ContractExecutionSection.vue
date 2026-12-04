@@ -27,11 +27,27 @@ const lastReturn = computed(() => {
 })
 const reviewerRoles = computed(() => new Intl.ListFormat(undefined, { type: 'disjunction' })
   .format(props.state?.pending?.reviewer_roles ?? []))
+const pendingReviewDocumentId = computed(() => {
+  const pending = props.state?.pending
+  if (!pending) return null
+  return pending.review_document_id || pending.document_id || pending.draft_document_id || props.state?.draft_document_id || null
+})
+const pendingReviewLabel = computed(() => {
+  const pending = props.state?.pending
+  if (!pending) return 'Review Document'
+  if (pending.document_category === 'notarized' || pending.stage === 'Signed') return 'Review Notarized PDF'
+  if (pending.document_category === 'signed' || pending.stage === 'For Signing') return 'Review Signed PDF'
+  return 'Review Draft PDF'
+})
 
 function documentUrl(documentId?: string | null) {
   if (!documentId) return ''
   const portal = route.path.split('/')[1]
   return router.resolve(`/${portal}/contracts/${props.contractId}/documents/${documentId}`).href
+}
+
+function eventDocumentId(event: ExecutionEvent) {
+  return event.review_document_id || event.document_id || event.draft_document_id || null
 }
 
 function eventTitle(event: ExecutionEvent) {
@@ -108,14 +124,15 @@ function eventStatusBadge(event: ExecutionEvent): { label: string; cls: string }
         </p>
         <p v-if="reviewerRoles" class="font-montserrat text-amber-900/90">Waiting for {{ reviewerRoles }} to confirm.</p>
         <a
-          v-if="state.pending?.document_id"
-          :href="documentUrl(state.pending.document_id)"
+          v-if="pendingReviewDocumentId"
+          :href="documentUrl(pendingReviewDocumentId)"
           target="_blank"
           rel="noopener"
           class="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-brand-navy border border-amber-200 hover:border-brand-blue transition-colors"
         >
           <FileText class="size-3.5" />
-          <span>Review Submitted PDF</span>
+          <span>{{ pendingReviewLabel }}</span>
+          <span v-if="state.pending?.document_name" class="font-normal text-slate-500 max-w-[180px] truncate">({{ state.pending.document_name }})</span>
           <ExternalLink class="size-3 opacity-60" />
         </a>
       </div>
@@ -154,8 +171,8 @@ function eventStatusBadge(event: ExecutionEvent): { label: string; cls: string }
             <p class="text-[11px] text-slate-500 font-montserrat">{{ new Date(event.created_at).toLocaleString() }}</p>
             <p v-if="event.reason" class="text-slate-700 font-montserrat whitespace-pre-wrap break-words">{{ event.reason }}</p>
             <a
-              v-if="event.document_id"
-              :href="documentUrl(event.document_id)"
+              v-if="eventDocumentId(event)"
+              :href="documentUrl(eventDocumentId(event))"
               target="_blank"
               rel="noopener"
               class="inline-flex items-center gap-1.5 rounded-md bg-white px-2.5 py-1 text-[11px] font-semibold text-brand-navy border border-slate-200 hover:border-brand-blue hover:text-brand-blue transition-colors"

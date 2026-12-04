@@ -31,6 +31,7 @@ watchEffect(() => {
 })
 const pdfBlobUrl = ref('')
 const fileMissingError = ref('')
+const fallbackDocument = ref<any>(null)
 
 // DOCX state
 const docxHtml = ref('')
@@ -135,9 +136,37 @@ const document = computed(() => {
       type: docTypeParam.value
     }
   }
-  if (!contract.value) return null
-  return contract.value.docs.find((d: any) => String(d.id) === docId)
+  const matched = contract.value?.docs?.find((d: any) => String(d.id) === docId)
+  if (matched) return matched
+  return fallbackDocument.value
 })
+
+async function fetchDocumentMetadata() {
+  if (!docId || fallbackDocument.value) return
+  try {
+    const res = await fetch(`${apiBase}/documents/${encodeURIComponent(docId)}`, {
+      headers: {
+        'Authorization': `Bearer ${authState.token}`,
+        'Accept': 'application/json',
+      },
+    })
+    if (!res.ok) return
+    const json = await res.json()
+    const d = json?.data
+    if (!d) return
+    fallbackDocument.value = {
+      id: String(d.document_id || docId),
+      name: d.file_name || 'Execution Document.pdf',
+      type: d.file_type || 'pdf',
+      size: Number(d.file_size ?? 0),
+      fileAvailable: d.file_available,
+      fileStatus: d.file_status,
+      docCategory: d.doc_category ?? null,
+    }
+  } catch {
+    // Non-fatal: handled cleanly if document stays null
+  }
+}
 
 async function fetchFileBlob() {
   if (!docId) return
@@ -236,6 +265,9 @@ onMounted(async () => {
             fileStatus: doc.file_status,
           })),
         }
+        if (!contract.value.docs.some((doc: any) => String(doc.id) === docId)) {
+          await fetchDocumentMetadata()
+        }
         await fetchFileBlob()
         return
       }
@@ -248,6 +280,11 @@ onMounted(async () => {
     const fresh = findContractMatch(cacheState.contracts)
     if (fresh) {
       contract.value = fresh
+    }
+    if (!contract.value?.docs?.some((doc: any) => String(doc.id) === docId)) {
+      await fetchDocumentMetadata()
+    }
+    if (document.value) {
       await fetchFileBlob()
     }
   } catch (err) {

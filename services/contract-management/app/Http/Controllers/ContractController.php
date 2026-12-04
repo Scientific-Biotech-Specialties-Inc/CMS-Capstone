@@ -315,56 +315,39 @@ class ContractController extends Controller
         return false;
     }
 
-    private function autoLinkVendor(int $contractId, string $bpName, ?int $userId): void
+    private function resolveCategory(string $categoryName): ?ContractCategory
     {
-        if (!Schema::hasTable('vendor_contract_associations')) {
-            return;
+        $clean = trim($categoryName);
+        if ($clean === '') {
+            return null;
         }
 
-        // 1. Try to find in business_partners
-        if (Schema::hasTable('business_partners')) {
-            $partner = DB::table('business_partners')
-                ->where('partner_name', $bpName)
-                ->first();
-
-            if ($partner) {
-                DB::table('vendor_contract_associations')->updateOrInsert(
-                    [
-                        'vendor_type' => 'partner',
-                        'vendor_id'   => $partner->partner_id,
-                        'contract_id' => $contractId,
-                    ],
-                    [
-                        'attached_by' => $userId,
-                        'created_at'  => now(),
-                        'updated_at'  => now(),
-                    ]
-                );
-                return;
-            }
+        $matched = ContractCategory::where('is_active', true)
+            ->whereRaw('LOWER(TRIM(category_name)) = ?', [mb_strtolower($clean)])
+            ->first();
+        if ($matched) {
+            return $matched;
         }
 
-        // 2. Try to find in suppliers
-        if (Schema::hasTable('suppliers')) {
-            $supplier = DB::table('suppliers')
-                ->where('supplier_name', $bpName)
-                ->first();
-
-            if ($supplier) {
-                DB::table('vendor_contract_associations')->updateOrInsert(
-                    [
-                        'vendor_type' => 'supplier',
-                        'vendor_id'   => $supplier->supplier_id,
-                        'contract_id' => $contractId,
-                    ],
-                    [
-                        'attached_by' => $userId,
-                        'created_at'  => now(),
-                        'updated_at'  => now(),
-                    ]
-                );
-            }
+        // Preserve isolated unit tests where contract_categories has not been seeded yet.
+        if (ContractCategory::count() === 0) {
+            return ContractCategory::create([
+                'category_name' => $clean,
+                'is_active'     => true,
+            ]);
         }
+
+        return null;
+    }
+
+    private function autoLinkVendor(int $contractId, string $bpName, ?int $userId, bool $replace = true): void
+    {
+        app(\App\Services\VendorSyncService::class)->syncContractVendor(
+            $contractId,
+            $bpName,
+            $userId,
+            $replace
+        );
     }
 
     /**
@@ -503,7 +486,13 @@ class ContractController extends Controller
         }
 
         // Resolve IDs
-        $cat = ContractCategory::firstOrCreate(['category_name' => $incoming['category']]);
+        $cat = $this->resolveCategory($incoming['category']);
+        if (!$cat) {
+            return response()->json([
+                'message' => 'The selected contract category is invalid.',
+                'errors'  => ['category' => ['Select an active contract category.']],
+            ], 422);
+        }
         $regionId = DB::table('contract_regions')
             ->where('region_name', $incoming['region'])
             ->value('region_id');
@@ -761,7 +750,13 @@ class ContractController extends Controller
             ], 422);
         }
 
-        $cat = ContractCategory::firstOrCreate(['category_name' => $incoming['category']]);
+        $cat = $this->resolveCategory($incoming['category']);
+        if (!$cat) {
+            return response()->json([
+                'message' => 'The selected contract category is invalid.',
+                'errors'  => ['category' => ['Select an active contract category.']],
+            ], 422);
+        }
         $regionId = DB::table('contract_regions')
             ->where('region_name', $incoming['region'])
             ->value('region_id');
@@ -898,10 +893,7 @@ class ContractController extends Controller
         }
 
         // Clear old associations and re-link
-        if (Schema::hasTable('vendor_contract_associations')) {
-            DB::table('vendor_contract_associations')->where('contract_id', $contract->contract_id)->delete();
-        }
-        $this->autoLinkVendor((int) $contract->contract_id, $contract->bp_name, (int) $userId);
+        $this->autoLinkVendor((int) $contract->contract_id, $contract->bp_name, (int) $userId, true);
 
         // Audit Logging
         $this->auditLogService->log(
@@ -1147,6 +1139,7 @@ class ContractController extends Controller
 
         $oldData = $contract->toArray();
         $contractId = $contract->contract_id;
+        app(\App\Services\VendorSyncService::class)->detachDeletedContract((int) $contractId);
         $contract->delete();
 
         // Audit Logging

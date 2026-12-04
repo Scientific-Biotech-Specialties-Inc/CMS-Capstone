@@ -1309,6 +1309,7 @@ const activeSnapForDiff = computed(() => {
       :draft-url="documentUrl(currentExecution.draft_document_id)"
       @close="activeExecutionAction = null"
       @saved="onExecutionActionSaved"
+      @refresh="refreshExecution"
     />
 
     <RejectionReasonModal

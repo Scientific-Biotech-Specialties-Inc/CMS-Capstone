@@ -243,6 +243,63 @@ final class ContractExecutionTest extends TestCase
         $this->stageAction('admin', 'pause', 'SBSI Review', ['reason' => 'Admin cannot pause'])->assertForbidden();
     }
 
+    public function test_reviewer_can_inspect_pending_execution_document_before_confirming(): void
+    {
+        $submission = $this->stageAction('owner', 'submit', 'SBSI Review')->assertOk()->json('data.id');
+
+        $this->withHeaders(['Authorization' => 'Bearer manager', 'Accept' => 'application/json'])
+            ->get('/api/contracts/'.$this->contract->getKey().'/execution')
+            ->assertOk()
+            ->assertJsonPath('data.pending.review_document_id', $this->draft)
+            ->assertJsonPath('data.pending.document_type', 'pdf');
+
+        $this->stageAction('manager', 'confirm', 'SBSI Review', ['submission_id' => $submission])->assertOk();
+
+        $this->ownerPermissions = [ContractExecutionPolicy::BYPASS];
+        $this->stageAction('owner', 'submit', 'Client Review')->assertOk();
+
+        $signed = $this->stageAction('owner', 'submit', 'For Signing', [
+            'method' => 'scanned_upload',
+            'file' => $this->pdf(),
+        ])->assertOk()->json('data');
+
+        $pendingDocId = (string) $signed['document_id'];
+
+        $this->withHeaders(['Authorization' => 'Bearer ceo', 'Accept' => 'application/json'])
+            ->get('/api/contracts/'.$this->contract->getKey().'/execution')
+            ->assertOk()
+            ->assertJsonPath('data.pending.review_document_id', $pendingDocId)
+            ->assertJsonPath('data.pending.document_category', 'signed')
+            ->assertJsonPath('data.pending.document_name', 'contract.pdf');
+
+        $this->withHeaders(['Authorization' => 'Bearer ceo', 'Accept' => 'application/json'])
+            ->get("/api/documents/{$pendingDocId}")
+            ->assertOk()
+            ->assertJsonPath('data.document_id', $pendingDocId)
+            ->assertJsonPath('data.doc_category', 'signed');
+
+        $this->withHeaders(['Authorization' => 'Bearer ceo'])
+            ->get("/api/documents/{$pendingDocId}/file")
+            ->assertOk();
+    }
+
+    public function test_execution_submit_succeeds_even_if_notification_dispatch_fails(): void
+    {
+        Bus::fake([SyncContractToMeilisearch::class]);
+        Http::fake([
+            '*/internal/verify-token' => Http::response([
+                'valid' => true,
+                'user' => ['id' => 42, 'role' => 'Custom Sales', 'department' => 'Sales & Marketing', 'permissions' => ['cms.contracts.view']],
+            ]),
+            '*/internal/users-by-roles*' => Http::response(['data' => [['id' => 43, 'role' => 'Manager']]]),
+            '*/internal/push' => Http::response(['message' => 'Gateway timeout'], 504),
+        ]);
+
+        $this->stageAction('owner', 'submit', 'SBSI Review')
+            ->assertOk()
+            ->assertJsonPath('data.state', 'pending');
+    }
+
     private function stageAction(string $token, string $action, string $stage, array $payload = []): TestResponse
     {
         return $this->withHeaders(['Authorization' => "Bearer {$token}", 'Accept' => 'application/json'])

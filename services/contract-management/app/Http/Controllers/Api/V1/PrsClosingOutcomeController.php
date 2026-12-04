@@ -14,6 +14,7 @@ use App\Models\Product;
 use App\Services\AuditLogService;
 use App\Services\NotificationService;
 use App\Services\PrsContractStatusMapper;
+use App\Services\VendorSyncService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -427,6 +428,13 @@ final class PrsClosingOutcomeController
             'start_date'         => $validated['start_date'] ?? now()->toDateString(),
             'end_date'           => $validated['end_date'] ?? now()->addYear()->toDateString(),
         ]);
+
+        app(VendorSyncService::class)->syncContractVendor(
+            (int) $contract->contract_id,
+            $institution['institution_name'],
+            null,
+            true
+        );
 
         $auditLog->log(
             'created_from_prs',

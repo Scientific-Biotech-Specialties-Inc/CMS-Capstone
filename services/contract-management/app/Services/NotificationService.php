@@ -35,7 +35,7 @@ class NotificationService
                 $payload['target_user_id'] = $targetUserId;
             }
 
-            $response = Http::withHeaders([
+            $response = Http::connectTimeout(3)->timeout(8)->withHeaders([
                 'Accept'            => 'application/json',
                 'X-Internal-Secret' => $this->secret,
             ])->post("{$this->baseUrl}/internal/push", $payload);
