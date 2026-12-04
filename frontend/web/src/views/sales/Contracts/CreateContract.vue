@@ -179,14 +179,6 @@ watch(() => form.serialNo, () => { serverErrors.serialNo = '' })
 watch(() => form.itemCode, () => { serverErrors.itemCode = '' })
 watch(() => form.sbuNumber, () => { serverErrors.sbuNumber = '' })
 
-const existingSerialNumbers = computed(() => {
-  return new Set(
-    (cacheState.contracts || [])
-      .map(c => c.serialNo?.trim().toLowerCase())
-      .filter(Boolean)
-  )
-})
-
 const isVerifiedPartner = computed(() => {
   const name = String(form.businessPartner || '').trim().toLowerCase()
   if (!name) return false
@@ -212,8 +204,6 @@ const errors = computed(() => ({
     ? 'Serial number is required.'
     : touched.serialNo && !/^SN-\d{4}-\d{4}$/.test(String(form.serialNo || '').trim())
     ? 'Serial number must be in the format SN-YYYY-xxxx (e.g., SN-2024-0041).'
-    : touched.serialNo && existingSerialNumbers.value.has(String(form.serialNo || '').trim().toLowerCase())
-    ? 'This serial number is already registered in an existing contract.'
     : serverErrors.serialNo || '',
   sbuNumber:       touched.sbuNumber       && !String(form.sbuNumber || '').trim()
     ? 'SBU number is required.'
@@ -315,7 +305,6 @@ function isValid() {
     String(form.itemCode || '').trim() && /^ITM-\d{4}$/.test(String(form.itemCode || '').trim()) &&
     String(form.description || '').trim() &&
     String(form.serialNo || '').trim() && /^SN-\d{4}-\d{4}$/.test(String(form.serialNo || '').trim()) &&
-    !existingSerialNumbers.value.has(String(form.serialNo || '').trim().toLowerCase()) &&
     String(form.sbuNumber || '').trim() && /^SBU-\d{3}$/.test(String(form.sbuNumber || '').trim()) &&
     form.sbsiBranch &&
     form.equipmentItems.length > 0 &&
