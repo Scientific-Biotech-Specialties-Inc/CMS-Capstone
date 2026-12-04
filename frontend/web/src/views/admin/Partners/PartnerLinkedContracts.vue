@@ -16,6 +16,7 @@ const badgeLabels: Record<LinkedContract['engagementStatus'], string> = {
   active: 'Active',
   expiring: 'Expiring',
   expired: 'Expired',
+  inactive: 'Inactive',
 }
 </script>
 
