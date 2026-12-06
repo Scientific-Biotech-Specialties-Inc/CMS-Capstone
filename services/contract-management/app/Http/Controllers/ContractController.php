@@ -1525,6 +1525,10 @@ class ContractController extends Controller
      */
     public function notifyResponsibleRole(Request $request, $id)
     {
+        $validated = $request->validate([
+            'remark' => 'nullable|string|max:500',
+        ]);
+
         $contract = Contract::where('contract_code', $id)
             ->orWhere('contract_id', is_numeric($id) ? (int) $id : 0)
             ->firstOrFail();
@@ -1545,6 +1549,7 @@ class ContractController extends Controller
         if (empty($userName)) {
             $userName = $authUser['username'] ?? 'An Employee';
         }
+        $remark = trim((string) ($validated['remark'] ?? ''));
 
         $instance = ApprovalInstance::where('contract_id', $contract->contract_id)
             ->whereIn('status', ['in_progress', 'revisions_required'])
@@ -1574,6 +1579,10 @@ class ContractController extends Controller
             $successMessage = 'Manager notified successfully.';
         }
 
+        if ($remark !== '') {
+            $message .= " Note from {$userName}: \"{$remark}\"";
+        }
+
         try {
             app(\App\Services\NotificationService::class)->push(
                 (int) $contract->contract_id,
@@ -1586,7 +1595,25 @@ class ContractController extends Controller
             return response()->json(['message' => 'Failed to notify responsible role.'], 500);
         }
 
-        return response()->json(['message' => $successMessage, 'count' => $contract->notify_manager_count, 'targetRoles' => $targetRolesStr]);
+        app(\App\Services\AuditLogService::class)->log(
+            'approval_step_nudged',
+            'Contract',
+            (int) $contract->contract_id,
+            $request->get('auth_id') ? (int) $request->get('auth_id') : null,
+            [],
+            [
+                'target_roles' => $targetRolesStr,
+                'remark'       => $remark !== '' ? $remark : null,
+                'count'        => $contract->notify_manager_count,
+            ]
+        );
+
+        return response()->json([
+            'message'     => $successMessage,
+            'count'       => $contract->notify_manager_count,
+            'targetRoles' => $targetRolesStr,
+            'remark'      => $remark !== '' ? $remark : null,
+        ]);
     }
 
     /**

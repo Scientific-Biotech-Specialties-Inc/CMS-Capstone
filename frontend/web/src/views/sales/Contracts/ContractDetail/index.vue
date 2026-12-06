@@ -21,6 +21,7 @@ import ContractDocumentsSection   from './ContractDocumentsSection.vue'
 import ContractExecutionSection   from './ContractExecutionSection.vue'
 import InternalApprovalActions    from './InternalApprovalActions.vue'
 import ApprovalEscalationBar      from './ApprovalEscalationBar.vue'
+import NudgeApproverDialog        from './NudgeApproverDialog.vue'
 import SermsExpenseSummarySection from '@/components/shared/SermsExpenseSummarySection.vue'
 import VersionHistoryDrawer     from './VersionHistoryDrawer.vue'
 import ConfirmationDialog       from '@/components/shared/ConfirmationDialog.vue'
@@ -918,15 +919,22 @@ async function confirmSaveEdit() {
   }
 }
 
-async function handleNotifyStep() {
+const showNudgeDialog = ref(false)
+const sendingNudge = ref(false)
+
+async function handleNotifyStep(remark: string) {
+  if (sendingNudge.value) return
+  sendingNudge.value = true
   try {
     const endpoint = isEngineRouted.value ? 'notify-step' : 'notify-manager'
     const res = await fetch(`${apiBase}/contracts/${id}/${endpoint}`, {
       method: 'POST',
       headers: {
         'Accept': 'application/json',
+        'Content-Type': 'application/json',
         'Authorization': `Bearer ${authState.token}`,
       },
+      body: JSON.stringify(remark ? { remark } : {}),
     })
     const data = await res.json()
     if (!res.ok) {
@@ -937,10 +945,13 @@ async function handleNotifyStep() {
       }
       return
     }
+    showNudgeDialog.value = false
     const targetDesc = data.targetRoles ?? 'Manager'
     success('Notified', data.message ?? `${targetDesc} has been notified.`)
   } catch {
     error('Network error', 'Could not reach the server.')
+  } finally {
+    sendingNudge.value = false
   }
 }
 
@@ -1208,7 +1219,7 @@ const activeSnapForDiff = computed(() => {
         @open-history="openHistoryDrawer"
         @save="triggerSaveEdit"
         @cancel="cancelEdit"
-        @notify-step="handleNotifyStep"
+        @notify-step="showNudgeDialog = true"
         @submit-draft="triggerSubmitDraft"
         @generate-contract="handleGenerateFromDraft"
         @approve="triggerApprove"
@@ -1345,6 +1356,14 @@ const activeSnapForDiff = computed(() => {
       :risk-level="gateState?.riskLevel ?? null"
       :saving="highRiskSaving"
       @submit="handleHighRiskDecision"
+    />
+
+    <NudgeApproverDialog
+      v-model:open="showNudgeDialog"
+      :nudge-label="nudgeLabel"
+      :target-roles="currentStepRoles"
+      :sending="sendingNudge"
+      @confirm="handleNotifyStep"
     />
 
     <VersionHistoryDrawer
