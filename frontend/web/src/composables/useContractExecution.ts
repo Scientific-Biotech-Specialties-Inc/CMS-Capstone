@@ -11,6 +11,11 @@ export interface ExecutionEvent {
   state: 'recorded' | 'pending' | 'confirmed' | 'returned' | 'superseded'
   document_id: string | null
   draft_document_id: string | null
+  review_document_id?: string | null
+  document_name?: string | null
+  document_type?: string | null
+  document_size?: number | null
+  document_category?: string | null
   created_at: string
   submitted_by_name?: string | null
   reviewer_roles?: string[]

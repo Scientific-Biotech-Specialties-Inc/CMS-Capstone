@@ -4,7 +4,10 @@ import SignerDetailsPanel from '../SignerDetailsPanel.vue'
 import ExecutionActionDialog from '../../ContractDetail/ExecutionActionDialog.vue'
 
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({
+    push: vi.fn(),
+    resolve: (path: string) => ({ href: `/cms${path}` }),
+  }),
   useRoute: () => ({ path: '/sales/contracts/CTR-101' }),
 }))
 
@@ -115,6 +118,110 @@ describe('ExecutionActionDialog - Sign in the Application flow', () => {
     expect(wrapper.text()).toContain('Signing Method *')
     expect(wrapper.text()).toContain('Sign in the Application')
     expect(wrapper.text()).toContain('Signed PDF Document *')
+    expect(wrapper.text()).not.toContain('Full Viewer')
+  })
+})
+
+describe('ExecutionActionDialog - Review Document Full Viewer card', () => {
+  const dialogStubs = {
+    Dialog: { template: '<div><slot /></div>' },
+    DialogContent: { template: '<div><slot /></div>' },
+    DialogHeader: { template: '<div><slot /></div>' },
+    DialogTitle: { template: '<h2><slot /></h2>' },
+    DialogDescription: { template: '<p><slot /></p>' },
+  }
+
+  const baseExecution = {
+    enabled: true,
+    stage: 'For Signing' as const,
+    paused: false,
+    awaiting_confirmation: true,
+    draft_document_id: 'draft-1',
+    pending: {
+      id: 42,
+      action: 'submit' as const,
+      stage: 'For Signing' as const,
+      state: 'pending' as const,
+      document_id: 'signed-doc-99',
+      draft_document_id: 'draft-1',
+      document_name: 'Signed_Contract.pdf',
+      document_size: 204800,
+      document_category: 'signed',
+      created_at: '2026-12-06T08:00:00Z',
+      submitted_by_name: 'Alice Sales',
+      reason: null,
+    },
+    history: [],
+    allowed: {
+      submit: false,
+      confirm: true,
+      pause: false,
+      resume: false,
+      revise: false,
+      auto_confirm: false,
+    },
+  }
+
+  it.each(['confirm', 'return'] as const)(
+    'shows Full Viewer links for both Signed Version and Unsigned Version without inline preview for %s action',
+    (action) => {
+      const wrapper = mount(ExecutionActionDialog, {
+        props: {
+          contractId: 'CTR-101',
+          action,
+          execution: baseExecution,
+          save: vi.fn(),
+          loadDraft: vi.fn(),
+          draftUrl: '',
+        },
+        global: { stubs: dialogStubs },
+      })
+
+      const fullViewerLinks = wrapper.findAll('a[target="_blank"]')
+      expect(fullViewerLinks).toHaveLength(2)
+      expect(fullViewerLinks[0]?.text()).toContain('Full Viewer')
+      expect(fullViewerLinks[0]?.attributes('href')).toBe('/cms/sales/contracts/CTR-101/documents/signed-doc-99')
+      expect(fullViewerLinks[0]?.attributes('rel')).toBe('noopener')
+      expect(fullViewerLinks[1]?.text()).toContain('Full Viewer')
+      expect(fullViewerLinks[1]?.attributes('href')).toBe('/cms/sales/contracts/CTR-101/documents/draft-1')
+      expect(fullViewerLinks[1]?.attributes('rel')).toBe('noopener')
+      expect(wrapper.text()).toContain('Signed_Contract.pdf')
+      expect(wrapper.text()).toContain('Signed Version')
+      expect(wrapper.text()).toContain('Unsigned Contract Draft')
+      expect(wrapper.text()).toContain('Unsigned Version')
+      expect(wrapper.text()).not.toContain('Preview Here')
+      expect(wrapper.find('iframe').exists()).toBe(false)
+    }
+  )
+
+  it('shows only Unsigned Version when no signed document is attached yet', () => {
+    const wrapper = mount(ExecutionActionDialog, {
+      props: {
+        contractId: 'CTR-101',
+        action: 'confirm',
+        execution: {
+          ...baseExecution,
+          stage: 'SBSI Review',
+          pending: {
+            ...baseExecution.pending,
+            stage: 'SBSI Review',
+            document_id: null,
+            document_name: null,
+            document_category: null,
+          },
+        },
+        save: vi.fn(),
+        loadDraft: vi.fn(),
+        draftUrl: '',
+      },
+      global: { stubs: dialogStubs },
+    })
+
+    const fullViewerLinks = wrapper.findAll('a[target="_blank"]')
+    expect(fullViewerLinks).toHaveLength(1)
+    expect(fullViewerLinks[0]?.attributes('href')).toBe('/cms/sales/contracts/CTR-101/documents/draft-1')
+    expect(wrapper.text()).toContain('Unsigned Version')
+    expect(wrapper.text()).not.toContain('Signed Version')
   })
 })
 

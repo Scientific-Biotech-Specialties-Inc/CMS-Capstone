@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { ClipboardCheck, Loader2, UploadCloud, AlertCircle, ArrowRight } from 'lucide-vue-next'
+import { ClipboardCheck, Loader2, UploadCloud, AlertCircle, ArrowRight, FileText, ExternalLink } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import type { ExecutionAction, ExecutionState } from '@/composables/useContractExecution'
@@ -33,6 +33,92 @@ const needsFile = computed(() => props.action === 'revise' || (props.action === 
 const eSigning = computed(() => signing.value && signingMethod.value === 'e_signature')
 const needsReason = computed(() => ['return', 'pause', 'resume'].includes(props.action))
 const uploadForm = computed(() => needsFile.value)
+const isReviewAction = computed(() => props.action === 'confirm' || props.action === 'return')
+
+interface ReviewDocumentItem {
+  id: string
+  name: string
+  badge: string
+  badgeClass: string
+  subtext: string
+  url: string
+}
+
+function formatBytes(bytes?: number | null): string {
+  if (!bytes || bytes <= 0) return ''
+  return bytes >= 1024 * 1024
+    ? `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+    : `${Math.max(1, Math.round(bytes / 1024))} KB`
+}
+
+function resolveDocumentUrl(documentId: string): string {
+  return router.resolve(`/${portal.value}/contracts/${props.contractId}/documents/${documentId}`).href
+}
+
+const reviewDocuments = computed<ReviewDocumentItem[]>(() => {
+  if (!isReviewAction.value) return []
+
+  const pending = props.execution.pending
+  const unsignedId = pending?.draft_document_id || props.execution.draft_document_id || null
+  const submittedId = pending?.review_document_id || pending?.document_id || null
+  const hasDistinctSubmitted = Boolean(submittedId && submittedId !== unsignedId)
+
+  const items: ReviewDocumentItem[] = []
+  const seen = new Set<string>()
+  const submittedSize = formatBytes(pending?.document_size)
+  const submittedMeta = [
+    submittedSize,
+    pending?.submitted_by_name ? `Submitted by ${pending.submitted_by_name}` : 'Ready for review before decision',
+  ].filter(Boolean).join(' · ')
+
+  if (submittedId && hasDistinctSubmitted) {
+    const isNotarized = pending?.document_category === 'notarized' || pending?.stage === 'Signed'
+    const badge = isNotarized ? 'Notarized Version' : 'Signed Version'
+    items.push({
+      id: submittedId,
+      name: pending?.document_name || `${badge}.pdf`,
+      badge,
+      badgeClass: isNotarized
+        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+        : 'bg-blue-50 text-brand-navy border-blue-200',
+      subtext: submittedMeta,
+      url: resolveDocumentUrl(submittedId),
+    })
+    seen.add(submittedId)
+
+    // When reviewing a notarized PDF, also surface the confirmed signed PDF if present in history
+    if (isNotarized) {
+      const signedEvent = props.execution.history.find(
+        event => event.stage === 'For Signing' && event.state === 'confirmed' && event.document_id && !seen.has(event.document_id)
+      )
+      if (signedEvent?.document_id) {
+        items.push({
+          id: signedEvent.document_id,
+          name: signedEvent.document_name || 'Signed Contract.pdf',
+          badge: 'Signed Version',
+          badgeClass: 'bg-blue-50 text-brand-navy border-blue-200',
+          subtext: 'Confirmed signed contract',
+          url: resolveDocumentUrl(signedEvent.document_id),
+        })
+        seen.add(signedEvent.document_id)
+      }
+    }
+  }
+
+  if (unsignedId && !seen.has(unsignedId)) {
+    items.push({
+      id: unsignedId,
+      name: hasDistinctSubmitted ? 'Unsigned Contract Draft' : (pending?.document_name || 'Unsigned Contract Draft'),
+      badge: 'Unsigned Version',
+      badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+      subtext: hasDistinctSubmitted ? 'Approved draft before signing' : submittedMeta,
+      url: resolveDocumentUrl(unsignedId),
+    })
+    seen.add(unsignedId)
+  }
+
+  return items
+})
 
 const fileLabel = computed(() => {
   if (signing.value) return 'Signed PDF Document'
@@ -61,7 +147,7 @@ const description = computed(() => {
       return props.execution.allowed.auto_confirm
         ? 'Submitting advances the contract to the next stage.'
         : 'The contract stays at its current stage until an eligible reviewer confirms this submission.'
-    case 'confirm': return 'Confirm this submission and advance the contract to the next stage.'
+    case 'confirm': return 'Review the attached document and confirm this submission to advance the contract to the next stage.'
     case 'return': return 'Return this submission to the owner with a reason. The contract stays at its current stage.'
     case 'pause': return 'Pause review and signing while the owner prepares a revised draft.'
     case 'resume': return 'Resume at the same stage with the existing approved draft.'
@@ -147,6 +233,48 @@ async function confirm() {
       </DialogHeader>
 
       <form class="space-y-6 mt-6" @submit.prevent="handleContinue">
+        <!-- Submitted & Unsigned Document Review Card for Confirm / Return -->
+        <div
+          v-if="isReviewAction && reviewDocuments.length"
+          class="rounded-xl border border-slate-200 bg-slate-50/70 divide-y divide-slate-200"
+        >
+          <div
+            v-for="doc in reviewDocuments"
+            :key="doc.id"
+            class="flex flex-wrap items-center justify-between gap-2 p-4"
+          >
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-white border border-slate-200 text-brand-navy">
+                <FileText class="size-4" />
+              </span>
+              <div class="min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <p class="text-xs font-semibold text-slate-800 truncate max-w-[200px]">{{ doc.name }}</p>
+                  <span
+                    class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border"
+                    :class="doc.badgeClass"
+                  >
+                    {{ doc.badge }}
+                  </span>
+                </div>
+                <p class="text-[11px] text-slate-500 font-montserrat mt-0.5">
+                  {{ doc.subtext }}
+                </p>
+              </div>
+            </div>
+
+            <a
+              :href="doc.url"
+              target="_blank"
+              rel="noopener"
+              class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-semibold text-brand-navy hover:border-brand-blue transition-colors"
+            >
+              <span>Full Viewer</span>
+              <ExternalLink class="size-3 opacity-70" />
+            </a>
+          </div>
+        </div>
+
         <!-- Signing Method Choice for For Signing stage -->
         <fieldset v-if="signing" class="space-y-2 pb-1" :disabled="submitting">
           <legend class="text-sm font-semibold text-slate-800">
