@@ -125,4 +125,35 @@ describe('useNotifications (real-time SSE)', () => {
     stopNotificationStream()
     vi.unstubAllGlobals()
   })
+
+  it('triggers subsystem sync signals and cache refresh for SERMS and PRS notifications', () => {
+    const { reimbursementSyncSeq, prsProductsSyncSeq } = useNotifications()
+
+    __testing.ingestRealtimeNotification({
+      id: '401',
+      contract_id: 88,
+      notification_type: 'serms_contract_draft',
+      message: 'SERMS created draft CTR-088.',
+      notification_date: new Date().toISOString(),
+    })
+    expect(refreshCachedInBackgroundMock).toHaveBeenCalledTimes(1)
+
+    __testing.ingestRealtimeNotification({
+      id: '402',
+      contract_id: null,
+      notification_type: 'serms_reimbursement_synced',
+      message: 'SERMS synced 1 reimbursement record(s).',
+      notification_date: new Date().toISOString(),
+    })
+    expect(reimbursementSyncSeq.value).toBe(1)
+
+    __testing.ingestRealtimeNotification({
+      id: '403',
+      contract_id: null,
+      notification_type: 'prs_products_synced',
+      message: 'PRS synced 5 product(s).',
+      notification_date: new Date().toISOString(),
+    })
+    expect(prsProductsSyncSeq.value).toBe(1)
+  })
 })

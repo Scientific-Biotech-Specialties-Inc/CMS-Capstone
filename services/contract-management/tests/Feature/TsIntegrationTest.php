@@ -111,9 +111,11 @@ class TsIntegrationTest extends TestCase
             ->assertJsonPath('meta.source_of_truth', 'CMS')
             ->assertJsonPath('data.0.equipment_uid', 'EQP-' . $approvedContract->contract_id)
             ->assertJsonPath('data.0.serial_number', 'SN-2026-0101')
+            ->assertJsonPath('data.0.item_type', 'Machine')
             ->assertJsonPath('data.0.customer_uid', 'BP-0015')
             ->assertJsonPath('data.0.sbsi_branch', 'Main Office')
             ->assertJsonPath('data.0.equipment.equipment_name', 'Sysmex XN-1000 Analyzer')
+            ->assertJsonPath('data.0.equipment.item_type', 'Machine')
             ->assertJsonPath('data.0.equipment.brand', 'Sysmex')
             ->assertJsonPath('data.0.equipment.model', 'XN-1000')
             ->assertJsonPath('data.0.equipment.serial_number', 'SN-2026-0101')
@@ -381,12 +383,211 @@ class TsIntegrationTest extends TestCase
         $this->assertSame('BC-5000', $formatted['model']);
     }
 
+    public function test_ts_webhook_and_outbound_notification_job(): void
+    {
+        config([
+            'services.ts.base_url' => 'https://sbsi.tech/api/ts',
+            'services.ts.webhook_url' => '',
+            'services.ts.outbound_key' => 'outbound-ts-key',
+        ]);
+
+        $contract = $this->seedContract([
+            'approval_status' => 'Approved',
+            'bp_name' => 'Test Partner',
+            'item_code' => 'ITM-0555',
+            'serial_number' => 'SN-TS-555',
+        ]);
+
+        Http::fake([
+            '*/internal/push' => Http::response(['status' => 'ok'], 201),
+            'https://sbsi.tech/api/ts/integrations/cms/contracts-updated' => Http::response(['ok' => true], 200),
+        ]);
+
+        $this->withHeaders(['X-Internal-Secret' => $this->tsKey])
+            ->postJson('/api/integrations/v1/ts/webhook', [
+                'event' => 'equipment.serviced',
+                'contract_id' => $contract->contract_id,
+                'serial_number' => 'SN-TS-555',
+                'message' => 'Preventive maintenance logged by TS.',
+            ])
+            ->assertStatus(202)
+            ->assertJsonPath('status', 'accepted')
+            ->assertJsonPath('contract_id', $contract->contract_id);
+
+        (new \App\Jobs\NotifyTsOfContractUpdateJob((int) $contract->contract_id, 'contract.approved'))->handle();
+
+        Http::assertSent(fn ($request) => $request->url() === 'https://sbsi.tech/api/ts/integrations/cms/contracts-updated'
+            && (int) $request['contract_id'] === (int) $contract->contract_id
+            && $request['equipment_uid'] === "EQP-{$contract->contract_id}"
+            && $request['item_type'] === 'Machine');
+    }
+
+    public function test_ts_sync_derives_item_type_for_machine_software_service_and_product_category(): void
+    {
+        $product = \App\Models\Product::create([
+            'item_code' => 'ITM-SW-1',
+            'product_name' => 'Lab Middleware Suite',
+            'sbu_number' => 'SBU-001',
+            'category' => 'Laboratory Software',
+            'is_active' => true,
+        ]);
+
+        $machine = $this->seedContract([
+            'bp_name' => 'St. Luke Medical Center',
+            'category' => 'Supply Contract',
+            'equipment_name' => 'Mindray BS-600',
+            'brand' => 'Mindray',
+            'model' => 'BS-600',
+            'serial_number' => 'SN-M-1',
+        ]);
+        $software = $this->seedContract([
+            'bp_name' => 'St. Luke Medical Center',
+            'category' => 'Supply Contract',
+            'equipment_name' => null,
+            'brand' => 'SBSI Software',
+            'model' => 'LIS-v2',
+            'serial_number' => 'SN-S-1',
+        ]);
+        $service = $this->seedContract([
+            'bp_name' => 'St. Luke Medical Center',
+            'category' => 'Service Agreement',
+            'equipment_name' => 'Sysmex Analyzer',
+            'serial_number' => 'SN-SVC-1',
+        ]);
+        $productBacked = $this->seedContract([
+            'bp_name' => 'St. Luke Medical Center',
+            'category' => 'Supply Contract',
+            'product_id' => $product->id,
+            'product_snapshot' => $product->catalogDetails(),
+            'equipment_name' => null,
+            'serial_number' => 'SN-P-1',
+        ]);
+
+        Http::fake([
+            'http://vendor-management:8000/api/internal/partners*' => Http::response([
+                'data' => [[
+                    'partner_id' => 15,
+                    'bp_code' => 'BP-0015',
+                    'partner_name' => 'St. Luke Medical Center',
+                ]],
+                'last_page' => 1,
+            ], 200),
+            'http://vendor-management:8000/api/internal/suppliers*' => Http::response([
+                'data' => [],
+                'last_page' => 1,
+            ], 200),
+        ]);
+
+        $headers = ['X-Internal-Secret' => $this->tsKey];
+
+        $sync = $this->withHeaders($headers)->getJson('/api/integrations/v1/ts/sync')->assertOk();
+        $byId = collect($sync->json('data'))->keyBy('contract_id');
+        $this->assertSame('Machine', $byId[$machine->contract_id]['item_type']);
+        $this->assertSame('Software', $byId[$software->contract_id]['item_type']);
+        $this->assertSame('Service', $byId[$service->contract_id]['item_type']);
+        $this->assertSame('Software', $byId[$productBacked->contract_id]['item_type']);
+        $this->assertSame('Laboratory Software', $byId[$productBacked->contract_id]['equipment']['product_category']);
+
+        $equip = $this->withHeaders($headers)->getJson('/api/integrations/v1/ts/equipment')->assertOk();
+        $equipById = collect($equip->json('data'))->keyBy('contract_id');
+        $this->assertSame('Service', $equipById[$service->contract_id]['item_type']);
+
+        $cust = $this->withHeaders($headers)->getJson('/api/integrations/v1/ts/customers')->assertOk();
+        $orderedById = collect($cust->json('data.0.ordered_items'))->keyBy('contract_id');
+        $this->assertSame('Machine', $orderedById[$machine->contract_id]['item_type']);
+        $this->assertSame('Software', $orderedById[$software->contract_id]['item_type']);
+        $this->assertSame('Service', $orderedById[$service->contract_id]['item_type']);
+    }
+
+    public function test_ts_endpoints_and_webhook_send_all_items_for_multi_product_contracts(): void
+    {
+        config([
+            'services.ts.webhook_url' => 'http://ts-service.test/api/integrations/cms/contracts-updated',
+            'services.ts.outbound_key' => 'ts-outbound-key',
+        ]);
+
+        $multiContract = $this->seedContract([
+            'bp_name'        => 'Chong Hua Hospital',
+            'sbsi_branch'    => 'Cebu Branch',
+            'description'    => '3 products: Analyticon CombiScreen PLUS, SBSI Blood Bank Information System (BBIS), APACOR ParaSys',
+            'equipment_name' => 'Analyticon CombiScreen PLUS',
+            'brand'          => 'Analyticon',
+            'model'          => 'CombiScreen PLUS',
+            'item_code'      => 'ITM-0035',
+            'serial_number'  => 'SN-2026-0035',
+            'equipment_items' => [
+                ['equipment_name' => 'Analyticon CombiScreen PLUS', 'brand' => 'Analyticon', 'model' => 'CombiScreen PLUS'],
+                ['equipment_name' => 'SBSI Blood Bank Information System (BBIS)', 'brand' => 'SBSI', 'model' => 'SBSI BBIS'],
+                ['equipment_name' => 'APACOR ParaSys', 'brand' => 'APACOR', 'model' => 'ParaSys'],
+            ],
+            'product_snapshot' => [
+                'products' => [
+                    ['id' => 11, 'product_name' => 'Analyticon CombiScreen PLUS', 'product_code' => 'ITM-0035', 'serial_number' => 'SN-35-1', 'brand' => 'Analyticon', 'model' => 'CombiScreen PLUS', 'category' => 'Diagnostic Equipment', 'sbu_number' => 'SBU-006'],
+                    ['id' => 12, 'product_name' => 'SBSI Blood Bank Information System (BBIS)', 'product_code' => 'ITM-0036', 'serial_number' => 'SN-35-2', 'brand' => 'SBSI', 'model' => 'SBSI BBIS', 'category' => 'Laboratory Software', 'sbu_number' => 'SBU-006'],
+                    ['id' => 13, 'product_name' => 'APACOR ParaSys', 'product_code' => 'ITM-0037', 'serial_number' => 'SN-35-3', 'brand' => 'APACOR', 'model' => 'ParaSys', 'category' => 'Diagnostic Equipment', 'sbu_number' => 'SBU-006'],
+                ],
+            ],
+        ]);
+
+        Http::fake([
+            'http://vendor-management:8000/api/internal/partners*' => Http::response([
+                'data' => [[
+                    'partner_id' => 44,
+                    'bp_code' => 'BP-0044',
+                    'partner_name' => 'Chong Hua Hospital',
+                ]],
+                'last_page' => 1,
+            ], 200),
+            'http://vendor-management:8000/api/internal/suppliers*' => Http::response(['data' => [], 'last_page' => 1], 200),
+            'http://ts-service.test/*' => Http::response(['received' => true], 200),
+        ]);
+
+        $headers = ['X-Internal-Secret' => $this->tsKey];
+
+        $sync = $this->withHeaders($headers)->getJson('/api/integrations/v1/ts/sync')->assertOk();
+        $sync->assertJsonCount(3, 'data')
+            ->assertJsonPath('meta.total', 3)
+            ->assertJsonPath('data.0.equipment_uid', 'EQP-' . $multiContract->contract_id)
+            ->assertJsonPath('data.0.item_type', 'Machine')
+            ->assertJsonPath('data.1.equipment_uid', 'EQP-' . $multiContract->contract_id . '-2')
+            ->assertJsonPath('data.1.item_type', 'Software')
+            ->assertJsonPath('data.1.equipment.equipment_name', 'SBSI Blood Bank Information System (BBIS)')
+            ->assertJsonPath('data.2.equipment_uid', 'EQP-' . $multiContract->contract_id . '-3')
+            ->assertJsonPath('data.2.equipment.item_code', 'ITM-0037');
+
+        $this->withHeaders($headers)->getJson('/api/integrations/v1/ts/equipment')
+            ->assertOk()
+            ->assertJsonCount(3, 'data')
+            ->assertJsonPath('data.2.equipment_name', 'APACOR ParaSys');
+
+        $this->withHeaders($headers)->getJson('/api/integrations/v1/ts/equipment/EQP-' . $multiContract->contract_id . '-2')
+            ->assertOk()
+            ->assertJsonPath('data.equipment_name', 'SBSI Blood Bank Information System (BBIS)')
+            ->assertJsonPath('data.item_type', 'Software');
+
+        $this->withHeaders($headers)->getJson('/api/integrations/v1/ts/customers/BP-0044')
+            ->assertOk()
+            ->assertJsonCount(1, 'data.contract_ids')
+            ->assertJsonCount(3, 'data.equipment_uids')
+            ->assertJsonCount(3, 'data.ordered_items')
+            ->assertJsonPath('data.ordered_items.1.equipment_name', 'SBSI Blood Bank Information System (BBIS)');
+
+        (new \App\Jobs\NotifyTsOfContractUpdateJob($multiContract->contract_id, 'contract.approved'))->handle();
+
+        Http::assertSent(fn ($req) => str_ends_with($req->url(), '/integrations/cms/contracts-updated')
+            && $req['items_count'] === 3
+            && count($req['equipment_items'] ?? []) === 3
+            && ($req['equipment_items'][2]['equipment_name'] ?? null) === 'APACOR ParaSys');
+    }
+
     /**
      * @param array<string, mixed> $overrides
      */
     private function seedContract(array $overrides = []): Contract
     {
-        $category = ContractCategory::firstOrCreate(['category_name' => 'Equipment Lease']);
+        $category = ContractCategory::firstOrCreate([
+            'category_name' => $overrides['category'] ?? 'Equipment Lease',
+        ]);
         $approvalStatus = ContractApprovalStatus::firstOrCreate([
             'status_name' => $overrides['approval_status'] ?? 'Approved',
         ]);
@@ -398,13 +599,16 @@ class TsIntegrationTest extends TestCase
             'region_id' => $region->region_id,
             'bp_name' => $overrides['bp_name'] ?? 'Test Partner',
             'item_code' => $overrides['item_code'] ?? 'ITM-0001',
-            'description' => 'Service and equipment contract',
+            'description' => $overrides['description'] ?? 'Service and equipment contract',
             'serial_number' => $overrides['serial_number'] ?? ('SN-2026-' . random_int(1000, 9999)),
             'sbu_number' => $overrides['sbu_number'] ?? 'SBU-001',
             'sbsi_branch' => $overrides['sbsi_branch'] ?? 'Main Office',
             'equipment_name' => $overrides['equipment_name'] ?? null,
             'brand' => $overrides['brand'] ?? 'Generic',
             'model' => $overrides['model'] ?? 'G-100',
+            'equipment_items' => $overrides['equipment_items'] ?? null,
+            'product_id' => $overrides['product_id'] ?? null,
+            'product_snapshot' => $overrides['product_snapshot'] ?? null,
             'start_date' => now()->subMonth()->toDateString(),
             'end_date' => $overrides['end_date'] ?? now()->addYear()->toDateString(),
             'created_by' => 1,

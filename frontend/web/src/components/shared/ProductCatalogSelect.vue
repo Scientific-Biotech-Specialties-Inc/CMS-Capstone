@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { Package, Search, X } from 'lucide-vue-next'
+import { computed, onMounted, ref, watch } from 'vue'
+import { AlertCircle, Package, RefreshCw, Search, X } from 'lucide-vue-next'
 import { onClickOutside } from '@vueuse/core'
 import { usePrsContractHandoff, type CatalogProduct } from '@/composables/usePrsContractHandoff'
+import { useNotifications } from '@/composables/useNotifications'
 
 const props = defineProps<{
   selectedProductId?: number
@@ -13,21 +14,25 @@ const emit = defineEmits<{
   clear: []
 }>()
 
-const { fetchCatalogProducts } = usePrsContractHandoff()
+const { fetchCatalogProducts, catalogError } = usePrsContractHandoff()
+const { prsProductsSyncSeq } = useNotifications()
 const products = ref<CatalogProduct[]>([])
 const loading = ref(false)
 const open = ref(false)
 const search = ref('')
 const containerRef = ref<HTMLElement | null>(null)
 
-onMounted(async () => {
+async function loadCatalog() {
   loading.value = true
   try {
     products.value = await fetchCatalogProducts()
   } finally {
     loading.value = false
   }
-})
+}
+
+onMounted(loadCatalog)
+watch(prsProductsSyncSeq, loadCatalog)
 
 const selectedProduct = computed(() =>
   products.value.find(p => p.productId === props.selectedProductId) ?? null
@@ -85,10 +90,31 @@ onClickOutside(containerRef, () => {
     </div>
 
     <div
+      v-if="catalogError && !loading"
+      role="status"
+      class="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900"
+    >
+      <span class="inline-flex items-center gap-1.5 font-montserrat">
+        <AlertCircle class="w-3.5 h-3.5 text-amber-600 shrink-0" />
+        {{ catalogError }}
+      </span>
+      <button
+        type="button"
+        @click="loadCatalog"
+        class="inline-flex items-center gap-1 font-semibold text-brand-navy hover:text-brand-blue transition-colors"
+      >
+        <RefreshCw class="w-3 h-3" /> Retry
+      </button>
+    </div>
+
+    <div
       v-if="open && !loading"
       class="absolute left-0 right-0 top-[calc(100%+4px)] z-50 max-h-60 overflow-y-auto bg-white border border-black/10 rounded-lg shadow-lg py-1 divide-y divide-black/[0.04]"
     >
-      <div v-if="filtered.length === 0" class="px-3.5 py-3 text-xs text-black/45">
+      <div v-if="catalogError" class="px-3.5 py-3 text-xs text-amber-800 bg-amber-50/50">
+        {{ catalogError }}
+      </div>
+      <div v-else-if="filtered.length === 0" class="px-3.5 py-3 text-xs text-black/45">
         No synced products match your search. You can still enter item details manually below.
       </div>
       <button

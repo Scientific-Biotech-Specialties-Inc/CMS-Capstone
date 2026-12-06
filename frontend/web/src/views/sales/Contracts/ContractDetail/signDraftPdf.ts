@@ -49,7 +49,14 @@ export async function signDraftPdf(
   const sideways = rotation === 90 || rotation === 270
   const viewWidth = sideways ? box.height : box.width
   const viewHeight = sideways ? box.width : box.height
-  const signature = await pdf.embedPng(signatureImage)
+
+  let signature: Awaited<ReturnType<typeof pdf.embedPng>>
+  try {
+    signature = await pdf.embedPng(signatureImage)
+  } catch {
+    throw new Error('Your signature image could not be embedded. Please clear and draw or upload a valid PNG signature.')
+  }
+
   const width = viewWidth * (placement.width ?? SIGNATURE_PAGE_WIDTH)
   const height = width * signature.height / signature.width
   if (height > viewHeight) throw new Error('This signature image is too tall for the selected page.')

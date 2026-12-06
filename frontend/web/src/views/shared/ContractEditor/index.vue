@@ -506,11 +506,6 @@ async function handleAttachToContract() {
       console.warn('Backend document upload skipped or failed, persisting locally in draft:', uploadErr)
     }
 
-    // If upload was completed, keep backend ID. If still pending or offline, mark success locally but retain file for pre-submit upload fallback
-    if (!newDoc.id) {
-      newDoc.uploadStatus = 'success'
-    }
-
     const targetContractId = draft.targetContractId
     const returnPath = draft.returnPath
     const returnEditMode = draft.returnEditMode
@@ -521,6 +516,7 @@ async function handleAttachToContract() {
         toastError('Upload Failed', newDoc.errorMessage || 'Could not upload the revised PDF for this amendment.')
         return
       }
+      newDoc.uploadStatus = 'success'
       attachAmendmentDoc(targetContractId, newDoc)
       clearDraft()
       success('Document Attached to Amendment', 'Your revised document has been added to the amendment draft.')
@@ -532,13 +528,7 @@ async function handleAttachToContract() {
       return
     }
 
-    attachDoc(newDoc)
-    setGeneratedDoc({
-      title: docTitle.value,
-      html,
-    })
-
-    if (targetContractId && !returnEditMode) {
+    if (targetContractId) {
       if (!newDoc.id) {
         toastError('Upload Failed', newDoc.errorMessage || 'Could not upload the generated PDF to the draft.')
         return
@@ -558,8 +548,28 @@ async function handleAttachToContract() {
         toastError('Attachment Error', attachData.message || 'Could not attach the generated PDF to the contract draft.')
         return
       }
+      newDoc.uploadStatus = 'success'
+      newDoc.category = 'draft'
+      newDoc.isCurrentDraft = true
+      attachDoc(newDoc)
+      setGeneratedDoc({
+        title: docTitle.value,
+        html,
+      })
       invalidateContracts()
-      clearDraft()
+      if (!returnEditMode) {
+        clearDraft()
+      }
+    } else {
+      // Create Contract flow (not yet persisted to backend): keep locally in draft until submit.
+      if (!newDoc.id) {
+        newDoc.uploadStatus = 'success'
+      }
+      attachDoc(newDoc)
+      setGeneratedDoc({
+        title: docTitle.value,
+        html,
+      })
     }
 
     success('Contract Attached', 'Document attached to contract draft.')

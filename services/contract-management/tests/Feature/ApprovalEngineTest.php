@@ -591,11 +591,19 @@ class ApprovalEngineTest extends TestCase
         $createResp = $this->withHeaders(['Authorization' => 'Bearer token'])
             ->postJson('/api/contracts', $this->createContractPayload());
         $contractId = $createResp->json('data.contract_db_id');
-        $createResp->assertCreated()->assertJsonPath('data.has_pending_approval_workflow', true);
+        $createResp->assertCreated()
+            ->assertJsonPath('data.has_pending_approval_workflow', true)
+            ->assertJsonPath('data.has_category_workflow', true);
 
-        $this->getJson('/api/contracts')->assertOk()->assertJsonPath('data.0.has_pending_approval_workflow', true);
-        $this->getJson('/api/contract-requests')->assertOk()->assertJsonPath('data.0.has_pending_approval_workflow', true);
-        $this->getJson("/api/contracts/{$contractId}")->assertOk()->assertJsonPath('data.has_pending_approval_workflow', true);
+        $this->getJson('/api/contracts')->assertOk()
+            ->assertJsonPath('data.0.has_pending_approval_workflow', true)
+            ->assertJsonPath('data.0.has_category_workflow', true);
+        $this->getJson('/api/contract-requests')->assertOk()
+            ->assertJsonPath('data.0.has_pending_approval_workflow', true)
+            ->assertJsonPath('data.0.has_category_workflow', true);
+        $this->getJson("/api/contracts/{$contractId}")->assertOk()
+            ->assertJsonPath('data.has_pending_approval_workflow', true)
+            ->assertJsonPath('data.has_category_workflow', true);
         $this->getJson("/api/contracts/{$contractId}/approval-progress")->assertOk()->assertJsonCount(1, 'data.my_tasks');
 
         $response = $this->withHeaders(['Authorization' => 'Bearer token'])
@@ -618,7 +626,9 @@ class ApprovalEngineTest extends TestCase
         $createResp = $this->withHeaders(['Authorization' => 'Bearer token'])
             ->postJson('/api/contracts', $this->createContractPayload());
         $contractId = $createResp->json('data.contract_db_id');
-        $createResp->assertCreated()->assertJsonPath('data.has_pending_approval_workflow', false);
+        $createResp->assertCreated()
+            ->assertJsonPath('data.has_pending_approval_workflow', false)
+            ->assertJsonPath('data.has_category_workflow', false);
 
         $response = $this->withHeaders(['Authorization' => 'Bearer token'])
             ->patchJson("/api/contracts/{$contractId}/status", ['approval_status' => 'Rejected', 'rejection_reason' => 'test']);

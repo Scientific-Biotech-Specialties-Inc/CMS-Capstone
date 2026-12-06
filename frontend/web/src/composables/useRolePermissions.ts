@@ -1,8 +1,22 @@
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import type { ApiRole, ApiPermission, Category } from '@/types/role'
 
-const AUTH_API = import.meta.env.VITE_AUTH_API_URL as string
+const AUTH_API = (import.meta.env.VITE_AUTH_API_URL as string | undefined) ?? ''
+const CONTRACT_API = (import.meta.env.VITE_CONTRACT_API_URL as string | undefined) ?? '/api/contract'
 const BYPASS_CONFIRMATION = 'cms.contracts.bypass_submission_confirmation'
+
+const AI_VIRTUAL_PERMISSIONS: ApiPermission[] = [
+  { id: -1, name: 'AI Risk Assessment', slug: 'cms.ai.risk_assessment', system: 'cms' },
+  { id: -2, name: 'AI Vendor Suggestions', slug: 'cms.ai.vendor_suggestions', system: 'cms' },
+  { id: -3, name: 'OCR Autofill', slug: 'cms.ai.ocr', system: 'cms' },
+  { id: -4, name: 'AI Contract Generator', slug: 'cms.ai.contract_generator', system: 'cms' },
+]
+const AI_SLUG_TO_ID: Record<string, number> = Object.fromEntries(
+  AI_VIRTUAL_PERMISSIONS.map(permission => [permission.slug, permission.id])
+)
+const AI_ID_TO_SLUG: Record<number, string> = Object.fromEntries(
+  AI_VIRTUAL_PERMISSIONS.map(permission => [permission.id, permission.slug])
+)
 
 // ── Slug → UI translation map ──────────────────────────────────────────
 // Maps each DB permission slug to the frontend category key and pill label.
@@ -77,8 +91,8 @@ function authHeaders(): HeadersInit {
   }
 }
 
-async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(`${AUTH_API}${path}`, {
+async function fetchJson<T>(baseUrl: string, path: string, options?: RequestInit): Promise<T> {
+  const res = await fetch(`${baseUrl}${path}`, {
     ...options,
     headers: { ...authHeaders(), ...options?.headers },
   })
@@ -86,6 +100,7 @@ async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
     localStorage.removeItem('user')
     localStorage.removeItem('session_id')
     localStorage.removeItem('access_token')
+    localStorage.removeItem('cms_ai_permissions')
     const returnUrl = encodeURIComponent(window.location.href)
     window.location.href = `/?redirect_uri=${returnUrl}&error=session_expired`
     throw new Error('Session expired. Redirecting to login...')
@@ -97,14 +112,43 @@ async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
   return res.json() as Promise<T>
 }
 
+function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
+  return fetchJson<T>(AUTH_API, path, options)
+}
+
+function contractApiFetch<T>(path: string, options?: RequestInit): Promise<T> {
+  return fetchJson<T>(CONTRACT_API, path, options)
+}
+
 // ── Composable ────────────────────────────────────────────────────────
 export function useRolePermissions() {
   const roles           = ref<ApiRole[]>([])
   const allPermissions  = ref<ApiPermission[]>([])
   // rolePermissionIds[roleId] = Set of permission IDs currently assigned
-  const rolePermissionIds  = ref<Record<number, Set<number>>>({})
-  const isLoading       = ref(false)
-  const error           = ref<string | null>(null)
+  const rolePermissionIds      = ref<Record<number, Set<number>>>({})
+  const savedRolePermissionIds = ref<Record<number, Set<number>>>({})
+  const aiRoleSlugs            = ref<Record<string, string[]>>({})
+  const isLoading              = ref(false)
+  const error                  = ref<string | null>(null)
+
+  function setsEqual(a?: Set<number>, b?: Set<number>): boolean {
+    if (!a && !b) return true
+    if (!a || !b || a.size !== b.size) return false
+    for (const id of a) {
+      if (!b.has(id)) return false
+    }
+    return true
+  }
+
+  const dirtyRoleIds = computed<Set<number>>(() => {
+    const dirty = new Set<number>()
+    for (const role of roles.value) {
+      if (!setsEqual(rolePermissionIds.value[role.id], savedRolePermissionIds.value[role.id])) {
+        dirty.add(role.id)
+      }
+    }
+    return dirty
+  })
 
   /** Convert a DB permission slug to its UI category key (for SLUG_UI_MAP members) */
   function slugToCategory(slug: string): string | null {
@@ -129,16 +173,14 @@ export function useRolePermissions() {
     }
     // Only keep CMS CRUD permissions that appear in the UI map
     const dbPerms = permissionsArray.filter((p: ApiPermission) => SLUG_UI_MAP[p.slug] !== undefined)
-    
-    // Inject frontend-only virtual permissions
-    const virtualPerms: ApiPermission[] = [
-      { id: -1, name: 'AI Risk Assessment', slug: 'cms.ai.risk_assessment', system: 'cms' },
-      { id: -2, name: 'AI Vendor Suggestions', slug: 'cms.ai.vendor_suggestions', system: 'cms' },
-      { id: -3, name: 'OCR Autofill', slug: 'cms.ai.ocr', system: 'cms' },
-      { id: -4, name: 'AI Contract Generator', slug: 'cms.ai.contract_generator', system: 'cms' },
-    ]
-    
-    allPermissions.value = [...dbPerms, ...virtualPerms]
+
+    allPermissions.value = [...dbPerms, ...AI_VIRTUAL_PERMISSIONS]
+  }
+
+  /** Load server-persisted AI feature permissions grouped by role name */
+  async function fetchAllAiRolePermissions() {
+    const res = await contractApiFetch<{ data?: Record<string, string[]> }>('/roles/ai-permissions')
+    aiRoleSlugs.value = res?.data ?? {}
   }
 
   /** Load permissions already assigned to a single role */
@@ -147,29 +189,28 @@ export function useRolePermissions() {
     // Filter to only include IDs that exist in allPermissions (which contains only cms slugs)
     const allowedIds = new Set(allPermissions.value.map(p => p.id))
     const validIds = ids.filter(id => allowedIds.has(id))
-    
+
     const set = new Set(validIds)
-    
-    // Read frontend-only permissions state from localStorage keyed by role name
+
     const roleName = roles.value.find(r => r.id === roleId)?.name
     if (roleName) {
-      const localSaved = localStorage.getItem(`cms_frontend_perms_${roleName}`)
-      if (localSaved) {
-        const savedIds: number[] = JSON.parse(localSaved)
-        savedIds.forEach(id => {
-          if (id < 0) {
-            set.add(id)
-          }
-        })
-      } else {
-        if (roleName === 'Sales') {
-          set.add(-3) // OCR Autofill
-          set.add(-4) // AI Contract Generator
+      const slugs = aiRoleSlugs.value[roleName] ?? []
+      for (const slug of slugs) {
+        const virtualId = AI_SLUG_TO_ID[slug]
+        if (virtualId !== undefined) {
+          set.add(virtualId)
         }
       }
     }
-    
-    rolePermissionIds.value[roleId] = set
+
+    rolePermissionIds.value = {
+      ...rolePermissionIds.value,
+      [roleId]: new Set(set),
+    }
+    savedRolePermissionIds.value = {
+      ...savedRolePermissionIds.value,
+      [roleId]: new Set(set),
+    }
   }
 
   /** Initialise: load everything in parallel */
@@ -177,7 +218,7 @@ export function useRolePermissions() {
     isLoading.value = true
     error.value = null
     try {
-      await Promise.all([fetchRoles(), fetchAllPermissions()])
+      await Promise.all([fetchRoles(), fetchAllPermissions(), fetchAllAiRolePermissions()])
       await Promise.all(roles.value.map(r => fetchRolePermissions(r.id)))
     } catch (e: any) {
       error.value = e.message ?? 'Failed to load permissions'
@@ -214,26 +255,61 @@ export function useRolePermissions() {
     }
   }
 
-  /** Persist current state for a role to the backend */
+  /** Persist current state for a role to auth-service and contract-management */
   async function saveRolePermissions(roleId: number): Promise<void> {
     const permIds = [...(rolePermissionIds.value[roleId] ?? new Set())]
 
-    const backendIds  = permIds.filter(id => id > 0)
-    const frontendIds = permIds.filter(id => id < 0)
+    const backendIds = permIds.filter(id => id > 0)
+    const aiSlugs = permIds
+      .filter(id => id < 0)
+      .map(id => AI_ID_TO_SLUG[id])
+      .filter((slug): slug is string => Boolean(slug))
 
     const roleName = roles.value.find(r => r.id === roleId)?.name
-    if (roleName) {
-      // Save frontend-only AI permissions
-      localStorage.setItem(`cms_frontend_perms_${roleName}`, JSON.stringify(frontendIds))
+
+    const [, aiRes] = await Promise.all([
+      apiFetch(`/admin/roles/${roleId}/permissions`, {
+        method: 'POST',
+        body: JSON.stringify({ permissions: backendIds }),
+      }),
+      roleName
+        ? contractApiFetch<{ data?: { permissions?: string[] } }>(
+            `/roles/${encodeURIComponent(roleName)}/ai-permissions`,
+            {
+              method: 'PUT',
+              body: JSON.stringify({ permissions: aiSlugs }),
+            }
+          )
+        : Promise.resolve(null),
+    ])
+
+    if (roleName && aiRes?.data?.permissions) {
+      aiRoleSlugs.value = {
+        ...aiRoleSlugs.value,
+        [roleName]: aiRes.data.permissions,
+      }
     }
-    
-    await apiFetch(`/admin/roles/${roleId}/permissions`, {
-      method: 'POST',
-      body: JSON.stringify({ permissions: backendIds }),
-    })
+
     // Re-sync from server so pill state and count badge always match reality
     await fetchRolePermissions(roleId)
-    rolePermissionIds.value = { ...rolePermissionIds.value }
+  }
+
+  /** Persist all roles that have unsaved permission edits */
+  async function saveDirtyRoles(): Promise<number[]> {
+    const ids = [...dirtyRoleIds.value]
+    if (ids.length === 0) return []
+    const results = await Promise.allSettled(ids.map(id => saveRolePermissions(id).then(() => id)))
+    const saved: number[] = []
+    let firstError: unknown = null
+    for (const result of results) {
+      if (result.status === 'fulfilled') {
+        saved.push(result.value)
+      } else if (!firstError) {
+        firstError = result.reason
+      }
+    }
+    if (firstError) throw firstError
+    return saved
   }
 
   /** Get the active permission IDs for a role as an array (for prop passing) */
@@ -250,6 +326,7 @@ export function useRolePermissions() {
     roles,
     allPermissions,
     rolePermissionIds,
+    dirtyRoleIds,
     isLoading,
     error,
     UI_CATEGORIES,
@@ -260,6 +337,7 @@ export function useRolePermissions() {
     togglePermission,
     toggleCategory,
     saveRolePermissions,
+    saveDirtyRoles,
     getActivePermIds,
     permIdBySlug,
     slugToCategory,

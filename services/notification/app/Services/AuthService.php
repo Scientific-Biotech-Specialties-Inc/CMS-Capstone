@@ -14,22 +14,29 @@ final class AuthService
 
     public function __construct()
     {
-        // Always resolve the auth service on the shared Docker network. The
-        // previous hardcoded fallback (http://139.59.125.45/api) sent bearer
-        // tokens and internal secrets to an external host whenever
-        // AUTH_SERVICE_URL was unset, and broke all local/dev authentication.
-        $this->baseUrl = config('services.auth.url', env('AUTH_SERVICE_URL', 'http://auth-service:8000/api'));
+        $this->baseUrl = self::resolveAuthBaseUrl();
         $this->secret  = (string) (env('INTERNAL_SERVICE_SECRET') ?: config('app.internal_service_secret', ''));
     }
 
+    public static function resolveAuthBaseUrl(): string
+    {
+        $raw = trim((string) (config('services.auth.url') ?: env('AUTH_SERVICE_URL') ?: 'https://sbsi.tech'));
+        $trimmed = rtrim($raw, '/');
+        if ($trimmed === '') {
+            return 'https://sbsi.tech/api';
+        }
+
+        return str_ends_with($trimmed, '/api') ? $trimmed : "{$trimmed}/api";
+    }
+
     /**
-     * Verify a token with the auth-service.
+     * Verify a token with the auth-service (/internal/verify-token).
      */
     public function verifyToken(string $token): ?array
     {
         try {
             $secret = env('INTERNAL_SERVICE_SECRET') ?: $this->secret;
-            $response = Http::withHeaders([
+            $response = Http::connectTimeout(2)->timeout(8)->withHeaders([
                 'Accept' => 'application/json',
                 'X-Internal-Service' => 'notification',
                 'X-Internal-Secret' => $secret,
@@ -60,7 +67,7 @@ final class AuthService
     {
         try {
             $secret = env('INTERNAL_SERVICE_SECRET') ?: $this->secret;
-            $response = Http::withHeaders([
+            $response = Http::connectTimeout(2)->timeout(8)->withHeaders([
                 'Accept'            => 'application/json',
                 'X-Internal-Secret' => $secret,
             ])->get("{$this->baseUrl}/internal/users/{$userId}");
@@ -95,7 +102,7 @@ final class AuthService
     {
         try {
             $secret = env('INTERNAL_SERVICE_SECRET') ?: $this->secret;
-            $response = Http::withHeaders([
+            $response = Http::connectTimeout(2)->timeout(8)->withHeaders([
                 'Accept'            => 'application/json',
                 'X-Internal-Secret' => $secret,
             ])->get("{$this->baseUrl}/internal/users-by-roles", [

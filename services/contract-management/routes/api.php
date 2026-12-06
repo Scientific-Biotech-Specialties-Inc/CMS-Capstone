@@ -27,6 +27,8 @@ Route::prefix('/integrations/v1')->middleware('throttle:60,1')->group(function (
         Route::get('/customers', [\App\Http\Controllers\Api\V1\TsIntegrationController::class, 'customers']);
         Route::get('/customers/{customerUid}', [\App\Http\Controllers\Api\V1\TsIntegrationController::class, 'showCustomer']);
         Route::get('/vendors', [\App\Http\Controllers\Api\V1\TsIntegrationController::class, 'customers']);
+        Route::post('/webhook', [\App\Http\Controllers\Api\V1\TsIntegrationController::class, 'receiveWebhook']);
+        Route::post('/events', [\App\Http\Controllers\Api\V1\TsIntegrationController::class, 'receiveWebhook']);
     });
 });
 
@@ -50,6 +52,13 @@ Route::middleware(['auth.internal'])->group(function () {
     });
 
     Route::get('/lookups/{type}', [LookupController::class, 'show']);
+
+    Route::get('/me/ai-permissions', [\App\Http\Controllers\RoleAiPermissionController::class, 'me']);
+    Route::middleware('role:Admin,Super Admin')->group(function () {
+        Route::get('/roles/ai-permissions', [\App\Http\Controllers\RoleAiPermissionController::class, 'index']);
+        Route::put('/roles/{roleName}/ai-permissions', [\App\Http\Controllers\RoleAiPermissionController::class, 'update'])
+            ->where('roleName', '.+');
+    });
     
     Route::get('/dashboard',           [ContractController::class, 'dashboardSummary']);
     // Contracts REST endpoints
@@ -101,6 +110,8 @@ Route::middleware(['auth.internal'])->group(function () {
         ->middleware(['permission:cms.contracts.create', 'throttle:10,1']);
 
     // Document Retrieve Route
+    Route::get('/documents/{id}', [\App\Http\Controllers\Api\V1\Documents\DownloadController::class, 'metadata'])
+        ->middleware('permission:cms.contracts.view');
     Route::get('/documents/{id}/file', [\App\Http\Controllers\Api\V1\Documents\DownloadController::class, 'show'])
         ->middleware('permission:cms.contracts.view');
     Route::get('/documents/{id}/verify', [\App\Http\Controllers\Api\V1\Documents\DownloadController::class, 'verify'])
@@ -149,6 +160,7 @@ Route::middleware(['internal.secret'])->group(function () {
     Route::get('/internal/contracts/{contractId}/documents', [\App\Http\Controllers\Api\V1\Documents\InternalDocumentController::class, 'listForContract']);
     Route::get('/internal/documents/{id}', [\App\Http\Controllers\Api\V1\Documents\InternalDocumentController::class, 'show']);
     Route::get('/internal/documents/{id}/file', [\App\Http\Controllers\Api\V1\Documents\InternalDocumentController::class, 'file']);
+    Route::get('/internal/contracts/by-ids', [\App\Http\Controllers\Api\V1\Internal\InternalVendorContractsController::class, 'byIds']);
     Route::get('/internal/contracts/{id}/owner', function (string $id) {
         $contract = \App\Models\Contract::where('contract_code', $id)
             ->orWhere('contract_id', is_numeric($id) ? (int) $id : 0)

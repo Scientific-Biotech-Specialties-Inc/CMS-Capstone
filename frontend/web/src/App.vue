@@ -51,9 +51,9 @@ onUnmounted(() => {
 
 <template>
   <div class="min-h-screen bg-gray-50">
-    <main>
+    <div class="contents">
       <router-view />
-    </main>
+    </div>
     <Toaster />
     <LoaderOverlay />
   </div>

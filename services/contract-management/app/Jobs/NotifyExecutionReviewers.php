@@ -46,7 +46,7 @@ final class NotifyExecutionReviewers implements ShouldQueue, ShouldBeUnique
             return;
         }
 
-        $authUrl = config('services.auth.url', env('AUTH_SERVICE_URL', 'http://auth-service:8000/api'));
+        $authUrl = \App\Services\AuthService::resolveAuthBaseUrl();
         $users = Http::acceptJson()->withHeaders(['X-Internal-Secret' => env('INTERNAL_SERVICE_SECRET')])
             ->timeout(10)->get("{$authUrl}/internal/users-by-roles", ['roles' => implode(',', $roleNames)])
             ->throw()->json('data', []);

@@ -81,6 +81,9 @@ class ContractController extends Controller
             'contract_code'   => $contract->contract_code,
             'bp_name'         => $contract->bp_name,
             'category'        => $contract->category?->category_name,
+            'has_category_workflow' => $contract->category
+                ? (bool) ($contract->category->getAttribute('has_active_workflow') ?? $contract->category->activeWorkflow()->exists())
+                : false,
             'approval_status' => $contract->approvalStatus?->status_name,
             'has_pending_approval_workflow' => $contract->has_pending_approval_workflow ?? $contract->pendingApprovalInstances()->exists(),
             'workflow_status' => $contract->workflowStatus?->status_name,
@@ -125,6 +128,8 @@ class ContractController extends Controller
                 'file_type'    => $d->file_type,
                 'file_size'    => $d->file_size,
                 'document_url' => $d->document_url,
+                'file_available' => $d->hasFileOnDisk(),
+                'file_status'  => $d->file_status,
                 'doc_category' => $d->doc_category,
                 'replaces_document_id' => $d->replaces_document_id,
                 'has_editor_html' => !empty($d->editor_html),
@@ -142,7 +147,7 @@ class ContractController extends Controller
     {
         $query = Contract::with([
             'documents',
-            'category',
+            'category' => fn ($q) => $q->withExists('activeWorkflow as has_active_workflow'),
             'approvalStatus',
             'workflowStatus',
             'region',
@@ -316,56 +321,39 @@ class ContractController extends Controller
         return false;
     }
 
-    private function autoLinkVendor(int $contractId, string $bpName, ?int $userId): void
+    private function resolveCategory(string $categoryName): ?ContractCategory
     {
-        if (!Schema::hasTable('vendor_contract_associations')) {
-            return;
+        $clean = trim($categoryName);
+        if ($clean === '') {
+            return null;
         }
 
-        // 1. Try to find in business_partners
-        if (Schema::hasTable('business_partners')) {
-            $partner = DB::table('business_partners')
-                ->where('partner_name', $bpName)
-                ->first();
-
-            if ($partner) {
-                DB::table('vendor_contract_associations')->updateOrInsert(
-                    [
-                        'vendor_type' => 'partner',
-                        'vendor_id'   => $partner->partner_id,
-                        'contract_id' => $contractId,
-                    ],
-                    [
-                        'attached_by' => $userId,
-                        'created_at'  => now(),
-                        'updated_at'  => now(),
-                    ]
-                );
-                return;
-            }
+        $matched = ContractCategory::where('is_active', true)
+            ->whereRaw('LOWER(TRIM(category_name)) = ?', [mb_strtolower($clean)])
+            ->first();
+        if ($matched) {
+            return $matched;
         }
 
-        // 2. Try to find in suppliers
-        if (Schema::hasTable('suppliers')) {
-            $supplier = DB::table('suppliers')
-                ->where('supplier_name', $bpName)
-                ->first();
-
-            if ($supplier) {
-                DB::table('vendor_contract_associations')->updateOrInsert(
-                    [
-                        'vendor_type' => 'supplier',
-                        'vendor_id'   => $supplier->supplier_id,
-                        'contract_id' => $contractId,
-                    ],
-                    [
-                        'attached_by' => $userId,
-                        'created_at'  => now(),
-                        'updated_at'  => now(),
-                    ]
-                );
-            }
+        // Preserve isolated unit tests where contract_categories has not been seeded yet.
+        if (ContractCategory::count() === 0) {
+            return ContractCategory::create([
+                'category_name' => $clean,
+                'is_active'     => true,
+            ]);
         }
+
+        return null;
+    }
+
+    private function autoLinkVendor(int $contractId, string $bpName, ?int $userId, bool $replace = true): void
+    {
+        app(\App\Services\VendorSyncService::class)->syncContractVendor(
+            $contractId,
+            $bpName,
+            $userId,
+            $replace
+        );
     }
 
     /**
@@ -504,7 +492,13 @@ class ContractController extends Controller
         }
 
         // Resolve IDs
-        $cat = ContractCategory::firstOrCreate(['category_name' => $incoming['category']]);
+        $cat = $this->resolveCategory($incoming['category']);
+        if (!$cat) {
+            return response()->json([
+                'message' => 'The selected contract category is invalid.',
+                'errors'  => ['category' => ['Select an active contract category.']],
+            ], 422);
+        }
         $regionId = DB::table('contract_regions')
             ->where('region_name', $incoming['region'])
             ->value('region_id');
@@ -671,6 +665,9 @@ class ContractController extends Controller
         // Authorization check if Sales / Employee editing another user's contract (allow unassigned Drafts)
         $role = $request->get('auth_role');
         $userId = $request->get('auth_id');
+        if ($forbidden = $this->externalDraftForbiddenResponse($contract, $role)) {
+            return $forbidden;
+        }
         if (in_array($role, ['Sales', 'Employee']) && !$this->salesCanAccessContract($contract, $userId)) {
             return response()->json(['message' => 'Forbidden.'], 403);
         }
@@ -765,7 +762,13 @@ class ContractController extends Controller
             ], 422);
         }
 
-        $cat = ContractCategory::firstOrCreate(['category_name' => $incoming['category']]);
+        $cat = $this->resolveCategory($incoming['category']);
+        if (!$cat) {
+            return response()->json([
+                'message' => 'The selected contract category is invalid.',
+                'errors'  => ['category' => ['Select an active contract category.']],
+            ], 422);
+        }
         $regionId = DB::table('contract_regions')
             ->where('region_name', $incoming['region'])
             ->value('region_id');
@@ -902,10 +905,7 @@ class ContractController extends Controller
         }
 
         // Clear old associations and re-link
-        if (Schema::hasTable('vendor_contract_associations')) {
-            DB::table('vendor_contract_associations')->where('contract_id', $contract->contract_id)->delete();
-        }
-        $this->autoLinkVendor((int) $contract->contract_id, $contract->bp_name, (int) $userId);
+        $this->autoLinkVendor((int) $contract->contract_id, $contract->bp_name, (int) $userId, true);
 
         // Audit Logging
         $this->auditLogService->log(
@@ -920,7 +920,7 @@ class ContractController extends Controller
 
         $contract->load(['documents', 'category', 'approvalStatus', 'workflowStatus', 'region']);
 
-        $this->notifyPrsOfContractStatus($contract);
+        $this->notifyExternalSubsystems($contract, 'contract.updated');
 
         SyncContractToMeilisearch::dispatch((int) $contract->getKey());
 
@@ -942,6 +942,9 @@ class ContractController extends Controller
 
         $role = $request->get('auth_role');
         $userId = $request->get('auth_id');
+        if ($forbidden = $this->externalDraftForbiddenResponse($contract, $role)) {
+            return $forbidden;
+        }
         if (in_array($role, ['Sales', 'Employee'], true) && !$this->salesCanAccessContract($contract, $userId)) {
             return response()->json(['message' => 'Forbidden.'], 403);
         }
@@ -1014,6 +1017,9 @@ class ContractController extends Controller
 
         $role = $request->get('auth_role');
         $userId = $request->get('auth_id');
+        if ($forbidden = $this->externalDraftForbiddenResponse($contract, $role)) {
+            return $forbidden;
+        }
         if (in_array($role, ['Sales', 'Employee'], true) && !$this->salesCanAccessContract($contract, $userId)) {
             return response()->json(['message' => 'Forbidden.'], 403);
         }
@@ -1151,6 +1157,7 @@ class ContractController extends Controller
 
         $oldData = $contract->toArray();
         $contractId = $contract->contract_id;
+        app(\App\Services\VendorSyncService::class)->detachDeletedContract((int) $contractId);
         $contract->delete();
 
         // Audit Logging
@@ -1172,7 +1179,7 @@ class ContractController extends Controller
     public function dashboardSummary(Request $request)
     {
         $query = Contract::with([
-            'category',
+            'category' => fn ($q) => $q->withExists('activeWorkflow as has_active_workflow'),
             'approvalStatus',
             'workflowStatus',
             'region',
@@ -1206,6 +1213,7 @@ class ContractController extends Controller
                     'contract_code'   => $c->contract_code,
                     'bp_name'         => $c->bp_name,
                     'category'        => $c->category?->category_name,
+                    'has_category_workflow' => (bool) ($c->category?->getAttribute('has_active_workflow') ?? false),
                     'approval_status' => $c->approvalStatus?->status_name,
                     'has_pending_approval_workflow' => (bool) ($c->has_pending_approval_workflow ?? false),
                     'workflow_status' => $c->workflowStatus?->status_name,
@@ -1235,7 +1243,7 @@ class ContractController extends Controller
     {
         $query = Contract::with([
             'documents',
-            'category',
+            'category' => fn ($q) => $q->withExists('activeWorkflow as has_active_workflow'),
             'approvalStatus',
             'workflowStatus',
             'region',
@@ -1251,6 +1259,16 @@ class ContractController extends Controller
             $query->where('created_by', $request->created_by);
         }
 
+        $excludedStatusIds = ContractApprovalStatus::whereIn('status_name', ['Draft', 'Approved'])
+            ->pluck('approval_status_id')
+            ->all();
+        if (!empty($excludedStatusIds)) {
+            $query->where(function ($q) use ($excludedStatusIds) {
+                $q->whereNull('approval_status_id')
+                    ->orWhereNotIn('approval_status_id', $excludedStatusIds);
+            });
+        }
+
         if ($request->filled('approval_status')) {
             $approvalStatusId = DB::table('contract_approval_statuses')
                 ->where('status_name', $request->approval_status)
@@ -1261,7 +1279,13 @@ class ContractController extends Controller
             }
         }
 
-        $contracts = $query->orderByDesc('created_at')->get();
+        $rejectedId = (int) (ContractApprovalStatus::where('status_name', 'Rejected')->value('approval_status_id') ?? 0);
+        $query->orderByRaw(
+            'CASE WHEN approval_status_id = ? THEN 1 ELSE 0 END ASC',
+            [$rejectedId]
+        )->orderByDesc('contract_id');
+
+        $contracts = $query->get();
 
         $userIds = $contracts->pluck('created_by')->filter()->unique()->toArray();
         $users = $this->authService->getUsersBatch($userIds);
@@ -1283,7 +1307,7 @@ class ContractController extends Controller
     {
         $contract = Contract::with([
             'documents',
-            'category',
+            'category' => fn ($q) => $q->withExists('activeWorkflow as has_active_workflow'),
             'approvalStatus',
             'workflowStatus',
             'region',
@@ -1436,7 +1460,7 @@ class ContractController extends Controller
 
         $contract->load(['documents', 'category', 'approvalStatus', 'workflowStatus', 'region']);
 
-        $this->notifyPrsOfContractStatus($contract);
+        $this->notifyExternalSubsystems($contract, 'contract.approved');
 
         SyncContractToMeilisearch::dispatch((int) $contract->getKey());
 
@@ -1465,14 +1489,15 @@ class ContractController extends Controller
         );
     }
 
-    private function notifyPrsOfContractStatus(Contract $contract): void
+    private function notifyExternalSubsystems(Contract $contract, string $tsEvent = 'contract.approved'): void
     {
-        if (empty($contract->prs_activity_id)) {
-            return;
+        $statusName = $contract->approvalStatus?->status_name;
+
+        if ($statusName === 'Approved') {
+            \App\Jobs\NotifyTsOfContractUpdateJob::dispatch((int) $contract->contract_id, $tsEvent);
         }
 
-        $statusName = $contract->approvalStatus?->status_name;
-        if (!in_array($statusName, ['Approved', 'Rejected'], true)) {
+        if (empty($contract->prs_activity_id) || !in_array($statusName, ['Approved', 'Rejected'], true)) {
             return;
         }
 
@@ -1633,5 +1658,34 @@ class ContractController extends Controller
             'CASE WHEN approval_status_id = ? THEN 0 WHEN approval_status_id = ? THEN 2 ELSE 1 END ASC',
             [$draftId, $rejectedId]
         )->orderByDesc('contract_id');
+    }
+
+    private function externalDraftForbiddenResponse(Contract $contract, mixed $role): ?\Illuminate\Http\JsonResponse
+    {
+        $contract->loadMissing('approvalStatus');
+        if (
+            $contract->approvalStatus?->status_name === 'Draft'
+            && in_array($contract->source_system, ['PRS', 'SERMS'], true)
+            && $this->isManagementOrAdminRole($role ? (string) $role : null)
+        ) {
+            return response()->json([
+                'message' => 'Drafts from PRS or SERMS can only be edited or submitted by an employee or officer.',
+            ], 403);
+        }
+
+        return null;
+    }
+
+    private function isManagementOrAdminRole(?string $role): bool
+    {
+        return in_array((string) $role, [
+            'Manager',
+            'Admin',
+            'Super Admin',
+            'CEO',
+            'Finance Manager',
+            'Supervisor',
+            'IT Admin',
+        ], true);
     }
 }

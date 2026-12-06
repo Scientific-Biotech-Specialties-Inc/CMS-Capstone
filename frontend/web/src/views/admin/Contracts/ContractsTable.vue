@@ -16,18 +16,27 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue
 } from '@/components/ui/select'
 import TablePagination from '@/components/shared/TablePagination.vue'
-import { approvalStatusBadge, workflowStatusBadge, fmtDate, contractLifecycle, formatRemainingTime } from '@/types/contract'
+import { approvalStatusBadge, fmtDate, contractLifecycle, formatRemainingTime } from '@/types/contract'
 import type { ContractWithDays, FilterTab, StatusFilter } from '@/types/contract'
 import { contractGroup, CONTRACT_GROUPS, groupCounts } from '@/utils/contractSort'
 import type { ContractGroupKey } from '@/utils/contractSort'
 import ContractLifecycleBadge from '@/components/shared/ContractLifecycleBadge.vue'
+import ContractWorkflowStatusBadge from '@/components/shared/ContractWorkflowStatusBadge.vue'
 import SourceSystemBadge from '@/components/shared/SourceSystemBadge.vue'
 import { useRiskAssessment } from '@/composables/useRiskAssessment'
 import type { RiskLevel } from '@/types/riskAssessment'
 import { severityIconColor, severityLabel } from '@/types/riskAssessment'
 
 const { fetchBulkLevels } = useRiskAssessment()
-const { hasPermission } = useAuth()
+const { hasPermission, navGroup } = useAuth()
+
+function canEditContractRow(c: ContractWithDays): boolean {
+  if (!hasPermission('cms.contracts.edit')) return false
+  if (c.approvalStatus === 'Draft' && (c.sourceSystem === 'PRS' || c.sourceSystem === 'SERMS')) {
+    return navGroup.value === 'staff'
+  }
+  return true
+}
 
 const aiRiskAssessmentVisible = computed(() => hasPermission('cms.ai.risk_assessment'))
 const riskLevels = ref<Record<string, { riskLevel: RiskLevel, findingsCount: number, status: string }>>({})
@@ -488,15 +497,12 @@ function avatarColor(name: string) {
                   :class="approvalStatusBadge[c.approvalStatus]">
                   {{ c.approvalStatus }}
                 </span>
-                <span v-if="c.workflowStatus"
-                  class="text-xs font-medium px-2.5 py-0.5 rounded-full border whitespace-nowrap w-fit"
-                  :class="workflowStatusBadge[c.workflowStatus]">
-                  {{ c.workflowStatus }}
-                </span>
-                <span v-else-if="c.approvalStatus === 'Pending'"
-                  class="text-xs font-medium px-2.5 py-0.5 rounded-full border whitespace-nowrap w-fit bg-amber-50 text-amber-700 border-amber-200/60">
-                  No Workflow
-                </span>
+                <ContractWorkflowStatusBadge
+                  :workflow-status="c.workflowStatus"
+                  :approval-status="c.approvalStatus"
+                  :has-pending-approval-workflow="c.hasPendingApprovalWorkflow"
+                  :has-category-workflow="c.hasCategoryWorkflow"
+                />
               </div>
             </TableCell>
 
@@ -526,7 +532,7 @@ function avatarColor(name: string) {
                   <DropdownMenuItem @click="emit('openDetail', c)" class="gap-2.5 text-sm cursor-pointer">
                     <Eye class="w-3.5 h-3.5 text-black/40" /> View details
                   </DropdownMenuItem>
-                  <DropdownMenuItem v-if="hasPermission('cms.contracts.edit')" @click="emit('openEdit', c)" class="gap-2.5 text-sm cursor-pointer">
+                  <DropdownMenuItem v-if="canEditContractRow(c)" @click="emit('openEdit', c)" class="gap-2.5 text-sm cursor-pointer">
                     <Pencil class="w-3.5 h-3.5 text-black/40" /> Edit contract
                   </DropdownMenuItem>
                   <DropdownMenuSeparator v-if="hasPermission('cms.contracts.delete')" />

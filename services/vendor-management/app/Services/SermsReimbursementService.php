@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Models\BusinessPartner;
+use App\Models\Supplier;
 use App\Models\VendorReimbursement;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Throwable;
 
 final class SermsReimbursementService
 {
@@ -22,7 +25,7 @@ final class SermsReimbursementService
     {
         $sermsConnected = false;
         $baseUrl = rtrim((string) config('services.serms.url'), '/');
-        $secret = (string) config('services.serms.secret');
+        $secret = (string) (config('services.serms.secret') ?: config('services.internal.secret') ?: '');
 
         $queries = [];
         $cleanTin = $tin !== null ? trim($tin) : '';
@@ -64,14 +67,82 @@ final class SermsReimbursementService
     }
 
     /**
+     * Ingests reimbursements pushed by SERMS webhook, matching active/stored
+     * Suppliers and Business Partners by normalized TIN or vendor name.
+     *
+     * @param array<int, array<string, mixed>> $items
+     * @return array{upserted: int, matched_vendors: int}
+     */
+    public function ingestFromWebhook(array $items): array
+    {
+        $suppliers = Supplier::query()->get(['supplier_id', 'supplier_name', 'tin_number']);
+        $partners = BusinessPartner::query()->get(['partner_id', 'partner_name']);
+
+        $upserted = 0;
+        $matchedVendors = [];
+
+        foreach ($items as $row) {
+            if (!is_array($row) || (int) ($row['reimbursement_id'] ?? 0) <= 0) {
+                continue;
+            }
+
+            $incomingTin = $this->normalizeTin($row['tin_number'] ?? null);
+            $incomingName = mb_strtolower(trim((string) ($row['vendor_name'] ?? '')));
+
+            foreach ($suppliers as $supplier) {
+                $tinMatch = $incomingTin !== '' && $this->normalizeTin($supplier->tin_number) === $incomingTin;
+                $nameMatch = $incomingName !== '' && mb_strtolower(trim((string) $supplier->supplier_name)) === $incomingName;
+                if ($tinMatch || $nameMatch) {
+                    $this->upsertRows('supplier', (int) $supplier->supplier_id, [$row]);
+                    $upserted++;
+                    $matchedVendors["supplier:{$supplier->supplier_id}"] = (string) $supplier->supplier_name;
+                }
+            }
+
+            foreach ($partners as $partner) {
+                $nameMatch = $incomingName !== '' && mb_strtolower(trim((string) $partner->partner_name)) === $incomingName;
+                if ($nameMatch) {
+                    $this->upsertRows('partner', (int) $partner->partner_id, [$row]);
+                    $upserted++;
+                    $matchedVendors["partner:{$partner->partner_id}"] = (string) $partner->partner_name;
+                }
+            }
+        }
+
+        if ($upserted > 0) {
+            $sampleNames = implode(', ', array_slice(array_values($matchedVendors), 0, 3));
+            try {
+                app(NotificationService::class)->push(
+                    null,
+                    'serms_reimbursement_synced',
+                    "SERMS synced {$upserted} reimbursement record(s)" . ($sampleNames !== '' ? " for {$sampleNames}." : '.'),
+                    'Employee,Sales,Manager,Admin'
+                );
+            } catch (Throwable $e) {
+                Log::warning('Notification push skipped after SERMS reimbursement webhook: ' . $e->getMessage());
+            }
+        }
+
+        return [
+            'upserted'        => $upserted,
+            'matched_vendors' => count($matchedVendors),
+        ];
+    }
+
+    private function normalizeTin(?string $tin): string
+    {
+        return preg_replace('/[^0-9]/', '', (string) $tin) ?? '';
+    }
+
+    /**
      * @param array<string, string> $query
      * @return array<int, array<string, mixed>>|null
      */
     private function fetchRows(string $baseUrl, string $secret, array $query, string $vendorType, int $vendorId): ?array
     {
         try {
-            $response = Http::connectTimeout(3)
-                ->timeout(5)
+            $response = Http::connectTimeout(5)
+                ->timeout(10)
                 ->withHeaders([
                     'Accept'            => 'application/json',
                     'X-Internal-Secret' => $secret,

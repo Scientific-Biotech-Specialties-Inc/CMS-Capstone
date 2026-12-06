@@ -5,6 +5,7 @@ import { ArrowLeft, Building2, Truck } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/composables/useToast'
 import { useVendorService } from '@/composables/useVendorService'
+import { handleTinInput, onTinKeydown } from '@/lib/validation'
 import type { AddPartnerForm, TabKey } from '@/types/partner'
 
 const router = useRouter()
@@ -249,7 +250,7 @@ async function handleSubmit() {
         <h2 class="text-xs font-semibold text-black/40 uppercase tracking-widest mb-4">Additional Information</h2>
         <div class="flex flex-col gap-1.5">
           <label class="text-xs font-semibold text-black/55 uppercase tracking-wide">TIN Number <span class="text-red-500">*</span></label>
-          <input v-model="form.tinNumber" @blur="touched.tinNumber = true" type="text" placeholder="000-000-000-000" maxlength="100"
+          <input :value="form.tinNumber" @keydown="onTinKeydown" @input="handleTinInput($event, v => form.tinNumber = v)" @blur="touched.tinNumber = true" type="text" inputmode="numeric" placeholder="000-000-000-000" maxlength="18"
             class="w-full h-9 rounded-md border bg-white px-3 text-sm placeholder:text-black/25 focus:outline-none focus:ring-2 transition"
             :class="err('tinNumber', !tinValid)" />
           <p v-if="touched.tinNumber && !form.tinNumber" class="text-xs text-red-500">TIN Number is required.</p>

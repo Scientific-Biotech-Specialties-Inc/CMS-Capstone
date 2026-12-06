@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, computed, ref, onMounted } from 'vue'
+import { reactive, computed, ref, onMounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ArrowLeft, Loader2, RefreshCw } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
@@ -22,6 +22,38 @@ const amendmentStore = useAmendmentStore()
 const { saveAmendmentDraft, restoreAmendmentDraft, clearAmendmentDraft } = useAmendmentDraft()
 
 const id = route.params.id as string
+const draftStorageKey = `cms_amend_draft_${id}`
+
+function saveDraftSession() {
+  try {
+    const serializableDocs = newDocs.value
+      .filter(d => d.uploadStatus !== 'error')
+      .map(({ file: _file, previewUrl: _url, ...rest }) => rest)
+    sessionStorage.setItem(draftStorageKey, JSON.stringify({
+      form: { ...form },
+      docs: serializableDocs,
+    }))
+  } catch { /* ignore quota errors */ }
+}
+
+function clearDraftSession() {
+  try {
+    sessionStorage.removeItem(draftStorageKey)
+  } catch { /* ignore */ }
+}
+
+function restoreDraftSession(): boolean {
+  try {
+    const raw = sessionStorage.getItem(draftStorageKey)
+    if (!raw) return false
+    const parsed = JSON.parse(raw)
+    if (parsed?.form) Object.assign(form, parsed.form)
+    if (Array.isArray(parsed?.docs)) newDocs.value = parsed.docs
+    return true
+  } catch {
+    return false
+  }
+}
 
 // Derive role prefix from current URL path
 const rolePrefix = computed(() => {
@@ -168,6 +200,7 @@ async function confirmSubmit() {
 
     await amendmentStore.createAmendment(contract.value, payload, form.reason)
     clearAmendmentDraft()
+    clearDraftSession()
 
     success('Amendment Submitted', 'Contract amendment request has been sent for review.')
     // Redirect back to the contract detail page
@@ -181,12 +214,14 @@ async function confirmSubmit() {
 
 function handleCancel() {
   clearAmendmentDraft()
+  clearDraftSession()
   router.push(`${rolePrefix.value}/contracts/${id}`)
 }
 
 function handlePreviewDoc(doc: UploadedDoc) {
   if (!doc.id) return
   saveAmendmentDraft(id, { ...form }, newDocs.value)
+  saveDraftSession()
   const role = route.path.startsWith('/admin') ? 'admin' : route.path.startsWith('/manager') ? 'manager' : 'sales'
   router.push(`/${role}/contracts/${id}/documents/${doc.id}?from=amend&docName=${encodeURIComponent(doc.name)}&docSize=${doc.size}&docType=${doc.type}&role=${role}`)
 }
@@ -196,6 +231,10 @@ function replacedDocName(doc: UploadedDoc): string {
   if (!doc.replacesDocumentId) return ''
   return existingDocs.value.find(d => d.id === doc.replacesDocumentId)?.name || 'previous document'
 }
+
+watch([() => ({ ...form }), newDocs], () => {
+  if (contract.value) saveDraftSession()
+}, { deep: true })
 
 onMounted(async () => {
   let c = (cacheState.contracts || []).find(item => item.id === id)
@@ -218,6 +257,7 @@ onMounted(async () => {
 
   if (c) {
     if (c.approvalStatus !== 'Approved') {
+      clearDraftSession()
       error('Error', 'Cannot create amendment for an unapproved contract.')
       router.push(`${rolePrefix.value}/contracts/${id}`)
       return
@@ -234,6 +274,9 @@ onMounted(async () => {
         endDate:   toDateInput(restored.form.endDate),
       })
       newDocs.value = [...restored.newDocs]
+    } else if (restoreDraftSession()) {
+      form.startDate = toDateInput(form.startDate)
+      form.endDate   = toDateInput(form.endDate)
     } else {
       Object.assign(form, {
         businessPartner: c.businessPartner,

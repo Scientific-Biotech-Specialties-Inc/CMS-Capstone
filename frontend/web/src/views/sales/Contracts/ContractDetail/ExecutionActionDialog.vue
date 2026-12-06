@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ClipboardCheck, Loader2, UploadCloud, AlertCircle, ArrowRight, FileText, ExternalLink } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import type { ExecutionAction, ExecutionState } from '@/composables/useContractExecution'
+import { useToast } from '@/composables/useToast'
+import { ExecutionSubmitError, type ExecutionAction, type ExecutionState } from '@/composables/useContractExecution'
 
 const props = defineProps<{
   contractId: string
@@ -15,9 +16,10 @@ const props = defineProps<{
   draftUrl: string
 }>()
 
-const emit = defineEmits<{ close: []; saved: [] }>()
+const emit = defineEmits<{ close: []; saved: []; refresh: [] }>()
 const router = useRouter()
 const route = useRoute()
+const { error: toastError } = useToast()
 
 const portal = computed(() => route.path.split('/')[1] || 'sales')
 const reason = ref('')
@@ -27,6 +29,11 @@ const submitting = ref(false)
 const attemptedSubmit = ref(false)
 const error = ref('')
 const operationId = crypto.randomUUID()
+
+const showInlinePreview = ref(false)
+const loadingPreview = ref(false)
+const previewError = ref('')
+const previewBlobUrl = ref('')
 
 const signing = computed(() => props.action === 'submit' && props.execution.stage === 'For Signing')
 const needsFile = computed(() => props.action === 'revise' || (props.action === 'submit' && props.execution.stage === 'Signed') || (signing.value && signingMethod.value === 'scanned_upload'))
@@ -155,6 +162,32 @@ const description = computed(() => {
   }
 })
 
+async function togglePreview() {
+  if (showInlinePreview.value) {
+    showInlinePreview.value = false
+    return
+  }
+  showInlinePreview.value = true
+  if (previewBlobUrl.value || !reviewDocumentId.value) return
+
+  loadingPreview.value = true
+  previewError.value = ''
+  try {
+    const bytes = await props.loadDraft(reviewDocumentId.value)
+    previewBlobUrl.value = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }))
+  } catch (err) {
+    previewError.value = err instanceof Error ? err.message : 'Unable to load PDF preview right now.'
+  } finally {
+    loadingPreview.value = false
+  }
+}
+
+onUnmounted(() => {
+  if (previewBlobUrl.value) {
+    URL.revokeObjectURL(previewBlobUrl.value)
+  }
+})
+
 function selectFile(value: File | null) {
   error.value = ''
   file.value = null
@@ -212,7 +245,12 @@ async function confirm() {
     await props.save(body)
     emit('saved')
   } catch (failure) {
-    error.value = failure instanceof Error ? failure.message : 'The action could not be saved.'
+    const msg = failure instanceof Error ? failure.message : 'The action could not be saved.'
+    error.value = msg
+    toastError('Submission could not be completed', msg)
+    if (failure instanceof ExecutionSubmitError && failure.status === 409) {
+      emit('refresh')
+    }
   } finally {
     submitting.value = false
   }
@@ -221,7 +259,10 @@ async function confirm() {
 
 <template>
   <Dialog :open="true" @update:open="open => { if (!open && !submitting) emit('close') }">
-    <DialogContent class="max-h-[90dvh] w-[calc(100%_-_2rem)] overflow-y-auto rounded-2xl border-0 p-6 shadow-2xl sm:p-8 font-poppins max-w-lg">
+    <DialogContent
+      class="max-h-[90dvh] w-[calc(100%_-_2rem)] overflow-y-auto rounded-2xl border-0 p-6 shadow-2xl sm:p-8 font-poppins"
+      :class="showInlinePreview ? 'max-w-3xl' : 'max-w-lg'"
+    >
       <DialogHeader :class="uploadForm ? 'text-left border-b border-slate-100 pb-5 mb-5' : 'items-center text-center pb-2'">
         <span class="inline-flex size-12 items-center justify-center rounded-full bg-brand-blue/10 text-brand-navy mb-3">
           <ClipboardCheck class="size-6" />

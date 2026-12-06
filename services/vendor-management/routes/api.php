@@ -20,10 +20,18 @@ Route::middleware(['internal.secret'])->group(function () {
     Route::get('/vendor/lookup', [\App\Http\Controllers\Api\V1\Internal\InternalVendorController::class, 'lookup']);
     Route::post('/internal/vendors/suggest', [\App\Http\Controllers\Api\V1\Internal\InternalVendorController::class, 'suggestFromSerms']);
 
+    // SERMS Integration (1.1b): Inbound webhook for real-time reimbursement ingestion.
+    Route::post('/internal/reimbursements/webhook', \App\Http\Controllers\Api\V1\VendorReimbursements\WebhookController::class);
+    Route::post('/internal/reimbursements/sync', \App\Http\Controllers\Api\V1\VendorReimbursements\WebhookController::class);
+
     // PRS Integration (2.2): Internal proxy routes for contract-management
     Route::get('/internal/prs/institutions', [\App\Http\Controllers\Api\V1\PrsInstitutionIntegrationController::class, 'institutions']);
     Route::get('/internal/prs/locations', [\App\Http\Controllers\Api\V1\PrsInstitutionIntegrationController::class, 'locations']);
     Route::post('/internal/prs/institutions/sync', [\App\Http\Controllers\Api\V1\PrsInstitutionIntegrationController::class, 'sync']);
+
+    // Contract-management <-> Vendor-management split-DB association sync
+    Route::post('/internal/vendor-contracts/sync', [\App\Http\Controllers\Api\V1\Internal\InternalVendorContractController::class, 'sync']);
+    Route::delete('/internal/vendor-contracts/{contractId}', [\App\Http\Controllers\Api\V1\Internal\InternalVendorContractController::class, 'destroyByContract']);
 });
 
 // Integration Endpoint for retrieving SBSI customer details

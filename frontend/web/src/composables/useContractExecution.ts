@@ -33,6 +33,47 @@ export interface ExecutionState {
   allowed: Record<'submit' | 'confirm' | 'pause' | 'resume' | 'revise' | 'auto_confirm', boolean>
 }
 
+export class ExecutionSubmitError extends Error {
+  status: number
+
+  constructor(message: string, status = 0) {
+    super(message)
+    this.name = 'ExecutionSubmitError'
+    this.status = status
+  }
+}
+
+function parseJsonSafe(raw: string): Record<string, unknown> | null {
+  if (!raw) return null
+  try {
+    return JSON.parse(raw) as Record<string, unknown>
+  } catch {
+    return null
+  }
+}
+
+function formatExecutionError(status: number, json: Record<string, unknown> | null): string {
+  const validation = json?.errors as Record<string, string[]> | undefined
+  const firstValidation = Object.values(validation ?? {}).flat()[0]
+  if (firstValidation) return firstValidation
+
+  const serverMessage = typeof json?.message === 'string' && json.message.trim() ? json.message.trim() : ''
+
+  if (status === 413) {
+    return 'The attached PDF exceeds the 10 MB upload limit. Please compress or split the document and try again.'
+  }
+  if (status === 409) {
+    return serverMessage || 'This contract stage or submission has changed. Refreshing the latest status now.'
+  }
+  if (status === 403) {
+    return serverMessage || 'You do not have permission to perform this execution action.'
+  }
+  if (status >= 500) {
+    return 'The server encountered a temporary error while processing your PDF submission. Please wait a moment and try again.'
+  }
+  return serverMessage || 'The execution action could not be saved.'
+}
+
 export function useContractExecution(id: string) {
   const { state: auth } = useAuth()
   const state = ref<ExecutionState | null>(null)
@@ -57,18 +98,45 @@ export function useContractExecution(id: string) {
   }
 
   async function submit(body: FormData) {
-    const response = await fetch(url, { method: 'POST', body, headers: headers() })
-    const json = await response.json()
+    let response: Response
+    try {
+      response = await fetch(url, { method: 'POST', body, headers: headers() })
+    } catch {
+      throw new ExecutionSubmitError('Unable to reach the server. Check your connection and try again.', 0)
+    }
+
+    const raw = await response.text()
+    const json = parseJsonSafe(raw)
     if (!response.ok) {
-      const validation = json.errors as Record<string, string[]> | undefined
-      throw new Error(Object.values(validation ?? {}).flat()[0] ?? json.message ?? 'The action could not be saved.')
+      throw new ExecutionSubmitError(formatExecutionError(response.status, json), response.status)
+    }
+    if (!json || !('data' in json)) {
+      throw new ExecutionSubmitError('Unexpected server response. Please refresh and verify the contract status.', response.status)
     }
     return json.data as ExecutionEvent
   }
 
   async function loadDraft(documentId: string) {
-    const response = await fetch(`${base}/documents/${encodeURIComponent(documentId)}/file`, { headers: headers() })
-    if (!response.ok) throw new Error('The approved draft could not be opened.')
+    let response: Response
+    try {
+      response = await fetch(`${base}/documents/${encodeURIComponent(documentId)}/file`, { headers: headers() })
+    } catch {
+      throw new ExecutionSubmitError('Unable to reach storage to load the PDF document.', 0)
+    }
+    if (!response.ok) {
+      const json = parseJsonSafe(await response.text())
+      const msg = typeof json?.message === 'string' ? json.message : ''
+      if (response.status === 404) {
+        throw new ExecutionSubmitError('The PDF file could not be found in storage. It may need to be re-uploaded.', 404)
+      }
+      if (response.status === 409) {
+        throw new ExecutionSubmitError(msg || 'The PDF is still being scanned for security. Try again shortly.', 409)
+      }
+      if (response.status === 403) {
+        throw new ExecutionSubmitError(msg || 'You do not have permission to open this PDF.', 403)
+      }
+      throw new ExecutionSubmitError('Unable to open the PDF document right now. Please try again.', response.status)
+    }
     return response.arrayBuffer()
   }
 

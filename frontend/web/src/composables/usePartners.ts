@@ -22,7 +22,7 @@ export function usePartners() {
   ) => {
     loading.value = true
     try {
-      const apiBase = import.meta.env.VITE_VENDOR_API_URL || 'http://localhost:8001/api'
+      const apiBase = import.meta.env.VITE_VENDOR_API_URL || '/api/vendor'
       const endpoint = type === 'partners' ? 'partners' : 'suppliers'
       const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost'
       const url = new URL(`${apiBase}/${endpoint}`, origin)
@@ -109,7 +109,7 @@ export function usePartners() {
 
   const fetchVendorContracts = async (type: TabKey, dbId: number): Promise<LinkedContract[]> => {
     try {
-      const apiBase = import.meta.env.VITE_VENDOR_API_URL || 'http://localhost:8001/api'
+      const apiBase = import.meta.env.VITE_VENDOR_API_URL || '/api/vendor'
       const endpoint = type === 'partners' ? 'partners' : 'suppliers'
       
       const res = await fetch(`${apiBase}/${endpoint}/${dbId}/contracts`, {
@@ -146,7 +146,7 @@ export function usePartners() {
   ) => {
     loading.value = true
     try {
-      const apiBase = import.meta.env.VITE_VENDOR_API_URL || 'http://localhost:8001/api'
+      const apiBase = import.meta.env.VITE_VENDOR_API_URL || '/api/vendor'
       const endpoint = type === 'partners' ? 'partners' : 'suppliers'
       
       let payload: any = {}
@@ -204,7 +204,7 @@ export function usePartners() {
   const deletePartner = async (type: TabKey, dbId: number | string) => {
     loading.value = true
     try {
-      const apiBase = import.meta.env.VITE_VENDOR_API_URL || 'http://localhost:8001/api'
+      const apiBase = import.meta.env.VITE_VENDOR_API_URL || '/api/vendor'
       const endpoint = type === 'partners' ? 'partners' : 'suppliers'
       const res = await fetch(`${apiBase}/${endpoint}/${dbId}`, {
         method: 'DELETE',
@@ -224,7 +224,7 @@ export function usePartners() {
 
   const linkContract = async (type: TabKey, dbId: number, contractId: string) => {
     try {
-      const apiBase = import.meta.env.VITE_VENDOR_API_URL || 'http://localhost:8001/api'
+      const apiBase = import.meta.env.VITE_VENDOR_API_URL || '/api/vendor'
       const endpoint = type === 'partners' ? 'partners' : 'suppliers'
       
       const res = await fetch(`${apiBase}/${endpoint}/${dbId}/contracts`, {
@@ -250,7 +250,7 @@ export function usePartners() {
 
   const detachContract = async (type: TabKey, dbId: number, contractId: string) => {
     try {
-      const apiBase = import.meta.env.VITE_VENDOR_API_URL || 'http://localhost:8001/api'
+      const apiBase = import.meta.env.VITE_VENDOR_API_URL || '/api/vendor'
       const endpoint = type === 'partners' ? 'partners' : 'suppliers'
       
       const res = await fetch(`${apiBase}/${endpoint}/${dbId}/contracts/${contractId}`, {
@@ -273,7 +273,7 @@ export function usePartners() {
 
   const fetchLinkedContractIds = async (): Promise<string[]> => {
     try {
-      const apiBase = import.meta.env.VITE_VENDOR_API_URL || 'http://localhost:8001/api'
+      const apiBase = import.meta.env.VITE_VENDOR_API_URL || '/api/vendor'
       const res = await fetch(`${apiBase}/vendor-contracts/linked-ids`, {
         headers: {
           'Authorization': `Bearer ${authState.token || ''}`,
@@ -297,7 +297,7 @@ export function usePartners() {
    * so a newly created industry can never be hidden by an active region filter.
    */
   const fetchIndustries = async (type: TabKey): Promise<string[]> => {
-    const apiBase = import.meta.env.VITE_VENDOR_API_URL || 'http://localhost:8001/api'
+    const apiBase = import.meta.env.VITE_VENDOR_API_URL || '/api/vendor'
     const endpoint = type === 'partners' ? 'partners' : 'suppliers'
     const headers = {
       'Authorization': `Bearer ${authState.token || ''}`,
@@ -358,7 +358,7 @@ export function usePartners() {
     type: TabKey,
     vendorId: number | string
   ): Promise<{ items: VendorReimbursement[]; meta: VendorReimbursementMeta }> => {
-    const apiBase = import.meta.env.VITE_VENDOR_API_URL || 'http://localhost:8001/api'
+    const apiBase = import.meta.env.VITE_VENDOR_API_URL || '/api/vendor'
     const endpoint = type === 'partners' ? 'partners' : 'suppliers'
     const res = await fetch(`${apiBase}/${endpoint}/${vendorId}/reimbursements`, {
       headers: {

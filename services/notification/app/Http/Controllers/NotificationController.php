@@ -2,11 +2,15 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\SendBroadcastExpiryEmails;
+use App\Jobs\SendContractAlertEmail;
+use App\Jobs\SendContractExpiryEmail;
 use App\Models\Notification;
 use App\Models\NotificationRead;
 use App\Services\NotificationAudienceMatcher;
 use App\Services\NotificationEventBroker;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Validator;
 
 class NotificationController extends Controller
@@ -63,7 +67,21 @@ class NotificationController extends Controller
             // OR it is a manual 'contract_status_updated' action (Approve/Reject),
             // OR the last notification was sent 7+ days ago,
             // treat it as a new notification by updating the timestamp and resetting read state.
-            if ($notification->message !== $data['message'] || in_array($data['notification_type'], ['manager_approval_request', 'contract_status_updated', 'amendment_submitted', 'amendment_approved', 'amendment_rejected']) || ($notification->notification_date && now()->diffInDays($notification->notification_date) >= 7)) {
+            $alwaysBroadcast = [
+                'manager_approval_request',
+                'contract_status_updated',
+                'amendment_submitted',
+                'amendment_approved',
+                'amendment_rejected',
+                'serms_contract_draft',
+                'serms_reimbursement_synced',
+                'prs_products_synced',
+                'prs_draft_created',
+                'prs_status_updated',
+                'ts_event_received',
+            ];
+
+            if ($notification->message !== $data['message'] || in_array($data['notification_type'], $alwaysBroadcast, true) || ($notification->notification_date && now()->diffInDays($notification->notification_date) >= 7)) {
                 $notification->update([
                     'message'           => $data['message'],
                     'notification_date' => now(),
@@ -92,28 +110,62 @@ class NotificationController extends Controller
             $this->eventBroker->publish($this->audienceMatcher->formatForBroadcast($notification));
         }
 
-        if ($notification->wasRecentlyCreated && str_starts_with($notification->notification_type, 'expiry_')) {
+        $type = (string) $notification->notification_type;
+        if (str_starts_with($type, 'expiry_')) {
             if ($notification->target_user_id !== null) {
-                \App\Jobs\SendContractExpiryEmail::dispatch(
-                    (int) $notification->target_user_id,
-                    (int) $notification->notification_id,
-                    $notification->contract_id ? (int) $notification->contract_id : null,
-                    $notification->message,
-                    $notification->notification_type
-                );
-            } else {
-                \App\Jobs\SendBroadcastExpiryEmails::dispatch(
+                if ($notification->wasRecentlyCreated) {
+                    SendContractExpiryEmail::dispatch(
+                        (int) $notification->target_user_id,
+                        (int) $notification->notification_id,
+                        $notification->contract_id ? (int) $notification->contract_id : null,
+                        $notification->message,
+                        $type
+                    )->onQueue('notification_queue');
+                }
+            } elseif (
+                $notification->wasRecentlyCreated
+                || Cache::add("expiry_broadcast_fanout:{$notification->notification_id}", true, now()->addMinutes(5))
+            ) {
+                // Re-fanout broadcast expiry alerts periodically so newly activated Managers
+                // receive existing expiry alerts while EmailSendLog prevents duplicate sends.
+                SendBroadcastExpiryEmails::dispatch(
                     $notification->target_roles,
                     (int) $notification->notification_id,
                     $notification->contract_id ? (int) $notification->contract_id : null,
                     $notification->message,
-                    $notification->notification_type
-                );
+                    $type
+                )->onQueue('notification_queue');
             }
+        } elseif ($shouldBroadcast && $this->shouldDispatchApprovalAlertEmail($type)) {
+            SendContractAlertEmail::dispatch(
+                (int) $notification->notification_id,
+                $notification->contract_id ? (int) $notification->contract_id : null,
+                (string) $notification->target_roles,
+                $notification->target_user_id !== null ? (int) $notification->target_user_id : null,
+                (string) $notification->message,
+                $type,
+                ($notification->notification_date ?? now())->toISOString(),
+            )->onQueue('notification_queue');
         }
 
         $status = $notification->wasRecentlyCreated ? 201 : 200;
         return response()->json(['data' => $notification], $status);
+    }
+
+    private function shouldDispatchApprovalAlertEmail(string $notificationType): bool
+    {
+        if (str_starts_with($notificationType, 'execution_confirmation_')) {
+            return true;
+        }
+
+        return in_array($notificationType, [
+            'manager_approval_request',
+            'sales_marketing_review',
+            'contract_status_updated',
+            'amendment_submitted',
+            'amendment_approved',
+            'amendment_rejected',
+        ], true);
     }
 
     /**
