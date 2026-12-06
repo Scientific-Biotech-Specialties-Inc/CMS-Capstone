@@ -22,6 +22,7 @@ export function useApprovalProgress() {
   // contracts — the nudge button falls back to "Notify Manager".
   const currentStepRoles = ref<string[]>([])
   const myTasks = ref<{ id: number; role_name: string }[]>([])
+  const escalatableTasks = ref<{ id: number; role_name: string; status: string; escalated_at: string | null }[]>([])
   let aborter: AbortController | null = null
 
   function apiBase(): string {
@@ -56,6 +57,7 @@ export function useApprovalProgress() {
         status.value = 'empty'
         isEngine.value = false
         currentStepRoles.value = []
+        escalatableTasks.value = []
         return
       }
 
@@ -63,6 +65,20 @@ export function useApprovalProgress() {
       status.value = 'ready'
       isEngine.value = engineActive
       currentStepRoles.value = engineActive && Array.isArray(data.current_step_roles) ? data.current_step_roles : []
+      if (engineActive && Array.isArray(data.runs) && data.runs.length > 0) {
+        const latestRun = data.runs[data.runs.length - 1]
+        escalatableTasks.value = (latestRun.groups ?? [])
+          .flatMap((g: any) => g.tasks ?? [])
+          .filter((t: any) => t.is_current && (t.status === 'pending' || t.status === 'on_hold'))
+          .map((t: any) => ({
+            id: t.id,
+            role_name: t.role_name ?? `Role #${t.auth_role_id}`,
+            status: t.status,
+            escalated_at: t.escalated_at ?? null,
+          }))
+      } else {
+        escalatableTasks.value = []
+      }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return
       error.value = err instanceof Error ? err.message : 'Failed to load approval progress.'
@@ -70,6 +86,7 @@ export function useApprovalProgress() {
       isEngine.value = false
       currentStepRoles.value = []
       myTasks.value = []
+      escalatableTasks.value = []
     }
   }
 
@@ -89,5 +106,5 @@ export function useApprovalProgress() {
     if (!response.ok) throw new Error(result.message ?? 'Approval decision could not be saved.')
   }
 
-  return { workflow, status, error, isEngine, currentStepRoles, myTasks, fetchProgress, retry, decide }
+  return { workflow, status, error, isEngine, currentStepRoles, myTasks, escalatableTasks, fetchProgress, retry, decide }
 }

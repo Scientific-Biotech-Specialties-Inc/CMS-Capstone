@@ -10,7 +10,12 @@ import ContractTypeWorkflowRow from './ContractTypeWorkflowRow.vue'
 import WorkflowDraftList from './WorkflowDraftList.vue'
 import DuplicateWorkflowDialog from './DuplicateWorkflowDialog.vue'
 import AddContractTypeDialog from './AddContractTypeDialog.vue'
+import RoleFallbacksPanel from './RoleFallbacksPanel.vue'
+import StuckApprovalsPanel from './StuckApprovalsPanel.vue'
 import ConfirmationDialog from '@/components/shared/ConfirmationDialog.vue'
+
+type WorkflowSubTab = 'workflows' | 'fallbacks' | 'coverage'
+const activeSubTab = ref<WorkflowSubTab>('workflows')
 
 const { success, error: toastError } = useToast()
 const router = useRouter()
@@ -133,11 +138,42 @@ onMounted(refresh)
           Manage internal approval and execution reviewers for each contract type.
         </p>
       </div>
-      <Button @click="showAddContractTypeDialog = true"
+      <Button v-if="activeSubTab === 'workflows'" @click="showAddContractTypeDialog = true"
         class="h-9 px-3.5 text-sm bg-brand-navy hover:bg-brand-dark text-white shadow-sm shrink-0">
         <Plus class="w-4 h-4" /> Add Contract Type
       </Button>
     </div>
+
+    <div class="flex flex-wrap items-center gap-1 bg-slate-100 rounded-xl p-1 w-fit border border-slate-200">
+      <button
+        type="button"
+        class="px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all"
+        :class="activeSubTab === 'workflows' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'"
+        @click="activeSubTab = 'workflows'"
+      >
+        Contract Workflows
+      </button>
+      <button
+        type="button"
+        class="px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all"
+        :class="activeSubTab === 'coverage' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'"
+        @click="activeSubTab = 'coverage'"
+      >
+        Stuck Approvals &amp; Coverage
+      </button>
+      <button
+        type="button"
+        class="px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all"
+        :class="activeSubTab === 'fallbacks' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'"
+        @click="activeSubTab = 'fallbacks'"
+      >
+        Role Fallbacks
+      </button>
+    </div>
+
+    <StuckApprovalsPanel v-if="activeSubTab === 'coverage'" />
+    <RoleFallbacksPanel v-else-if="activeSubTab === 'fallbacks'" />
+    <template v-else>
 
     <!-- Loading skeleton -->
     <ul v-if="loading && !contractTypes.length" aria-busy="true" aria-label="Loading approval workflows" class="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
@@ -213,5 +249,6 @@ onMounted(refresh)
       :loading="isDeactivating"
       @confirm="executeDeactivate"
     />
+    </template>
   </div>
 </template>

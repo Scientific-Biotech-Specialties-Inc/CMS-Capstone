@@ -204,4 +204,34 @@ describe('mapProgressResponse', () => {
     expect(node.roleDeleted).toBe(true)
     expect(node.roleRenamedFrom).toBeNull()
   })
+
+  it('surfaces backup override and escalation notes in node subText', () => {
+    const progress = mapProgressResponse('CNT-99', {
+      engine: true,
+      runs: [{
+        run_number: 1,
+        status: 'in_progress',
+        current_step_id: 1,
+        groups: [{
+          step_id: 1,
+          mode: 'sequential',
+          roles: [],
+          tasks: [{
+            id: 7, step_id: 1, auth_role_id: 4, role_name: 'Manager',
+            role_deleted: false, role_renamed_from: null, delegate_name: null,
+            assigned_override_user_id: 88, assigned_override_name: 'Jamie Cruz',
+            override_reason: 'Manager on leave', escalated_at: '2026-12-06T08:00:00Z',
+            escalation_reason: 'No active delegate',
+            is_current: true, status: 'pending', acted_by_user_id: null,
+            acted_via_delegation: false, acted_at: null, comment: null,
+          }],
+        }],
+      }],
+    })
+
+    const node = progress.runs[0].groups[1].nodes[0]
+    expect(node.subText).toContain('Backup assigned: Jamie Cruz')
+    expect(node.subText).toContain('Manager on leave')
+    expect(node.subText).toContain('Escalated: No active delegate')
+  })
 })

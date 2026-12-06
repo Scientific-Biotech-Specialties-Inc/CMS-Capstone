@@ -128,6 +128,15 @@ Route::middleware(['auth.internal'])->group(function () {
     Route::get('contracts/{id}/versions', [\App\Http\Controllers\ContractAmendmentController::class, 'versionHistory'])
         ->middleware('permission:cms.contracts.view');
 
+    Route::middleware('role:Admin,Super Admin')->prefix('workflows/coverage')->group(function () {
+        Route::get('/stuck-tasks',                 [\App\Http\Controllers\ApprovalCoverageController::class, 'stuckTasks']);
+        Route::get('/users',                       [\App\Http\Controllers\ApprovalCoverageController::class, 'users']);
+        Route::get('/fallbacks',                   [\App\Http\Controllers\ApprovalCoverageController::class, 'fallbacks']);
+        Route::put('/fallbacks/{authRoleId}',      [\App\Http\Controllers\ApprovalCoverageController::class, 'upsertFallback']);
+        Route::delete('/fallbacks/{authRoleId}',   [\App\Http\Controllers\ApprovalCoverageController::class, 'destroyFallback']);
+        Route::post('/proxy-delegation',           [\App\Http\Controllers\ApprovalCoverageController::class, 'createProxyDelegation']);
+    });
+
     // Dynamic Approval Workflow Engine — Workflow Builder (Phase 4).
     // Admin-only, matching the existing CMS Roles & Permissions admin page.
     Route::middleware('role:Admin')->prefix('workflows')->group(function () {
@@ -149,6 +158,12 @@ Route::middleware(['auth.internal'])->group(function () {
         ->middleware('permission:cms.contracts.view');
     Route::post('/contracts/{id}/approval-tasks/{taskId}/decision', [\App\Http\Controllers\ApprovalEngineController::class, 'decide'])
         ->middleware('permission:cms.contracts.view|cms.contracts.approve');
+    Route::post('/contracts/{id}/approval-tasks/{taskId}/escalate', [\App\Http\Controllers\ApprovalCoverageController::class, 'escalate'])
+        ->middleware('permission:cms.contracts.view');
+    Route::post('/contracts/{id}/approval-tasks/{taskId}/reassign', [\App\Http\Controllers\ApprovalCoverageController::class, 'reassign'])
+        ->middleware('role:Admin,Super Admin');
+    Route::post('/contracts/{id}/approval-tasks/{taskId}/override', [\App\Http\Controllers\ApprovalCoverageController::class, 'override'])
+        ->middleware('role:Admin,Super Admin,CEO');
 
 });
 
