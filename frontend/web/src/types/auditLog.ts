@@ -8,6 +8,7 @@ export type ActionType =
   | 'Logout'            | 'Document Uploaded'| 'Document Deleted'
   | 'Email Sent'        | 'Email Skipped'    | 'Email Failed'
   | 'profile_updated'   | 'Role_Permission_Updated' | 'permission_denied'
+  | 'Playbook Clause Updated' | 'Playbook Clause Created'
 
 export interface LogEntry {
   id: string
@@ -53,6 +54,8 @@ export const actionOptions: Array<ActionType | 'All'> = [
   'profile_updated',
   'Role_Permission_Updated',
   'permission_denied',
+  'Playbook Clause Updated',
+  'Playbook Clause Created',
 ]
 
 export const actionBadge: Record<ActionType, string> = {
@@ -83,12 +86,16 @@ export const actionBadge: Record<ActionType, string> = {
   'profile_updated':   'bg-brand-blue/8 text-brand-blue border-brand-blue/20',
   'Role_Permission_Updated': 'bg-amber-50 text-amber-700 border-amber-200',
   'permission_denied': 'bg-red-50 text-red-600 border-red-200',
+  'Playbook Clause Updated': 'bg-amber-50 text-amber-700 border-amber-200',
+  'Playbook Clause Created': 'bg-emerald-50 text-emerald-700 border-emerald-200',
 }
 
 const actionMap: Record<string, string> = {
   profile_updated: 'Profile Updated',
   Role_Permission_Updated: 'Role Permission Updated',
   permission_denied: 'Permission Denied',
+  playbook_clause_updated: 'Playbook Clause Updated',
+  playbook_clause_created: 'Playbook Clause Created',
   user_created: 'User Created',
   created: 'Created',
   updated: 'Updated',

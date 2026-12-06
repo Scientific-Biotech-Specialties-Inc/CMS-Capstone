@@ -137,6 +137,10 @@ class AuditLogController extends Controller
                 $action = 'User Updated';
             } elseif ($log->action === 'email_preferences_updated') {
                 $action = 'Settings Changed';
+            } elseif ($log->action === 'playbook_clause_updated') {
+                $action = 'Playbook Clause Updated';
+            } elseif ($log->action === 'playbook_clause_created') {
+                $action = 'Playbook Clause Created';
             }
 
             $description = '';
@@ -173,6 +177,12 @@ class AuditLogController extends Controller
                 $description = "Updated profile details for {$email}";
             } elseif ($log->action === 'email_preferences_updated') {
                 $description = "Updated email notification preferences";
+            } elseif ($log->action === 'playbook_clause_updated' || $log->action === 'playbook_clause_created') {
+                $code = $new_data['clause_code'] ?? $old_data['clause_code'] ?? "#{$log->entity_id}";
+                $title = $new_data['title'] ?? $old_data['title'] ?? '';
+                $remark = $new_data['remark'] ?? '';
+                $verb = $log->action === 'playbook_clause_created' ? 'Created' : 'Updated';
+                $description = trim("{$verb} playbook clause {$code}" . ($title !== '' ? " ({$title})" : '') . ($remark !== '' ? " — Remark: \"{$remark}\"" : ''));
             } elseif ($log->action === 'permission_denied') {
                 $reqPerm = $new_data['required_permission'] ?? 'N/A';
                 $description = "Access Denied: Lacks '{$reqPerm}' permission";

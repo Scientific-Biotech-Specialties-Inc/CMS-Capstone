@@ -69,6 +69,7 @@ class NotificationController extends Controller
             // treat it as a new notification by updating the timestamp and resetting read state.
             $alwaysBroadcast = [
                 'manager_approval_request',
+                'approval_step_nudge',
                 'contract_status_updated',
                 'amendment_submitted',
                 'amendment_approved',
@@ -160,6 +161,7 @@ class NotificationController extends Controller
 
         return in_array($notificationType, [
             'manager_approval_request',
+            'approval_step_nudge',
             'sales_marketing_review',
             'contract_status_updated',
             'amendment_submitted',

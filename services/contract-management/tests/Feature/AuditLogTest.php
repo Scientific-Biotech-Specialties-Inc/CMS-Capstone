@@ -177,4 +177,44 @@ class AuditLogTest extends TestCase
             'entity_id' => '10',
         ]);
     }
+
+    public function test_playbook_clause_internal_audit_event_is_formatted_in_cms_logs(): void
+    {
+        config(['app.internal_service_secret' => 'cms-internal-secret-key-2026']);
+        putenv('INTERNAL_SERVICE_SECRET=cms-internal-secret-key-2026');
+
+        $this->withHeaders([
+            'X-Internal-Secret' => 'cms-internal-secret-key-2026',
+        ])->postJson('/api/internal/audit-event', [
+            'action'          => 'playbook_clause_updated',
+            'entity_type'     => 'PlaybookClause',
+            'entity_id'       => 4,
+            'user_id'         => 1,
+            'user_name'       => 'Admin User',
+            'user_email'      => 'admin@sbsi.com',
+            'user_role'       => 'Super Admin',
+            'user_department' => 'IT',
+            'old_data'        => ['clause_code' => 'PAY-01', 'standard_text' => 'Net 30'],
+            'new_data'        => ['clause_code' => 'PAY-01', 'title' => 'Payment Terms', 'standard_text' => 'Net 45', 'remark' => 'Updated corporate payment terms'],
+        ])->assertOk();
+
+        Http::fake([
+            'http://auth-service:8000/api/internal/verify-token' => Http::response([
+                'valid' => true,
+                'user'  => ['id' => 1, 'email' => 'admin@sbsi.com', 'role' => 'Admin', 'permissions' => ['cms.users.view'], 'department' => 'IT'],
+            ], 200),
+            'http://auth-service:8000/api/admin/users?per_page=100' => Http::response(['data' => []], 200),
+        ]);
+
+        $res = $this->withHeaders(['Authorization' => 'Bearer admin-token'])
+            ->getJson('/api/audit-logs')
+            ->assertOk();
+
+        $entry = collect($res->json('data'))->firstWhere('entity_type', 'PlaybookClause');
+        $this->assertNotNull($entry);
+        $this->assertSame('Playbook Clause Updated', $entry['action']);
+        $this->assertSame('Super Admin', $entry['role']);
+        $this->assertStringContainsString('PAY-01', $entry['description']);
+        $this->assertStringContainsString('Updated corporate payment terms', $entry['description']);
+    }
 }
