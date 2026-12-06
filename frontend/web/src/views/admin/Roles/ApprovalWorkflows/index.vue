@@ -220,10 +220,10 @@ onDomainSync(['workflows', 'approvals'], () => {
       </Button>
     </div>
 
-    <div class="flex flex-wrap items-center gap-1 bg-slate-100 rounded-xl p-1 w-fit border border-slate-200">
+    <div class="flex items-center gap-1 bg-slate-100 rounded-xl p-1 max-w-full overflow-x-auto w-fit border border-slate-200">
       <button
         type="button"
-        class="px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all"
+        class="px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0"
         :class="activeSubTab === 'workflows' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'"
         @click="activeSubTab = 'workflows'"
       >
@@ -231,7 +231,7 @@ onDomainSync(['workflows', 'approvals'], () => {
       </button>
       <button
         type="button"
-        class="px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all"
+        class="px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0"
         :class="activeSubTab === 'coverage' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'"
         @click="activeSubTab = 'coverage'"
       >
@@ -239,7 +239,7 @@ onDomainSync(['workflows', 'approvals'], () => {
       </button>
       <button
         type="button"
-        class="px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all"
+        class="px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0"
         :class="activeSubTab === 'fallbacks' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'"
         @click="activeSubTab = 'fallbacks'"
       >

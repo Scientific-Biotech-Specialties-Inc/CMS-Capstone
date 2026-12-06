@@ -32,7 +32,10 @@ const statCards = computed(() => {
     selectedYear: props.selectedYear ?? null,
   })
 
-  const series = buildContractSparklines(props.allContracts ?? props.contracts, props.users ?? [])
+  const series = buildContractSparklines(props.contracts, props.users ?? [], {
+    timeFilter: props.timeFilter ?? 'all',
+    selectedYear: props.selectedYear ?? null,
+  })
 
   return [
     { label: 'Total Contracts', value: total, delta: contractDeltas.total, series: series.totalSeries, color: BRAND_HEX.navy, unit: 'contracts' },

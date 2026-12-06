@@ -1,8 +1,16 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { AlertTriangle, CheckCircle2, Loader2, Pencil, RefreshCw, RotateCcw, ShieldCheck, UserCheck } from 'lucide-vue-next'
+import { AlertTriangle, CheckCircle2, Loader2, MoreHorizontal, Pencil, RefreshCw, RotateCcw, ShieldCheck, UserCheck, Users } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { useToast } from '@/composables/useToast'
 import { useApprovalCoverage } from '@/composables/useApprovalCoverage'
 import { useWorkflowBuilder } from '@/composables/useWorkflowBuilder'
@@ -148,12 +156,12 @@ onMounted(refresh)
     </div>
 
     <div v-else class="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
-      <div v-for="task in stuckTasks" :key="task.task_id" class="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div class="space-y-1">
+      <div v-for="task in stuckTasks" :key="task.task_id" class="p-4 flex items-start sm:items-center justify-between gap-4">
+        <div class="min-w-0 flex-1 space-y-1">
           <div class="flex flex-wrap items-center gap-2">
-            <span class="font-semibold text-sm text-slate-800">{{ task.bp_name }}</span>
-            <span class="text-xs text-slate-400">{{ task.contract_id }}</span>
-            <span class="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold" :class="reasonBadge(task.stuck_reason).cls">
+            <span class="font-semibold text-sm text-slate-800 break-words">{{ task.bp_name }}</span>
+            <span class="text-xs font-mono text-slate-400">{{ task.contract_id }}</span>
+            <span class="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold shrink-0" :class="reasonBadge(task.stuck_reason).cls">
               <AlertTriangle class="w-3 h-3" />
               {{ reasonBadge(task.stuck_reason).label }}
             </span>
@@ -164,27 +172,46 @@ onMounted(refresh)
           </p>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2 shrink-0">
-          <Button variant="outline" size="sm" @click="openAction(task, 'reassign')">
-            <UserCheck class="w-3.5 h-3.5 mr-1" /> Reassign Task
-          </Button>
-          <Button variant="outline" size="sm" @click="openAction(task, 'proxy')">
-            Assign Proxy Role
-          </Button>
-          <Button variant="outline" size="sm" @click="restartTarget = task">
-            <RotateCcw class="w-3.5 h-3.5 mr-1" /> Restart Contract
-          </Button>
-          <Button
-            v-if="task.contract_type_id"
-            variant="outline"
-            size="sm"
-            @click="emit('editWorkflow', task.contract_type_id)"
-          >
-            <Pencil class="w-3.5 h-3.5 mr-1" /> Edit Workflow
-          </Button>
-          <Button size="sm" class="bg-brand-navy hover:bg-brand-dark text-white" @click="openAction(task, 'override')">
-            <ShieldCheck class="w-3.5 h-3.5 mr-1" /> Override
-          </Button>
+        <div class="shrink-0">
+          <DropdownMenu>
+            <DropdownMenuTrigger as-child>
+              <Button
+                variant="ghost"
+                size="icon"
+                :aria-label="`Actions for ${task.bp_name}`"
+                class="h-8 w-8 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 data-[state=open]:bg-slate-100 data-[state=open]:text-slate-900"
+              >
+                <MoreHorizontal class="w-4 h-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" class="w-48">
+              <DropdownMenuLabel class="text-xs font-semibold text-slate-400 pb-1">Actions</DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem @select="openAction(task, 'reassign')" class="gap-2.5 text-sm cursor-pointer">
+                <UserCheck class="w-4 h-4 text-slate-400" /> Reassign Task
+              </DropdownMenuItem>
+              <DropdownMenuItem @select="openAction(task, 'proxy')" class="gap-2.5 text-sm cursor-pointer">
+                <Users class="w-4 h-4 text-slate-400" /> Assign Proxy Role
+              </DropdownMenuItem>
+              <DropdownMenuItem @select="restartTarget = task" class="gap-2.5 text-sm cursor-pointer">
+                <RotateCcw class="w-4 h-4 text-slate-400" /> Restart Contract
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                v-if="task.contract_type_id"
+                @select="emit('editWorkflow', task.contract_type_id)"
+                class="gap-2.5 text-sm cursor-pointer"
+              >
+                <Pencil class="w-4 h-4 text-slate-400" /> Edit Workflow
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                @select="openAction(task, 'override')"
+                class="gap-2.5 text-sm cursor-pointer font-medium text-brand-navy focus:text-brand-navy focus:bg-brand-navy/5"
+              >
+                <ShieldCheck class="w-4 h-4 text-brand-navy" /> Override
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
     </div>

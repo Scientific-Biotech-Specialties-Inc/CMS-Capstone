@@ -30,6 +30,7 @@ const chartSeries = computed<SparkPoint[]>(() =>
 
 const x = (_: SparkPoint, i: number) => i
 const y = (d: SparkPoint) => d.value
+const yMax = computed(() => Math.max(1, ...chartSeries.value.map(d => d.value)))
 const areaColor = computed(() => `${props.color}22`)
 
 const tooltipTemplate = (d: SparkPoint) =>
@@ -50,7 +51,7 @@ const tooltipTemplate = (d: SparkPoint) =>
       <span v-if="subtitle" class="text-[11px] text-black/35 truncate">{{ subtitle }}</span>
     </div>
     <div class="h-[52px] w-full">
-      <VisXYContainer :data="chartSeries" :height="52">
+      <VisXYContainer :data="chartSeries" :height="52" :y-domain="[0, yMax]">
         <VisArea :x="x" :y="y" :color="areaColor" />
         <VisLine :x="x" :y="y" :color="color" :line-width="2" />
         <VisTooltip :horizontal-shift="12" />

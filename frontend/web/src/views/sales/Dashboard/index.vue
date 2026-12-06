@@ -66,10 +66,10 @@ const withDays = computed(() => contracts.value.map(c => ({ ...c, days: remainin
 </script>
 
 <template>
-  <div class="p-8 space-y-6">
+  <div class="p-4 sm:p-6 lg:p-8 space-y-6">
 
     <!-- Greeting header -->
-    <div class="flex items-center justify-between">
+    <div class="flex items-center justify-between flex-wrap gap-3">
       <div>
         <p class="text-xs font-semibold text-black/35 uppercase tracking-widest mb-0.5">Sales Portal</p>
         <h1 class="text-xl font-semibold text-black">{{ greeting }}, {{ userFirstName }}.</h1>
@@ -82,10 +82,10 @@ const withDays = computed(() => contracts.value.map(c => ({ ...c, days: remainin
     </div>
 
     <!-- Tabs -->
-    <div class="flex items-center gap-1 bg-black/4 rounded-xl p-1 w-fit border border-black/5">
+    <div class="flex items-center gap-1 bg-black/4 rounded-xl p-1 max-w-full overflow-x-auto w-fit border border-black/5">
       <button
         @click="activeTab = 'overview'"
-        class="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-lg transition-all"
+        class="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-lg transition-all whitespace-nowrap shrink-0"
         :class="activeTab === 'overview' ? 'bg-white text-black shadow-xs' : 'text-black/50 hover:text-black'"
       >
         <LayoutDashboard class="w-4 h-4 text-brand-navy" />
@@ -94,7 +94,7 @@ const withDays = computed(() => contracts.value.map(c => ({ ...c, days: remainin
       <button
         v-if="canUseAiInsights"
         @click="activeTab = 'diagnostic'"
-        class="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-lg transition-all"
+        class="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-lg transition-all whitespace-nowrap shrink-0"
         :class="activeTab === 'diagnostic' ? 'bg-white text-black shadow-xs' : 'text-black/50 hover:text-black'"
       >
         <Sparkles class="w-4 h-4 text-brand-blue" />
@@ -103,7 +103,7 @@ const withDays = computed(() => contracts.value.map(c => ({ ...c, days: remainin
       <button
         v-if="canUseAiInsights"
         @click="activeTab = 'predictive'"
-        class="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-lg transition-all"
+        class="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-lg transition-all whitespace-nowrap shrink-0"
         :class="activeTab === 'predictive' ? 'bg-white text-black shadow-xs' : 'text-black/50 hover:text-black'"
       >
         <TrendingUp class="w-4 h-4 text-brand-navy" />
