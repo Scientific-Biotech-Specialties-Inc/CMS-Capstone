@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { BRAND_HEX } from '@/constants/theme'
 import { computed } from 'vue'
 import { contractLifecycle } from '@/types/contract'
 import type { Contract } from '@/types/contract'
 import type { TimeFilterOption } from '@/composables/useTimeFilter'
 import { computeContractStatDeltas, computeUserStatDeltas } from '@/utils/statDelta'
-import StatDeltaPill from '@/components/shared/StatDeltaPill.vue'
+import { buildContractSparklines } from '@/utils/dashboardSeries'
+import KpiSparklineCard from '@/components/shared/KpiSparklineCard.vue'
 
 const props = defineProps<{
   contracts: (Contract & { days: number })[]
@@ -30,27 +32,28 @@ const statCards = computed(() => {
     selectedYear: props.selectedYear ?? null,
   })
 
+  const series = buildContractSparklines(props.allContracts ?? props.contracts, props.users ?? [])
+
   return [
-    { label: 'Total Contracts', value: String(total), delta: contractDeltas.total },
-    { label: 'Expiring Soon', value: String(expiring), delta: contractDeltas.expiring },
-    { label: 'Expired', value: String(expired), delta: contractDeltas.expired },
-    { label: 'Total Employees', value: String(totalEmployees), delta: userDeltas.total },
+    { label: 'Total Contracts', value: total, delta: contractDeltas.total, series: series.totalSeries, color: BRAND_HEX.navy, unit: 'contracts' },
+    { label: 'Expiring Soon', value: expiring, delta: contractDeltas.expiring, series: series.expiringSeries, color: '#F59E0B', unit: 'contracts' },
+    { label: 'Expired', value: expired, delta: contractDeltas.expired, series: series.expiredSeries, color: '#EF4444', unit: 'contracts' },
+    { label: 'Total Employees', value: totalEmployees, delta: userDeltas.total, series: series.employeeSeries, color: BRAND_HEX.blue, unit: 'users' },
   ]
 })
 </script>
 
 <template>
   <div class="grid grid-cols-2 xl:grid-cols-4 gap-4">
-    <div
+    <KpiSparklineCard
       v-for="card in statCards"
       :key="card.label"
-      class="bg-white rounded-lg border border-black/8 px-6 py-5 shadow-sm"
-    >
-      <p class="text-xs font-medium text-black/40 mb-3 uppercase tracking-wide">{{ card.label }}</p>
-      <div class="flex items-end justify-between gap-2">
-        <span class="text-3xl font-semibold text-black tabular-nums">{{ card.value }}</span>
-        <StatDeltaPill :delta="card.delta" />
-      </div>
-    </div>
+      :label="card.label"
+      :value="card.value"
+      :delta="card.delta"
+      :series="card.series"
+      :color="card.color"
+      :unit-label="card.unit"
+    />
   </div>
 </template>

@@ -224,6 +224,7 @@ Route::middleware(['internal.secret'])->group(function () {
     // Feature 4: Analytics — descriptive/diagnostic metrics snapshot for analytics-service.
     Route::get('/internal/metrics/contracts', [\App\Http\Controllers\Api\V1\Internal\InternalMetricsController::class, 'contracts']);
     Route::get('/internal/metrics/contracts/by-segment', [\App\Http\Controllers\Api\V1\Internal\InternalMetricsController::class, 'contractsBySegment']);
+    Route::get('/internal/contracts/category-exemplars', [\App\Http\Controllers\Api\V1\Internal\InternalMetricsController::class, 'categoryExemplars']);
 
     // SERMS Integration (1.1): Active contracts for searchable dropdown & burn-rate margin lookups.
     // Exposed at /active (routed via Nginx /api/contract/active) and /internal/contracts/active.

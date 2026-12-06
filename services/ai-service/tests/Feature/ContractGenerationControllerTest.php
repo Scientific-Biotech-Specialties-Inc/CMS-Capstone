@@ -162,6 +162,74 @@ final class ContractGenerationControllerTest extends TestCase
             $this->assertStringContainsString($expectedClause, $html);
             $this->assertStringContainsString('crms-page-break', $html);
             $this->assertStringContainsString('crms-quill-table', $html);
+            $this->assertStringContainsString('data-signature-block="true"', $html);
         }
+    }
+
+    public function test_injects_active_playbook_clauses_cross_references_exemplars_and_signature_names(): void
+    {
+        $this->fakeAuth();
+
+        DB::table('playbook_clauses')->insert([
+            'clause_code'   => 'CUSTOM-99',
+            'title'         => 'Cold-Chain Calibration Protocol',
+            'category'      => 'Regulatory Compliance',
+            'standard_text' => 'All temperature-sensitive reagents must ship with calibrated data loggers.',
+            'is_active'     => true,
+            'created_at'    => now(),
+            'updated_at'    => now(),
+        ]);
+
+        $docClientMock = Mockery::mock(\App\Services\ContractDocumentClient::class);
+        $docClientMock->shouldReceive('fetchCategoryExemplars')
+            ->once()
+            ->with('Supply Contract')
+            ->andReturn([
+                'count'                 => 3,
+                'typical_duration_days' => 365,
+                'common_regions'        => ['Luzon'],
+                'exemplars'             => [[
+                    'contract_code' => 'CNT-2026-001',
+                    'region'        => 'Luzon',
+                    'sbu_number'    => 'SBU-01',
+                    'description'   => 'Hospital Diagnostic Reagents',
+                ]],
+            ]);
+        $this->app->instance(\App\Services\ContractDocumentClient::class, $docClientMock);
+
+        $geminiMock = Mockery::mock(GeminiClient::class);
+        $geminiMock->shouldReceive('generateJson')->once()->andReturn(null);
+        $this->app->instance(GeminiClient::class, $geminiMock);
+
+        $response = $this->withHeader('Authorization', 'Bearer valid-token')
+            ->postJson('/api/contracts/generate', [
+                'business_partner'             => 'Mindanao Hospital Center',
+                'category'                     => 'Supply Contract',
+                'item_code'                    => 'RG-200',
+                'description'                  => 'Automated Hematology Reagents',
+                'serial_number'                => 'SN-REG-99',
+                'sbu_number'                   => 'SBU-02',
+                'region'                       => 'Mindanao',
+                'start_date'                   => '2026-03-01',
+                'end_date'                     => '2027-03-01',
+                'contract_amount'              => 'PHP 1,250,000.00',
+                'payment_terms'                => 'Net 30 days via check',
+                'first_party_signatory_name'   => 'Dr. Elena Santos',
+                'first_party_signatory_title'  => 'President & CEO',
+                'second_party_signatory_name'  => 'Atty. Marco Reyes',
+                'second_party_signatory_title' => 'Medical Director',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.context_used.playbook_clauses_count', 1)
+            ->assertJsonPath('data.context_used.exemplars_referenced', 3);
+
+        $html = $response->json('data.html_content');
+        $this->assertStringContainsString('SCIENTIFIC BIOTECH SPECIALTIES, INC. (SBSI)', $html);
+        $this->assertStringContainsString('PHP 1,250,000.00', $html);
+        $this->assertStringContainsString('Cold-Chain Calibration Protocol', $html);
+        $this->assertStringContainsString('3 approved Supply Contract precedent(s)', $html);
+        $this->assertStringContainsString('crms-signature-space', $html);
+        $this->assertStringContainsString('Dr. Elena Santos', $html);
+        $this->assertStringContainsString('Atty. Marco Reyes', $html);
     }
 }
