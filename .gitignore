@@ -45,3 +45,4 @@ CRMS-capstone.code-workspace
 .kiro/specs/analytics-ai-services/design.md
 services/analytics-service/database/database.sqlite
 services/ai-service/database/database.sqlite
+.playwright-cli/

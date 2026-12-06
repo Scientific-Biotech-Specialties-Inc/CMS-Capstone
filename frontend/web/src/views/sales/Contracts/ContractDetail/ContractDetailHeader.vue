@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { ArrowLeft, FileText, FilePenLine, Clock, AlertTriangle, Loader2, CheckCircle, CheckCircle2, XCircle, Workflow, Sparkles } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
-import { approvalStatusBadge, workflowStatusBadge } from '@/types/contract'
+import { approvalStatusBadge } from '@/types/contract'
 import type { StoredContract } from '@/composables/useContractStore'
 import type { RiskLevel } from '@/types/riskAssessment'
 import type { ExecutionAction, ExecutionState } from '@/composables/useContractExecution'
 import RiskFlagBadge from '@/components/shared/RiskFlagBadge.vue'
+import ContractWorkflowStatusBadge from '@/components/shared/ContractWorkflowStatusBadge.vue'
 import LockedStatusBadge from '@/components/shared/LockedStatusBadge.vue'
 import SourceSystemBadge from '@/components/shared/SourceSystemBadge.vue'
 
@@ -31,6 +32,8 @@ const props = defineProps<{
   isEngineRouted?: boolean
   hasActionableTask?: boolean
   canGenerateContract?: boolean
+  canEditDraft?: boolean
+  canSubmitDraft?: boolean
   executionState?: ExecutionState | null
   executionSubmitLabel?: string
 }>()
@@ -78,12 +81,13 @@ function daysDisplay(days: number) {
           <span class="px-3 py-1 text-xs font-semibold rounded-full border" :class="approvalStatusBadge[contract.approvalStatus]">
             {{ contract.approvalStatus }}
           </span>
-          <span v-if="contract.workflowStatus" class="px-3 py-1 text-xs font-semibold rounded-full border" :class="workflowStatusBadge[contract.workflowStatus]">
-            {{ contract.workflowStatus }}
-          </span>
-          <span v-else-if="contract.approvalStatus === 'Pending'" class="px-3 py-1 text-xs font-semibold rounded-full border bg-amber-50 text-amber-700 border-amber-200/60">
-            No Workflow
-          </span>
+          <ContractWorkflowStatusBadge
+            :workflow-status="contract.workflowStatus"
+            :approval-status="contract.approvalStatus"
+            :has-pending-approval-workflow="contract.hasPendingApprovalWorkflow || isEngineRouted"
+            :has-category-workflow="contract.hasCategoryWorkflow"
+            size="md"
+          />
           <span class="px-3 py-1 text-xs font-medium rounded-full border flex items-center gap-1.5"
             :class="daysDisplay(days).cls">
             <component :is="daysDisplay(days).icon" class="w-3.5 h-3.5" />
@@ -114,7 +118,7 @@ function daysDisplay(days: number) {
       <!-- Edit Mode (Save/Cancel + Draft Generator) -->
       <template v-if="isEditing">
         <div class="flex flex-wrap items-center justify-end gap-3">
-          <button v-if="contract.approvalStatus === 'Draft' && canGenerateContract" @click="$emit('generateContract')" :disabled="saving || actionInProgress"
+          <button v-if="contract.approvalStatus === 'Draft' && canGenerateContract && canEditDraft !== false" @click="$emit('generateContract')" :disabled="saving || actionInProgress"
             class="px-4 py-2.5 bg-white border border-brand-navy/30 text-brand-navy rounded-lg text-sm font-semibold flex items-center gap-2 hover:bg-brand-navy/5 transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
             <Sparkles class="w-4 h-4 text-brand-navy" />
             Generate Contract
@@ -135,22 +139,21 @@ function daysDisplay(days: number) {
       <template v-else>
         <!-- Primary row: the approve/reject decision -->
         <div class="flex flex-wrap items-center justify-end gap-3">
-          <!-- Draft Contract Actions: Generate Contract, Edit Draft & Submit for Approval -->
+          <!-- Draft Contract Actions: Edit Draft & Submit for Approval (Generate Contract lives inside Edit Draft) -->
           <template v-if="contract.approvalStatus === 'Draft' && !isSnapshot">
-            <button v-if="canGenerateContract" @click="$emit('generateContract')" :disabled="actionInProgress"
-              class="px-4 py-2.5 bg-white border border-brand-navy/30 text-brand-navy rounded-lg text-sm font-semibold flex items-center gap-2 hover:bg-brand-navy/5 transition-colors shadow-sm disabled:opacity-50">
-              <Sparkles class="w-4 h-4 text-brand-navy" />
-              Generate Contract
-            </button>
-            <button @click="$emit('edit')" :disabled="actionInProgress"
+            <button v-if="canEditDraft !== false" @click="$emit('edit')" :disabled="actionInProgress"
               class="px-5 py-2.5 bg-white border border-black/15 text-black/75 rounded-lg text-sm font-semibold flex items-center gap-2 hover:text-black hover:bg-black/5 transition-colors shadow-sm disabled:opacity-50">
               <FilePenLine class="w-4 h-4 text-brand-blue" />
               Edit Draft
             </button>
-            <Button @click="$emit('submitDraft')" :disabled="actionInProgress"
+            <Button v-if="canSubmitDraft !== false" @click="$emit('submitDraft')" :disabled="actionInProgress"
               class="h-11 px-7 text-[15px] bg-brand-navy hover:bg-brand-dark text-white font-semibold shadow-md">
               <CheckCircle class="w-5 h-5" /> Submit for Approval
             </Button>
+            <span v-else
+              class="rounded-full border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-600">
+              Awaiting Employee / Officer Submission
+            </span>
           </template>
 
           <!-- Manager / Actionable Task: Approve / Reject -->
@@ -179,7 +182,7 @@ function daysDisplay(days: number) {
 
           <!-- Notify responsible role (Phase 7: manager-targeted legacy,
                role-aware "Nudge {Role}" for engine-routed contracts) -->
-          <button v-if="!isManager && !disabled && !isSnapshot && (contract.approvalStatus === 'Pending' || isEngineRouted)" @click="$emit('notifyStep')"
+          <button v-if="!isManager && !hasActionableTask && !disabled && !isSnapshot && (contract.approvalStatus === 'Pending' || (isEngineRouted && !['Approved', 'Rejected', 'Draft'].includes(contract.approvalStatus)))" @click="$emit('notifyStep')"
             class="px-6 py-2.5 bg-white border border-brand-navy text-brand-navy rounded-lg text-sm font-semibold flex items-center gap-2 hover:bg-brand-navy/5 transition-colors shadow-sm">
             {{ nudgeLabel ?? 'Notify Manager' }}
           </button>

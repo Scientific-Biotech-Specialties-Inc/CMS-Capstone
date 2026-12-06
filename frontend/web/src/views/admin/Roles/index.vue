@@ -29,12 +29,13 @@ const {
   roles,
   allPermissions,
   rolePermissionIds,
+  dirtyRoleIds,
   isLoading,
   error,
   init,
   togglePermission,
   toggleCategory,
-  saveRolePermissions,
+  saveDirtyRoles,
   getActivePermIds,
 } = useRolePermissions()
 
@@ -72,23 +73,31 @@ const enabledCounts = computed(() => {
 })
 
 // ── Save ──────────────────────────────────────────────────────────────
+const dirtyRoles = computed(() => roles.value.filter(r => dirtyRoleIds.value.has(r.id)))
+const hasUnsavedChanges = computed(() => dirtyRoles.value.length > 0)
+const editedRoleNames = computed(() => dirtyRoles.value.map(r => r.name).join(', '))
+
 const isSaving = ref(false)
 const showSaveConfirm = ref(false)
 
 function saveChanges() {
-  if (!activeRole.value || isLocked.value) return
+  if (!hasUnsavedChanges.value) return
   showSaveConfirm.value = true
 }
 
 async function confirmSave() {
-  if (!activeRole.value || isLocked.value) return
+  if (!hasUnsavedChanges.value) return
+  const targetNames = dirtyRoles.value.map(r => r.name)
   isSaving.value = true
   showSaveConfirm.value = false
   try {
-    await saveRolePermissions(activeRole.value.id)
-    success('Permissions saved', `${activeRole.value.name} role permissions have been updated.`)
+    await saveDirtyRoles()
+    const summary = targetNames.length === 1
+      ? `${targetNames[0]} role permissions have been updated.`
+      : `Updated permissions for ${targetNames.join(', ')}.`
+    success('Permissions saved', summary)
   } catch (e: any) {
-    toastError?.('Save failed', e.message ?? 'Could not update permissions.')
+    toastError?.('Save failed', e.message ?? 'Could not update some permissions.')
   } finally {
     isSaving.value = false
   }
@@ -144,12 +153,12 @@ onMounted(async () => {
       <button
         v-if="activeTab === 'permissions'"
         @click="saveChanges"
-        :disabled="isSaving || isLocked || isLoading"
+        :disabled="isSaving || isLoading || !hasUnsavedChanges"
         class="flex items-center gap-2 bg-brand-navy hover:bg-brand-dark disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold px-4 py-2.5 rounded-lg transition-colors"
       >
         <Loader2 v-if="isSaving" class="w-4 h-4 animate-spin" />
         <Save v-else class="w-4 h-4" />
-        {{ isSaving ? 'Saving…' : 'Save Changes' }}
+        {{ isSaving ? 'Saving…' : dirtyRoles.length > 1 ? `Save Changes (${dirtyRoles.length})` : 'Save Changes' }}
       </button>
     </div>
 
@@ -196,6 +205,7 @@ onMounted(async () => {
           :roles="roles"
           :role-meta-fn="roleMeta"
           :enabled-counts="enabledCounts"
+          :dirty-role-ids="dirtyRoleIds"
           :active-role="activeRole"
           @update:active-role="activeRole = $event"
         />
@@ -219,7 +229,7 @@ onMounted(async () => {
     <ConfirmationDialog
       v-model:open="showSaveConfirm"
       title="Confirm Changes"
-      :description="`Are you sure you want to save the changes to the permissions for the ${activeRole?.name} role?`"
+      :description="`Are you sure you want to save permission changes for ${editedRoleNames}?`"
       confirm-label="Save"
       variant="default"
       :loading="isSaving"

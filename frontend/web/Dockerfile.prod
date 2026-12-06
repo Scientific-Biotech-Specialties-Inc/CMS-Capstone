@@ -15,6 +15,7 @@ ARG CMS_WEB_PORT=5001
 ENV CMS_WEB_PORT=${CMS_WEB_PORT}
 
 COPY --from=build /app/dist /usr/share/nginx/html
+RUN sed -i 's|\(application/javascript[[:space:]]*js\);|\1 mjs;|' /etc/nginx/mime.types
 
 RUN mkdir -p /docker-entrypoint.d /etc/nginx/templates
 RUN printf '%s\n' \

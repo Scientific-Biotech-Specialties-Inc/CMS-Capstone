@@ -267,7 +267,7 @@ final readonly class ApplyExecutionAction
     {
         return Document::where('contract_id', (int) $contract->getKey())
             ->where('_id', $contract->execution_draft_id)->whereNotNull('file_path')
-            ->whereIn('scan_status', ['clean', 'unavailable', 'skipped'])
+            ->whereIn('scan_status', $this->allowedScanStatuses())
             ->where('file_type', 'pdf')->first();
     }
 
@@ -295,10 +295,19 @@ final readonly class ApplyExecutionAction
             $document = Document::where('contract_id', (int) $contract->getKey())->find($documentId);
             $expectedCategory = $stage === 'For Signing' ? 'signed' : 'notarized';
             abort_unless($document?->doc_category === $expectedCategory && $document->file_path
-                && in_array($document->scan_status, ['clean', 'skipped'], true)
+                && in_array($document->scan_status, $this->allowedScanStatuses(), true)
                 && Storage::disk(config('filesystems.default', 'local'))->exists($document->file_path), 409, 'The submitted PDF is unavailable.');
             $changes[$expectedCategory.'_document_id'] = $documentId;
         }
         $contract->update($changes);
+    }
+
+    private function allowedScanStatuses(): array
+    {
+        $statuses = ['clean', 'unavailable', 'skipped'];
+        if (!$this->scanner->isAvailable()) {
+            $statuses[] = 'pending';
+        }
+        return $statuses;
     }
 }

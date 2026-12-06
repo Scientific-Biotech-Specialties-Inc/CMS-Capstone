@@ -15,13 +15,29 @@ return [
 
     'ts' => [
         'inbound_key' => env('TS_TO_CMS_INTEGRATION_KEY'),
+        'outbound_key' => env('TS_INTEGRATION_KEY') ?: env('TS_TO_CMS_INTEGRATION_KEY'),
+        'base_url' => rtrim((string) env('TS_BASE_URL', ''), '/'),
+        'webhook_url' => env('TS_WEBHOOK_URL', ''),
         'internal_secret' => env('INTERNAL_SERVICE_SECRET'),
         'public_read' => filter_var(env('TS_SYNC_PUBLIC_READ', false), FILTER_VALIDATE_BOOLEAN),
+    ],
+
+    'notifications' => [
+        'url' => rtrim((string) env('NOTIFICATION_SERVICE_URL', 'http://notification:8000/api'), '/'),
     ],
 
     'vendor' => [
         'url' => rtrim((string) env('VENDOR_SERVICE_URL', 'http://vendor-management:8000/api'), '/'),
         'secret' => env('INTERNAL_SERVICE_SECRET'),
+    ],
+
+    'internal' => [
+        'secret' => (string) env('INTERNAL_SERVICE_SECRET', ''),
+    ],
+
+    'serms' => [
+        'url' => rtrim((string) env('SERMS_SERVICE_URL', ''), '/'),
+        'secret' => (string) (env('SERMS_INTERNAL_SECRET', '') ?: env('INTERNAL_SERVICE_SECRET', '')),
     ],
 
     /*

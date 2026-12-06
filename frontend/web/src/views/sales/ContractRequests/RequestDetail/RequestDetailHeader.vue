@@ -1,9 +1,17 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import { useRoute } from 'vue-router'
 import { AlertTriangle, Clock, ArrowLeft, ClipboardList, FilePenLine, Loader2, CheckCircle, XCircle, Bell, Eye } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import SourceSystemBadge from '@/components/shared/SourceSystemBadge.vue'
-import { requestStatusBadge } from '@/types/contractRequest'
+import { requestStatusBadge, requestContractRouteId } from '@/types/contractRequest'
 import type { ContractRequest } from '@/types/contractRequest'
+
+const route = useRoute()
+const rolePrefix = computed(() => {
+  const seg = route?.path?.split('/')[1]
+  return seg === 'admin' || seg === 'sales' ? seg : 'manager'
+})
 
 const props = defineProps<{
   request:           ContractRequest
@@ -106,7 +114,7 @@ function daysDisplay(days: number) {
 
         <!-- Manager: Approve / Reject -->
         <Button v-if="isManager && request.hasPendingApprovalWorkflow && (request.status === 'Pending' || request.status === 'Under Review')" as-child variant="outline">
-          <RouterLink :to="{ name: 'manager-contracts-detail', params: { id: request.contractId ?? request.contractDbId ?? request.id.replace(/^REQ-/, '') } }">
+          <RouterLink :to="{ name: `${rolePrefix}-contracts-detail`, params: { id: requestContractRouteId(request) } }">
             <Eye class="size-4" /> Review Approval
           </RouterLink>
         </Button>

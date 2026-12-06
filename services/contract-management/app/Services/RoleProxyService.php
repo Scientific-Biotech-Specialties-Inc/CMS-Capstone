@@ -19,7 +19,7 @@ class RoleProxyService
 
     public function __construct()
     {
-        $this->baseUrl = config('services.auth.url', env('AUTH_SERVICE_URL', 'http://auth-service:8000/api'));
+        $this->baseUrl = AuthService::resolveAuthBaseUrl();
     }
 
     /**

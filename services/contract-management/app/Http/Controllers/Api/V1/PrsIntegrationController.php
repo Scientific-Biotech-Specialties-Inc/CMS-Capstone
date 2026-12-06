@@ -7,11 +7,13 @@ namespace App\Http\Controllers\Api\V1;
 use App\Actions\Integrations\SyncPrsProductAction;
 use App\Http\Controllers\Controller;
 use App\Models\Product;
+use App\Services\NotificationService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Throwable;
@@ -152,6 +154,10 @@ final class PrsIntegrationController extends Controller
                 ->update(['is_active' => false]);
         }
 
+        if ($synced !== []) {
+            $this->notifyCatalogSynced(count($synced));
+        }
+
         return response()->json([
             'data'  => count($synced) === 1 ? $synced[0] : $synced,
             'count' => count($synced),
@@ -167,12 +173,30 @@ final class PrsIntegrationController extends Controller
         $since = $request->input('updated_since');
         $result = $action->pullFromPrs(is_string($since) ? $since : null);
 
+        if (!empty($result['synced'])) {
+            $this->notifyCatalogSynced((int) $result['synced']);
+        }
+
         return response()->json([
             'message' => !empty($result['skipped'])
                 ? ($result['reason'] ?? 'PRS unreachable; kept existing synced products.')
                 : 'PRS product sync completed.',
             'data'    => $result,
         ]);
+    }
+
+    private function notifyCatalogSynced(int $count): void
+    {
+        try {
+            app(NotificationService::class)->push(
+                null,
+                'prs_products_synced',
+                "PRS synced {$count} product(s) into the CMS catalog.",
+                'Employee,Sales,Manager,Admin'
+            );
+        } catch (Throwable $e) {
+            Log::warning('Failed to push PRS product sync notification: ' . $e->getMessage());
+        }
     }
 
     /**

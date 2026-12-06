@@ -325,6 +325,13 @@ class ApprovalEngineService
                 $outcome === 'Approved' ? 'Won' : 'Loss'
             )->afterCommit();
         }
+
+        if ($outcome === 'Approved') {
+            \App\Jobs\NotifyTsOfContractUpdateJob::dispatch(
+                (int) $contract->contract_id,
+                'contract.approved'
+            )->afterCommit();
+        }
     }
 
     /**

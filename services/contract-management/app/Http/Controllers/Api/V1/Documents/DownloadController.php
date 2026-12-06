@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Documents;
 
+use App\Actions\Contracts\ApplyExecutionAction;
 use App\Http\Controllers\Controller;
 use App\Models\Contract;
 use App\Models\Document;
@@ -50,9 +51,18 @@ final class DownloadController extends Controller
             return null;
         }
 
+        $contract = null;
         $ownerId = null;
         if ($document->contract_id !== null) {
-            $ownerId = Contract::where('contract_id', $document->contract_id)->value('created_by');
+            $contract = Contract::with('workflowStatus')->where('contract_id', $document->contract_id)->first();
+            $ownerId = $contract?->created_by;
+        }
+        if ($contract?->workflowStatus && $this->executionPolicy->canConfirm(
+            $request,
+            $this->execution->reviewers($contract),
+            $contract->workflowStatus->status_name
+        )) {
+            return null;
         }
         if ($ownerId === null) {
             $ownerId = $document->uploaded_by;
@@ -63,6 +73,31 @@ final class DownloadController extends Controller
         }
 
         return null;
+    }
+
+    /**
+     * Return safe document metadata so execution reviewers can preview pending submissions.
+     */
+    public function metadata(Request $request, string $id): JsonResponse
+    {
+        $document = Document::findOrFail($id);
+
+        if ($denied = $this->forbidUnlessOwned($request, $document)) {
+            return $denied;
+        }
+
+        return response()->json([
+            'data' => [
+                'document_id' => (string) $document->getKey(),
+                'contract_id' => $document->contract_id,
+                'file_name' => $document->file_name,
+                'file_type' => $document->file_type,
+                'file_size' => $document->file_size,
+                'doc_category' => $document->doc_category,
+                'file_available' => $document->hasFileOnDisk(),
+                'file_status' => $document->file_status,
+            ],
+        ]);
     }
 
     /**

@@ -38,8 +38,14 @@ export interface ContractRequest {
 export const requestStatusBadge: Record<RequestStatus, string> = {
   'Pending':      'bg-black/5 text-black/50 border-black/10',
   'Under Review': 'bg-brand-blue/8 text-brand-blue border-brand-blue/20',
-  'Approved':     'bg-brand-navy/8 text-brand-navy border-brand-navy/20',
-  'Rejected':     'bg-black/5 text-black/40 border-black/8',
+  'Approved':     'bg-emerald-50 text-emerald-700 border-emerald-200',
+  'Rejected':     'bg-red-50 text-red-600 border-red-200',
+}
+
+export function requestContractRouteId(
+  request: Pick<ContractRequest, 'id' | 'contractId' | 'contractDbId'>
+): string | number {
+  return request.contractId ?? request.contractDbId ?? request.id.replace(/^REQ-/, '')
 }
 
 export function fmtReqDate(iso: string): string {

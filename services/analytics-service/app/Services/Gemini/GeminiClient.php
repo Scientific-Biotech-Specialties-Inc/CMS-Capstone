@@ -25,6 +25,7 @@ class GeminiClient
         $this->apiKey        = (string) env('GEMINI_API_KEY', '');
         $this->primaryModel  = (string) env('GEMINI_MODEL_PRIMARY', 'gemini-2.5-flash-lite');
         $this->fallbackModel = (string) env('GEMINI_MODEL_FALLBACK', 'gemini-2.5-flash');
+        $this->baseUrl       = rtrim((string) (env('GEMINI_BASE_URL') ?: 'https://generativelanguage.googleapis.com/v1beta'), '/');
     }
 
     /**

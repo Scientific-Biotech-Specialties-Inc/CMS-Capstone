@@ -23,7 +23,7 @@ Schedule::command(CheckHighRiskApprovalSla::class)->everyFifteenMinutes();
 Schedule::command(PruneAuditLogs::class)->dailyAt('00:00');
 
 // Hourly pull fallback for PRS product catalog webhook sync
-Schedule::command(SyncPrsProductsCommand::class)->hourly();
+Schedule::command(SyncPrsProductsCommand::class)->hourly()->withoutOverlapping();
 
 // Automated Monthly Full + Daily Differential database backups & retention cleanup
 Schedule::command(RunDatabaseBackup::class, ['--type=auto'])->everyFifteenMinutes();

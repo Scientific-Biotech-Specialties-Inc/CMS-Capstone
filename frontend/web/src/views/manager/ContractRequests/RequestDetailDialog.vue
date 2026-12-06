@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { BRAND_PALETTE } from '@/constants/theme'
 import { ref, reactive, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import {
   ClipboardList, CalendarDays, FileText,
   CheckCircle, XCircle, RefreshCw, ExternalLink, User, FilePenLine,
@@ -13,10 +13,11 @@ import { required, minLength } from '@/lib/validation'
 import { useFormValidation } from '@/composables/useFormValidation'
 import ConfirmationDialog from '@/components/shared/ConfirmationDialog.vue'
 import SourceSystemBadge from '@/components/shared/SourceSystemBadge.vue'
-import { requestStatusBadge, fmtReqDate } from '@/types/contractRequest'
+import { requestStatusBadge, fmtReqDate, requestContractRouteId } from '@/types/contractRequest'
 import type { ContractRequest } from '@/types/contractRequest'
 import { safeHref } from '@/utils/sanitize'
 
+const route = useRoute()
 const router = useRouter()
 
 const props = defineProps<{ open: boolean; request: ContractRequest | null }>()
@@ -224,7 +225,7 @@ function confirmReview() {
               class="flex items-center gap-2">
 
               <Button v-if="!showRejectInput" variant="outline"
-                @click="router.push(`/manager/contract-requests/${request.id}`); $emit('update:open', false)"
+                @click="router.push({ name: `${route.path.split('/')[1] === 'admin' ? 'admin' : 'manager'}-contracts-detail`, params: { id: requestContractRouteId(request) } }); $emit('update:open', false)"
                 class="h-8 px-3.5 text-xs font-semibold border-brand-navy/25 text-brand-navy hover:bg-brand-navy/5 hover:border-brand-navy/40 gap-1.5">
                 <FilePenLine class="w-3.5 h-3.5" /> Edit Request
               </Button>

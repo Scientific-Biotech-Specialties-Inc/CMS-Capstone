@@ -5,8 +5,15 @@ import { ArrowLeft, Loader2, ScanLine, Sparkles } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
-import { readPrsContractLink, usePrsContractHandoff, type CatalogProduct } from '@/composables/usePrsContractHandoff'
+import {
+  applyCatalogProductToForm,
+  findFirstEmptyEquipmentRowIndex,
+  readPrsContractLink,
+  usePrsContractHandoff,
+  type CatalogProduct,
+} from '@/composables/usePrsContractHandoff'
 import ProductCatalogSelect from '@/components/shared/ProductCatalogSelect.vue'
+import ProductPlacementDialog from '@/components/shared/ProductPlacementDialog.vue'
 import { useApiCache } from '@/composables/useApiCache'
 import { useRiskAssessment } from '@/composables/useRiskAssessment'
 import DocumentUpload from '@/views/sales/Contracts/DocumentUpload.vue'
@@ -25,7 +32,7 @@ import ConfirmationDialog from '@/components/shared/ConfirmationDialog.vue'
 
 const router = useRouter()
 const route  = useRoute()
-const { fetchCatalogProduct } = usePrsContractHandoff()
+const { fetchPrsPrefill } = usePrsContractHandoff()
 const prsLink = readPrsContractLink(route.query)
 const { success, error } = useToast()
 const { state: authState, hasPermission, role } = useAuth()
@@ -278,18 +285,30 @@ function handleRemoveEquipmentRow(index: number) {
   equipmentTouched.value.splice(index, 1)
 }
 
+const pendingCatalogProduct = ref<CatalogProduct | null>(null)
+const showProductPlacementDialog = ref(false)
+
 function handleProductSelect(p: CatalogProduct) {
-  form.productId = p.productId
-  form.itemCode = p.productCode
-  form.sbuNumber = p.sbuNumber
-  form.description = p.description || p.productName
-  if (p.serialNumber) form.serialNo = p.serialNumber
-  const existingFirst = form.equipmentItems[0] ?? { equipmentName: '', brand: '', model: '' }
-  form.equipmentItems[0] = {
-    equipmentName: p.productName,
-    brand: (p.brand || p.manufacturer) ? (p.brand ?? p.manufacturer ?? '') : existingFirst.brand,
-    model: p.model ? p.model : existingFirst.model,
+  if (findFirstEmptyEquipmentRowIndex(form.equipmentItems) >= 0) {
+    applyCatalogProductToForm(form, p, 'fill-empty')
+    return
   }
+  pendingCatalogProduct.value = p
+  showProductPlacementDialog.value = true
+}
+
+function handleAddProductAsNewRow() {
+  if (!pendingCatalogProduct.value) return
+  applyCatalogProductToForm(form, pendingCatalogProduct.value, 'append')
+  pendingCatalogProduct.value = null
+  showProductPlacementDialog.value = false
+}
+
+function handleReplaceFirstProduct() {
+  if (!pendingCatalogProduct.value) return
+  applyCatalogProductToForm(form, pendingCatalogProduct.value, 'replace-first')
+  pendingCatalogProduct.value = null
+  showProductPlacementDialog.value = false
 }
 
 function touchAll() {
@@ -465,7 +484,7 @@ const vendorOptions = ref<VendorOption[]>([])
 
 async function fetchPartnerNames() {
   try {
-    const apiBase = import.meta.env.VITE_VENDOR_API_URL || 'http://localhost:8001/api'
+    const apiBase = import.meta.env.VITE_VENDOR_API_URL || '/api/vendor'
     const headers = {
       'Authorization': `Bearer ${authState.token || ''}`,
       'Accept': 'application/json'
@@ -523,9 +542,14 @@ onMounted(async () => {
   form.productId = prsLink.productId ?? form.productId
   form.prsInstitutionId = prsLink.prsInstitutionId ?? form.prsInstitutionId
   form.prsBranchId = prsLink.prsBranchId ?? form.prsBranchId
-  if (form.productId) {
+  const idsToFetch = prsLink.productIds.length > 0 ? prsLink.productIds : (form.productId ? [form.productId] : [])
+  if (idsToFetch.length > 0) {
     try {
-      Object.assign(form, await fetchCatalogProduct(form.productId))
+      const prefill = await fetchPrsPrefill(idsToFetch)
+      if (prefill) {
+        Object.assign(form, prefill.primary)
+        form.equipmentItems = prefill.equipmentItems
+      }
     } catch {
       error('Could not load the PRS product.')
     }
@@ -865,5 +889,14 @@ onClickOutside(suggestionsContainer, () => {
     variant="ai"
     :loading="generatingContract"
     @confirm="confirmGenerateContract"
+  />
+  <ProductPlacementDialog
+    :open="showProductPlacementDialog"
+    :product="pendingCatalogProduct"
+    :existing-count="form.equipmentItems.length"
+    :first-item-label="form.equipmentItems[0]?.equipmentName"
+    @update:open="open => { showProductPlacementDialog = open; if (!open) pendingCatalogProduct = null }"
+    @add-row="handleAddProductAsNewRow"
+    @replace-first="handleReplaceFirstProduct"
   />
 </template>

@@ -11,6 +11,7 @@ import { useApiCache, resolveCreatorName } from '@/composables/useApiCache'
 import { useHighRiskApproval } from '@/composables/useHighRiskApproval'
 import { useEmailPreferences } from '@/composables/useEmailPreferences'
 import { useCreateContractDraft } from '@/composables/useCreateContractDraft'
+import { useNotifications } from '@/composables/useNotifications'
 import { remainingDays } from '@/types/contract'
 import type { ContractApprovalStatus, ContractWorkflowStatus, ContractRegion, UploadedDoc, SupportingExpenseSummary } from '@/types/contract'
 import type { StoredContract } from '@/composables/useContractStore'
@@ -29,19 +30,32 @@ import WorkflowTrackerModal     from '@/components/shared/ContractWorkflowTracke
 import ExecutionActionDialog    from './ExecutionActionDialog.vue'
 import type { WorkflowGroup, WorkflowProgress } from '@/types/contractWorkflow'
 import { nudgeLabelFor } from '@/types/contractWorkflow'
+import { compareSnapshotToCurrent, computeVersionDiff } from '@/utils/versionHistoryDiff'
 import { useApprovalProgress } from '@/composables/useApprovalProgress'
 import { useContractExecution, type ExecutionAction } from '@/composables/useContractExecution'
 import { AlertCircle } from 'lucide-vue-next'
 
 const route  = useRoute()
 const router = useRouter()
-const { state: authState, role, hasPermission } = useAuth()
+const { state: authState, role, navGroup, hasPermission } = useAuth()
 const isManager = computed(() => role.value === 'Manager' || role.value === 'Admin')
 const isOwner   = computed(() => !!contract.value && (contract.value.approvalStatus === 'Draft' || !contract.value.createdBy.startsWith('User #')))
 const canUseContractGenerator = computed(() => hasPermission('cms.ai.contract_generator'))
+const canManageDraft = computed(() => {
+  if (!contract.value) return false
+  if (contract.value.approvalStatus !== 'Draft') return true
+  const source = contract.value.sourceSystem
+  if (source === 'PRS' || source === 'SERMS') {
+    if (route.path.startsWith('/admin') || route.path.startsWith('/manager')) return false
+    if (navGroup.value) return navGroup.value === 'staff'
+    return !['Manager', 'Admin', 'Super Admin', 'CEO', 'Finance Manager', 'Supervisor', 'IT Admin'].includes(role.value ?? '')
+  }
+  return true
+})
 const { success, error } = useToast()
 const { state: cacheState, fetchContracts, updateContractInCache, invalidateContracts, invalidateRequests } = useApiCache()
 const { draft, saveDraft, setGeneratedDoc } = useCreateContractDraft()
+const { notifications } = useNotifications()
 
 const id = route.params.id as string
 
@@ -284,6 +298,8 @@ function mapApiToContract(data: any): StoredContract {
       isCurrentDraft: d.is_current_draft,
       isPrimary: d.is_primary,
       signerName: d.signer_name,
+      fileAvailable: d.file_available,
+      fileStatus: d.file_status,
     })),
     sourceSystem: data.source_system ?? null,
     sourceReferenceId: data.source_reference_id ?? null,
@@ -321,7 +337,7 @@ function loadLocalContract() {
   }
 }
 
-async function loadContract(force = false) {
+async function loadContract(_force = false) {
   loadLocalContract()
   if (contract.value) {
     loadingContract.value = false
@@ -339,20 +355,18 @@ async function loadContract(force = false) {
       loadLocalContract()
     }
 
-    // Fetch single contract detail directly when forced, missing, or documents aren't hydrated yet
-    if (force || !contract.value || (contract.value.docs && contract.value.docs.length === 0)) {
-      const res = await fetch(`${apiBase}/contracts/${id}`, {
-        headers: {
-          'Accept': 'application/json',
-          'Authorization': `Bearer ${authState.token}`,
-        }
-      })
-      if (res.ok) {
-        const json = await res.json()
-        if (json.data) {
-          contract.value = mapApiToContract(json.data)
-          updateContractInCache(contract.value.id, contract.value)
-        }
+    // Always refresh the single contract detail so amended documents and statuses are never stale
+    const res = await fetch(`${apiBase}/contracts/${id}`, {
+      headers: {
+        'Accept': 'application/json',
+        'Authorization': `Bearer ${authState.token}`,
+      }
+    })
+    if (res.ok) {
+      const json = await res.json()
+      if (json.data) {
+        contract.value = mapApiToContract(json.data)
+        updateContractInCache(contract.value.id, contract.value)
       }
     }
   } catch {
@@ -435,11 +449,11 @@ const aiRiskAssessmentVisible = computed(() => aiPreferences.value.aiRiskAssessm
 onMounted(async () => {
   if (route.query.execution === '1') showWorkflowTracker.value = true
   const returningFromEditor = draft.active && draft.targetContractId === id
-  if (returningFromEditor && !draft.returnEditMode) {
+  if (returningFromEditor) {
     invalidateContracts()
   }
   await Promise.all([
-    loadContract(returningFromEditor && !draft.returnEditMode),
+    loadContract(returningFromEditor),
     loadExecution(),
     route.query.workflowMock ? Promise.resolve() : fetchWorkflowProgress(id),
     fetchAiPreferences(),
@@ -482,13 +496,16 @@ onMounted(async () => {
       startDate:       draft.form.startDate,
       endDate:         draft.form.endDate,
     })
-    contractDocs.value = [...draft.docs]
+    const serverDocs = contract.value.docs ?? []
+    const serverIds = new Set(serverDocs.map(d => d.id).filter(Boolean))
+    const extraDraftDocs = draft.docs.filter(d => !d.id || !serverIds.has(d.id))
+    contractDocs.value = [...serverDocs, ...extraDraftDocs]
     draft.active = false
   } else {
     if (returningFromEditor) {
       draft.active = false
     }
-    if (route.query.edit === '1' && contract.value) {
+    if (route.query.edit === '1' && contract.value && canManageDraft.value) {
       startEdit()
     }
   }
@@ -577,6 +594,7 @@ function handleGenerateFromDraft() {
       equipmentName:   source.equipmentName ?? '',
       brand:           source.brand ?? '',
       model:           source.model ?? '',
+      equipmentItems:  (source.equipmentItems ?? []).map(item => ({ ...item })),
       region:          source.region,
       startDate:       source.startDate,
       endDate:         source.endDate,
@@ -624,8 +642,10 @@ async function handleSubmitDraft() {
     const updated = mapApiToContract(data.data)
     contract.value = updated
     updateContractInCache(id, updated)
+    invalidateContracts()
+    invalidateRequests()
     success('Draft submitted', `${updated.businessPartner}'s contract is now Pending approval.`)
-    await refreshExecution()
+    await router.push(backPath.value)
   } catch {
     error('Network error', 'Could not reach the server. Please try again.')
   } finally {
@@ -641,7 +661,11 @@ async function handleApprove() {
     if (myTasks.value.length === 1) {
       await decide(id, myTasks.value[0].id, 'approved')
       success('Contract approved', `${contract.value.businessPartner}'s contract approval has been recorded.`)
-      await refreshExecution()
+      await Promise.all([
+        loadContract(),
+        refreshExecution(),
+        contract.value ? amendmentStore.fetchVersionHistory(contract.value.id, true) : Promise.resolve(),
+      ])
       return
     }
 
@@ -672,6 +696,9 @@ async function handleApprove() {
     updateContractInCache(id, mapApiToContract(data.data))
     success('Contract approved', `${contract.value.businessPartner}'s contract has been approved.`)
     loadLocalContract()
+    if (contract.value) {
+      await amendmentStore.fetchVersionHistory(contract.value.id, true)
+    }
   } catch (err) {
     error('Failed to approve', err instanceof Error ? err.message : 'Could not reach the server. Please try again.')
   } finally {
@@ -785,7 +812,7 @@ const isUploadingOrScanFailed = computed(() => {
 })
 
 function startEdit() {
-  if (!contract.value) return
+  if (!contract.value || !canManageDraft.value) return
   Object.assign(editForm, {
     businessPartner: contract.value.businessPartner,
     category:        contract.value.category,
@@ -919,6 +946,35 @@ async function handleNotifyStep() {
 // ── Version History & Amendments ─────────────────────────────────────────────
 const showHistoryDrawer = ref(false)
 const expandedVersion = ref<number | null>(null)
+const loadingVersionHistory = computed(() =>
+  contract.value ? Boolean(amendmentStore.loadingVersionHistory.value[contract.value.id]) : false
+)
+
+async function openHistoryDrawer() {
+  showHistoryDrawer.value = true
+  if (!contract.value) return
+  await Promise.all([
+    loadContract(),
+    amendmentStore.fetchVersionHistory(contract.value.id, true),
+  ])
+}
+
+watch(
+  () => notifications.value[0]?.id,
+  (newTopId, oldTopId) => {
+    if (!newTopId || newTopId === oldTopId || !contract.value) return
+    const latest = notifications.value[0]
+    if (!latest) return
+    const matchesContract =
+      latest.contractId === null ||
+      String(latest.contractId) === contract.value.id ||
+      (contract.value.contractDbId !== undefined && String(latest.contractId) === String(contract.value.contractDbId))
+    if (matchesContract && (latest.type === 'contract' || latest.notifType?.includes('amendment') || latest.notifType?.includes('contract'))) {
+      void loadContract()
+      void amendmentStore.fetchVersionHistory(contract.value.id, true)
+    }
+  }
+)
 
 function selectSnapshot(version: number, date: string) {
   viewingSnapshotVersion.value = version
@@ -927,11 +983,17 @@ function selectSnapshot(version: number, date: string) {
   router.replace({ query: { ...route.query, snapshotVersion: String(version) } })
 }
 
-function clearSnapshotMode() {
+function clearSnapshotMode(openHistory = true) {
   viewingSnapshotVersion.value = null
   viewingSnapshotDate.value = ''
+  showHistoryDrawer.value = openHistory
   router.replace({ query: { ...route.query, snapshotVersion: undefined } })
 }
+
+const snapshotComparison = computed(() => {
+  if (viewingSnapshotVersion.value === null || !displayedContract.value || !contract.value) return null
+  return compareSnapshotToCurrent(displayedContract.value, contract.value)
+})
 
 const historicalSnapshots = computed(() => {
   if (!contract.value) return []
@@ -958,62 +1020,15 @@ function handleEditClick() {
     if (route.path.startsWith('/admin')) rolePrefix = '/admin'
     else if (route.path.startsWith('/manager')) rolePrefix = '/manager'
     router.push(`${rolePrefix}/contracts/${id}/amend`)
-  } else {
+  } else if (canManageDraft.value) {
     startEdit()
   }
 }
 
-function getDiffList(snap: any) {
-  const diffs: { field: string; old: string; new: string }[] = []
-  if (!contract.value) return diffs
-
+function getVersionDiff(snap: any) {
+  if (!contract.value) return { hasBaseline: false, fields: [], docs: { added: [], removed: [], currentEmpty: true } }
   const allSnaps = amendmentStore.versionHistory.value[contract.value.id] || []
-  const sortedSnaps = [...allSnaps].sort((a, b) => a.version - b.version)
-  
-  let prevState: any = null
-  
-  if (snap.version === activeVersion.value) {
-    // Diffing current active contract against the latest snapshot in history
-    if (sortedSnaps.length > 0) {
-      prevState = sortedSnaps[sortedSnaps.length - 1]
-    }
-  } else {
-    // Historical snapshot diffing
-    const currentIndex = sortedSnaps.findIndex(s => s.version === snap.version)
-    if (currentIndex > 0) {
-      prevState = sortedSnaps[currentIndex - 1]
-    }
-  }
-  
-  if (!prevState) {
-    return diffs
-  }
-
-  const fields = [
-    { key: 'businessPartner', label: 'Business Partner' },
-    { key: 'category', label: 'Category' },
-    { key: 'itemCode', label: 'Item Code' },
-    { key: 'description', label: 'Description' },
-    { key: 'serialNo', label: 'Serial No' },
-    { key: 'sbuNumber', label: 'SBU Number' },
-    { key: 'region', label: 'Region' },
-    { key: 'startDate', label: 'Start Date' },
-    { key: 'endDate', label: 'End Date' }
-  ]
-
-  for (const f of fields) {
-    const oldVal = String(prevState[f.key] || '').trim()
-    const newVal = String(snap[f.key] || '').trim()
-    if (oldVal !== newVal) {
-      diffs.push({
-        field: f.label,
-        old: oldVal || '(empty)',
-        new: newVal || '(empty)'
-      })
-    }
-  }
-
-  return diffs
+  return computeVersionDiff(snap, allSnaps, activeVersion.value)
 }
 
 const activeSnapForDiff = computed(() => {
@@ -1029,6 +1044,7 @@ const activeSnapForDiff = computed(() => {
     region: contract.value.region,
     startDate: contract.value.startDate,
     endDate: contract.value.endDate,
+    docs: contract.value.docs ?? [],
     reason: 'Active details shown on main contract page.'
   }
 })
@@ -1109,25 +1125,57 @@ const activeSnapForDiff = computed(() => {
 
     <template v-else>
       <!-- Historical Snapshot Warning Banner -->
-      <div v-if="viewingSnapshotVersion !== null" 
-        class="bg-amber-50 border border-amber-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-sm font-poppins animate-in fade-in slide-in-from-top-4 duration-300">
-        <div class="flex items-center gap-3">
-          <div class="p-2 bg-amber-100/80 rounded-lg text-amber-800 flex items-center justify-center shrink-0">
-            <Clock class="w-5 h-5 text-amber-600" />
+      <div v-if="viewingSnapshotVersion !== null"
+        class="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-3 shadow-sm font-poppins animate-in fade-in slide-in-from-top-4 duration-300">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <div class="p-2 bg-amber-100/80 rounded-lg text-amber-800 flex items-center justify-center shrink-0">
+              <Clock class="w-5 h-5 text-amber-600" />
+            </div>
+            <div>
+              <h4 class="text-sm font-bold text-amber-900">Viewing Historical Snapshot (Version {{ viewingSnapshotVersion }})</h4>
+              <p class="text-xs font-montserrat text-amber-700/85 mt-0.5">
+                Read-only archived version approved on {{ viewingSnapshotDate }} — outdated fields and document differences vs Version {{ activeVersion }} are shown below.
+              </p>
+            </div>
           </div>
-          <div>
-            <h4 class="text-sm font-bold text-amber-900">Viewing Historical Snapshot (Version {{ viewingSnapshotVersion }})</h4>
-            <p class="text-xs text-amber-700/80 mt-0.5">
-              You are viewing a read-only archived version of this contract approved on {{ viewingSnapshotDate }}.
-            </p>
+          <div class="flex items-center gap-2 shrink-0 self-start sm:self-center">
+            <button
+              type="button"
+              @click="clearSnapshotMode(true)"
+              class="px-4 py-2 bg-white hover:bg-amber-100/40 border border-amber-300 text-amber-950 font-semibold text-xs rounded-lg shadow-sm transition-all duration-200"
+            >
+              Back to Version History
+            </button>
           </div>
         </div>
-        <button 
-          @click="clearSnapshotMode"
-          class="px-4 py-2 bg-white hover:bg-amber-100/30 border border-amber-200 text-amber-900 font-semibold text-xs rounded-lg shadow-sm transition-all duration-200 shrink-0 self-start sm:self-center"
-        >
-          Return to Current (Version {{ activeVersion }})
-        </button>
+        <div v-if="snapshotComparison && (snapshotComparison.outdatedFields.length || snapshotComparison.addedInCurrentDocs.length || snapshotComparison.removedFromCurrentDocs.length || snapshotComparison.missingDocsInSnapshot || snapshotComparison.missingStorageDocs.length)"
+          class="rounded-lg border border-amber-200/80 bg-white/80 p-3 text-xs space-y-1.5">
+          <p class="font-semibold text-amber-900 text-[11px] uppercase tracking-wider">Outdated / Missing Compared to Version {{ activeVersion }}</p>
+          <div v-for="f in snapshotComparison.outdatedFields" :key="f.field" class="flex flex-wrap items-baseline gap-1.5 text-slate-700">
+            <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-semibold text-[10px]">Outdated</span>
+            <span class="font-semibold">{{ f.field }}:</span>
+            <span class="line-through text-red-600">{{ f.old }}</span>
+            <span>-></span>
+            <span class="font-semibold text-emerald-700">{{ f.new }}</span>
+          </div>
+          <p v-for="docName in snapshotComparison.addedInCurrentDocs" :key="`cur-${docName}`" class="text-slate-700">
+            <span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-900 font-semibold text-[10px] mr-1.5">Missing Here</span>
+            Added later in current contract: <span class="font-medium">{{ docName }}</span>
+          </p>
+          <p v-for="docName in snapshotComparison.removedFromCurrentDocs" :key="`rem-${docName}`" class="text-slate-700">
+            <span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-semibold text-[10px] mr-1.5">Removed Later</span>
+            No longer in current contract: <span class="font-medium">{{ docName }}</span>
+          </p>
+          <p v-if="snapshotComparison.missingDocsInSnapshot" class="text-amber-800">
+            <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-semibold text-[10px] mr-1.5">Missing</span>
+            No documents were attached in this version.
+          </p>
+          <p v-for="docName in snapshotComparison.missingStorageDocs" :key="`stor-${docName}`" class="text-red-700">
+            <span class="px-1.5 py-0.5 rounded bg-red-100 text-red-800 font-semibold text-[10px] mr-1.5">File Missing</span>
+            Stored file unavailable on disk: <span class="font-medium">{{ docName }}</span>
+          </p>
+        </div>
       </div>
 
       <ContractDetailHeader
@@ -1151,10 +1199,12 @@ const activeSnapForDiff = computed(() => {
         :execution-state="currentExecution"
         :execution-submit-label="executionSubmitLabel"
         :can-generate-contract="canUseContractGenerator"
-        @back="router.push(backPath)"
+        :can-edit-draft="canManageDraft"
+        :can-submit-draft="canManageDraft"
+        @back="viewingSnapshotVersion !== null ? clearSnapshotMode(true) : router.push(backPath)"
         @edit="handleEditClick"
         @execution-action="handleExecutionAction"
-        @open-history="showHistoryDrawer = true"
+        @open-history="openHistoryDrawer"
         @save="triggerSaveEdit"
         @cancel="cancelEdit"
         @notify-step="handleNotifyStep"
@@ -1251,6 +1301,7 @@ const activeSnapForDiff = computed(() => {
     >
       <template v-if="!viewingSnapshotVersion && !isEditing" #execution-details>
         <ContractExecutionSection
+          embedded
           :contract-id="id"
           :state="currentExecution"
           :loading="executionLoading"
@@ -1272,6 +1323,7 @@ const activeSnapForDiff = computed(() => {
       :draft-url="documentUrl(currentExecution.draft_document_id)"
       @close="activeExecutionAction = null"
       @saved="onExecutionActionSaved"
+      @refresh="refreshExecution"
     />
 
     <RejectionReasonModal
@@ -1288,13 +1340,13 @@ const activeSnapForDiff = computed(() => {
     />
 
     <VersionHistoryDrawer
-      :key="String(showHistoryDrawer)"
       :open="showHistoryDrawer"
+      :loading="loadingVersionHistory"
       :snapshots="historicalSnapshots"
       :active-version="activeVersion"
       :active-snap-for-diff="activeSnapForDiff"
       :expanded-version="expandedVersion"
-      :get-diff-list="getDiffList"
+      :get-version-diff="getVersionDiff"
       @close="showHistoryDrawer = false"
       @toggle="toggleVersionExpand"
       @view-snapshot="(ver, date) => selectSnapshot(ver, date)"

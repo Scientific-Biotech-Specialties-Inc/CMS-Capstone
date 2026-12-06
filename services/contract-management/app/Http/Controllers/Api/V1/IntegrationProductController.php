@@ -9,9 +9,12 @@ use App\Models\Product;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\IpUtils;
+use Throwable;
 
 final class IntegrationProductController
 {
@@ -34,9 +37,27 @@ final class IntegrationProductController
 
     /**
      * Authenticated CMS frontend product picker endpoint (`GET /api/products`).
+     * Automatically pulls from PRS when no active products are synced yet (or
+     * when `?refresh=1` is passed), guarded by a 60-second cooldown lock.
      */
-    public function listForUi(Request $request): JsonResponse
+    public function listForUi(Request $request, SyncPrsProductAction $syncAction): JsonResponse
     {
+        $prsConfigured = (string) config('services.prs.products_url', '') !== ''
+            || (string) config('services.prs.base_url', '') !== '';
+
+        if ($prsConfigured) {
+            $shouldPull = $request->boolean('refresh')
+                || Product::query()->where('is_active', true)->count() === 0;
+
+            if ($shouldPull && Cache::add('prs_products_auto_pull', true, 60)) {
+                try {
+                    $syncAction->pullFromPrs();
+                } catch (Throwable $e) {
+                    Log::warning('PRS on-demand catalog pull skipped: ' . $e->getMessage());
+                }
+            }
+        }
+
         $search = trim((string) $request->query('search', ''));
         $query = Product::query()->where('is_active', true)->orderBy('product_name');
 

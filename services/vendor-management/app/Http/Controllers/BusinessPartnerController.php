@@ -139,6 +139,8 @@ class BusinessPartnerController extends Controller
         $userId = $request->get('auth_id');
         $this->auditLogService->log('created', 'BusinessPartner', $partner->partner_id, $userId, [], $partner->toArray(), $request->get('auth_department'));
 
+        \App\Jobs\NotifyPrsOfInstitutionUpdateJob::dispatch((int) $partner->partner_id, 'institution.created');
+
         $warnings = [];
         if (!empty($detection['fuzzy_warnings'])) {
             $warnings[] = [
@@ -259,6 +261,8 @@ class BusinessPartnerController extends Controller
         // Audit Log
         $userId = $request->get('auth_id');
         $this->auditLogService->log('updated', 'BusinessPartner', $partner->partner_id, $userId, $oldData, $partner->toArray(), $request->get('auth_department'));
+
+        \App\Jobs\NotifyPrsOfInstitutionUpdateJob::dispatch((int) $partner->partner_id, 'institution.updated');
 
         $warnings = [];
         if (!empty($detection['fuzzy_warnings'])) {

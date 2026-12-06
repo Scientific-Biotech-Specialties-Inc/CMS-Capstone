@@ -28,6 +28,7 @@ class GeminiClient
         $this->fallbackModel       = (string) env('GEMINI_MODEL_FALLBACK', 'gemini-2.5-flash');
         $this->embeddingModel      = (string) env('GEMINI_EMBEDDING_MODEL', 'gemini-embedding-001');
         $this->embeddingDimensions = (int) env('GEMINI_EMBEDDING_DIMENSIONS', 1536);
+        $this->baseUrl             = rtrim((string) (env('GEMINI_BASE_URL') ?: 'https://generativelanguage.googleapis.com/v1beta'), '/');
     }
 
     /**

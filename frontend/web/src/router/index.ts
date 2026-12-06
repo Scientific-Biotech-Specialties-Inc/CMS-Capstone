@@ -3,6 +3,7 @@ import { useAuth } from '@/composables/useAuth'
 import { useToast } from '@/composables/useToast'
 import { useLoader } from '@/composables/useLoader'
 import { setBreadcrumbTitle } from '@/composables/useBreadcrumbs'
+import { attemptChunkRecovery, isChunkLoadError } from '@/lib/chunkRecovery'
 
 function requireRolesAdmin() {
   const { role } = useAuth()
@@ -472,8 +473,8 @@ const router = createRouter({
   routes,
 })
 
-router.beforeEach((to: RouteLocationNormalized) => {
-  const { isAuthenticated, navGroup } = useAuth()
+router.beforeEach(async (to: RouteLocationNormalized) => {
+  const { isAuthenticated, navGroup, ensurePermissionsLoaded } = useAuth()
   const { error } = useToast()
 
   // Always allow the auth callback route through — it handles its own auth handshake
@@ -530,8 +531,9 @@ router.beforeEach((to: RouteLocationNormalized) => {
     return { name: 'not-found' }
   }
 
-  // Permission-gated routes: redirect to dashboard if user lacks the required permission
+  // Permission-gated routes: ensure DB-backed permissions are hydrated before evaluating access
   if (to.meta?.requiresPermission) {
+    await ensurePermissionsLoaded()
     const { hasPermission } = useAuth()
     if (!hasPermission(to.meta.requiresPermission as string)) {
       const dashName = to.path.startsWith('/admin')
@@ -550,9 +552,19 @@ router.afterEach(() => {
   hideLoader()
 })
 
-router.onError(() => {
+router.onError((err, to) => {
   const { hideLoader } = useLoader()
   hideLoader()
+
+  if (isChunkLoadError(err)) {
+    const targetHref = to ? router.resolve(to).href : window.location.href
+    const targetUrl = new URL(targetHref, window.location.origin).href
+    if (attemptChunkRecovery(targetUrl)) {
+      return
+    }
+    const { error } = useToast()
+    error('Page Update Available', 'A newer version was deployed. Please refresh your browser.')
+  }
 })
 
 export default router

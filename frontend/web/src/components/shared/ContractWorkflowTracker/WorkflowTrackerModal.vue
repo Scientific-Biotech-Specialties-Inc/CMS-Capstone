@@ -137,13 +137,14 @@ onUnmounted(() => unlockScroll())
             orientation="vertical"
             bare
           />
+
+          <div v-if="currentTab === 'execution' && $slots['execution-details']" class="mt-6 pt-6 border-t border-black/10">
+            <slot name="execution-details" />
+          </div>
         </div>
 
-        <!-- Drawer Footer: Execution Action Trigger when viewing Execution Stages -->
-        <div v-if="currentTab === 'execution' && $slots['execution-details']" class="max-h-64 shrink-0 overflow-y-auto border-t border-black/5">
-          <slot name="execution-details" />
-        </div>
-        <div v-else-if="currentTab === 'execution' && executionState?.enabled" class="p-4 border-t border-black/5 bg-slate-50/80 flex flex-col gap-2">
+        <!-- Drawer Footer: Fallback quick execution action trigger when #execution-details slot is omitted -->
+        <div v-if="currentTab === 'execution' && !$slots['execution-details'] && executionState?.enabled" class="p-4 border-t border-black/5 bg-slate-50/80 flex flex-col gap-2">
           <div class="flex items-center justify-between text-xs">
             <span class="text-black/50 font-medium">Current Execution Stage:</span>
             <span class="font-bold text-brand-navy">{{ executionState.stage ?? 'Pending' }}</span>

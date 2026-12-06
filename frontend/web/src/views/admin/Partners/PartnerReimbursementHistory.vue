@@ -43,6 +43,16 @@ function toTitleCase(val: string): string {
   if (!val) return 'Pending'
   return val.charAt(0).toUpperCase() + val.slice(1).toLowerCase()
 }
+
+function formatDate(value: string | null): string {
+  if (!value) return '—'
+  const isoDateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim())
+  const date = isoDateOnly
+    ? new Date(Number(isoDateOnly[1]), Number(isoDateOnly[2]) - 1, Number(isoDateOnly[3]))
+    : new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
+}
 </script>
 
 <template>
@@ -127,7 +137,7 @@ function toTitleCase(val: string): string {
               {{ item.employeeName || '—' }}
             </td>
             <td class="px-4 py-3 text-xs text-black/50 tabular-nums whitespace-nowrap">
-              {{ item.expenseDate || '—' }}
+              {{ formatDate(item.expenseDate) }}
             </td>
             <td class="px-4 py-3 text-xs font-semibold text-black text-right tabular-nums whitespace-nowrap">
               {{ formatCurrency(item.amount) }}

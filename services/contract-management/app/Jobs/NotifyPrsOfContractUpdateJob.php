@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Jobs;
 
 use App\Models\Contract;
+use App\Support\PrsUrl;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -36,11 +37,11 @@ final class NotifyPrsOfContractUpdateJob implements ShouldQueue, ShouldBeUnique
 
     public function handle(): void
     {
-        $url = trim((string) config('services.prs.webhook_url', ''));
-        if ($url === '') {
-            $baseUrl = trim((string) config('services.prs.base_url', ''));
-            $url = $baseUrl !== '' ? rtrim($baseUrl, '/') . '/api/integrations/cms/contract-outcome' : '';
-        }
+        $url = PrsUrl::resolve(
+            (string) config('services.prs.webhook_url', ''),
+            (string) config('services.prs.base_url', ''),
+            '/integrations/cms/contract-outcome'
+        );
 
         if ($url === '') {
             Log::info('NotifyPrsOfContractUpdateJob skipped: PRS_WEBHOOK_URL and PRS_BASE_URL are not configured.', [
@@ -64,12 +65,7 @@ final class NotifyPrsOfContractUpdateJob implements ShouldQueue, ShouldBeUnique
         try {
             $response = Http::connectTimeout(5)
                 ->timeout(10)
-                ->withToken($apiKey)
-                ->withHeaders([
-                    'Accept'                     => 'application/json',
-                    'X-Integration-Secret'       => $apiKey,
-                    'ngrok-skip-browser-warning' => 'true',
-                ])
+                ->withHeaders(PrsUrl::headers($apiKey, $url))
                 ->post($url, [
                     'event_id'          => (string) Str::uuid(),
                     'source_system'     => 'CMS',

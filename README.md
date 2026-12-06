@@ -35,7 +35,7 @@ MongoDB is **not** a local container; if a script needs it, it uses the Atlas `M
 
 ### Shared Gateway (Nginx, separate repo)
 
-A single Nginx reverse proxy lives in the sibling **`capstone-auth-module`** repository and is the recommended entry point. It serves the Auth UI at `/`, this SPA at `/cms/`, and proxies `/api/vendor`, `/api/contract`, `/api/search`, `/api/notification`, `/api/ai`, `/api/analytics`, `/api/auth`. See `SHARED_GATEWAY.md`.
+A single Nginx reverse proxy lives in the sibling **`capstone-auth-module`** repository and is the recommended entry point. It serves the Auth UI at `/`, this SPA at `/cms/`, and proxies `/api/vendor`, `/api/contract`, `/api/search`, `/api/notification`, `/api/ai`, `/api/analytics`, `/api/auth`. See `docs/SHARED_GATEWAY.md`.
 
 ```bash
 docker compose -f ../capstone-auth-module/docker-compose.yml up -d

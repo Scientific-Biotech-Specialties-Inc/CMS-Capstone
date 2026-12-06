@@ -5,35 +5,32 @@ declare(strict_types=1);
 namespace App\Http\Requests;
 
 use App\Payloads\AttachContractPayload;
+use App\Services\ContractService;
+use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 
 final class AttachContractRequest extends FormRequest
 {
-    /**
-     * Determine if the user is authorized to make this request.
-     */
     public function authorize(): bool
     {
         return true;
     }
 
-    /**
-     * Get the validation rules that apply to the request.
-     */
-    public function rules(): array
+    public function rules(ContractService $contracts): array
     {
         return [
             'contract_id' => [
                 'required',
                 'integer',
-                'exists:contracts,contract_id',
+                static function (string $attribute, mixed $value, Closure $fail) use ($contracts): void {
+                    if (!$contracts->contractExists((int) $value)) {
+                        $fail('The selected contract id is invalid.');
+                    }
+                },
             ],
         ];
     }
 
-    /**
-     * Transform the request parameters into a typed payload.
-     */
     public function toPayload(string $vendorType, int $vendorId, int $attachedBy): AttachContractPayload
     {
         return new AttachContractPayload(

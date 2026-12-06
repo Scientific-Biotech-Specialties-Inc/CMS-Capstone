@@ -125,6 +125,12 @@ function sortContractsWithRejectedAtBottom(contracts: Contract[]): Contract[] {
   return [...contracts].sort((a, b) => rank(a.approvalStatus) - rank(b.approvalStatus))
 }
 
+function sortRequestsWithRejectedAtBottom(requests: ContractRequest[]): ContractRequest[] {
+  const rank = (status: ContractRequest['status']) =>
+    status === 'Rejected' ? 1 : 0
+  return [...requests].sort((a, b) => rank(a.status) - rank(b.status))
+}
+
 export function resolveCreatorName(d: any, currentUserId: number | null, firstName?: string, lastName?: string): string {
   const isCreatedByCurrentUser = currentUserId !== null && d.created_by === currentUserId
   if (isCreatedByCurrentUser) {
@@ -178,6 +184,7 @@ function mapApiContract(d: any, currentUserId: number | null, firstName?: string
     lifecycleStatus: d.lifecycle_status,
     executionRequired: d.execution_required,
     hasPendingApprovalWorkflow: d.has_pending_approval_workflow,
+    hasCategoryWorkflow: d.has_category_workflow,
     contractLink: '',
     createdBy,
     rejectionReason: d.rejection_reason ?? undefined,
@@ -192,6 +199,8 @@ function mapApiContract(d: any, currentUserId: number | null, firstName?: string
       isCurrentDraft: doc.is_current_draft,
       isPrimary: doc.is_primary,
       signerName: doc.signer_name,
+      fileAvailable: doc.file_available,
+      fileStatus: doc.file_status,
     })),
     prsActivityId: d.prs_activity_id ? Number(d.prs_activity_id) : undefined,
     sourceSystem: d.source_system ?? null,
@@ -506,8 +515,11 @@ async function fetchRequests(userId?: number, force = false, silent = false): Pr
       const user = authState.user
       const firstName = (user as any)?.profile?.first_name || user?.first_name
       const lastName = (user as any)?.profile?.last_name || user?.last_name
-      state.requests = (json.data ?? []).map((d: any) =>
-        mapApiToRequest(d, state.cachedUserId, firstName, lastName)
+      const excludedStatuses = new Set(['Draft', 'Approved'])
+      state.requests = sortRequestsWithRejectedAtBottom(
+        (json.data ?? [])
+          .filter((d: any) => !excludedStatuses.has(d.approval_status))
+          .map((d: any) => mapApiToRequest(d, state.cachedUserId, firstName, lastName))
       )
       state.requestsScope = scope
       requestsFetchedAt = Date.now()
@@ -584,7 +596,14 @@ function updateRequestStatusInCache(id: string, status: RequestStatus, patch: Pa
     const idx = state.requests.findIndex((r: ContractRequest) => r.id === id)
     if (idx !== -1) {
       state.requests[idx] = { ...state.requests[idx], status, ...patch }
+      state.requests = sortRequestsWithRejectedAtBottom(state.requests)
     }
+  }
+}
+
+function removeRequestFromCache(id: string) {
+  if (state.requests) {
+    state.requests = state.requests.filter((r: ContractRequest) => r.id !== id)
   }
 }
 
@@ -612,6 +631,7 @@ export function useApiCache() {
     updateContractInCache,
     deleteContractFromCache,
     updateRequestStatusInCache,
+    removeRequestFromCache,
     updateRequestInCache,
   }
 }

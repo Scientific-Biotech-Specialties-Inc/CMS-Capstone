@@ -1,7 +1,7 @@
 import { ref } from 'vue'
 import { useAuth } from './useAuth'
 
-const BASE_URL = (import.meta.env.VITE_AI_API_URL as string) || 'http://localhost:8006/api'
+const BASE_URL = (import.meta.env.VITE_AI_API_URL as string) || '/api/ai'
 
 export interface GenerateContractParams {
   businessPartner: string

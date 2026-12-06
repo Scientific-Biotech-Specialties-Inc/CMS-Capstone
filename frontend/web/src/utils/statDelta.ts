@@ -56,6 +56,7 @@ export interface RequestStatDeltas {
   reviewing: StatDelta
   pendingOrReviewing: StatDelta
   approved: StatDelta
+  rejected: StatDelta
 }
 
 export interface UserStatDeltas {
@@ -312,11 +313,13 @@ function countRequestBuckets(requests: ContractRequest[]) {
   let pending = 0
   let reviewing = 0
   let approved = 0
+  let rejected = 0
 
   for (const r of requests) {
     if (r.status === 'Pending') pending++
     else if (r.status === 'Under Review') reviewing++
     else if (r.status === 'Approved') approved++
+    else if (r.status === 'Rejected') rejected++
   }
 
   return {
@@ -325,6 +328,7 @@ function countRequestBuckets(requests: ContractRequest[]) {
     reviewing,
     pendingOrReviewing: pending + reviewing,
     approved,
+    rejected,
   }
 }
 
@@ -349,6 +353,7 @@ export function computeRequestStatDeltas(
       reviewing: computeStatDelta(cur.reviewing, prev.reviewing, { comparisonLabel: prevInfo.label }),
       pendingOrReviewing: computeStatDelta(cur.pendingOrReviewing, prev.pendingOrReviewing, { comparisonLabel: prevInfo.label }),
       approved: computeStatDelta(cur.approved, prev.approved, { comparisonLabel: prevInfo.label }),
+      rejected: computeStatDelta(cur.rejected, prev.rejected, { comparisonLabel: prevInfo.label }),
     }
   }
 
@@ -362,6 +367,7 @@ export function computeRequestStatDeltas(
     reviewing: computeStatDelta(cur.reviewing, prev.reviewing, { comparisonLabel: 'vs yesterday' }),
     pendingOrReviewing: computeStatDelta(cur.pendingOrReviewing, prev.pendingOrReviewing, { comparisonLabel: 'vs yesterday' }),
     approved: computeStatDelta(cur.approved, prev.approved, { comparisonLabel: 'vs yesterday' }),
+    rejected: computeStatDelta(cur.rejected, prev.rejected, { comparisonLabel: 'vs yesterday' }),
   }
 }
 

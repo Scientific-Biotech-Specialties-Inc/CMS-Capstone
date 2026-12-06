@@ -49,9 +49,9 @@ class DuplicateSerialNumberTest extends TestCase
         ]);
     }
 
-    private function payload(array $overrides = []): array
+    private function payload(array $overrides = [], bool $withDraftPdf = true): array
     {
-        return array_merge([
+        $base = [
             'bp_name' => 'Acme Biotech Corp',
             'category' => 'Service Agreement',
             'item_code' => 'ITM-0041',
@@ -61,7 +61,13 @@ class DuplicateSerialNumberTest extends TestCase
             'region' => 'Luzon',
             'start_date' => '2026-01-01',
             'end_date' => '2027-01-01',
-        ], $overrides);
+        ];
+
+        if ($withDraftPdf && !array_key_exists('document_ids', $overrides)) {
+            $base['document_ids'] = [$this->createDraftPdf()];
+        }
+
+        return array_merge($base, $overrides);
     }
 
     public function test_can_create_multiple_contracts_with_the_same_serial_number(): void
@@ -96,10 +102,12 @@ class DuplicateSerialNumberTest extends TestCase
             ->postJson('/api/contracts', $this->payload(['serial_number' => 'SN-2026-0042']));
         $second->assertStatus(201);
 
-        $secondId = $second->json('data.contract_id') ?? $second->json('contract_id');
+        $secondId = $second->json('data.contract_db_id')
+            ?? $second->json('data.contract_id')
+            ?? $second->json('contract_id');
 
         $update = $this->withToken('test-token')
-            ->putJson("/api/contracts/{$secondId}", $this->payload(['serial_number' => 'SN-2026-0041']));
+            ->putJson("/api/contracts/{$secondId}", $this->payload(['serial_number' => 'SN-2026-0041'], false));
 
         $update->assertStatus(200);
         $this->assertSame(2, Contract::where('serial_number', 'SN-2026-0041')->count());

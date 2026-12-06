@@ -83,6 +83,7 @@ export function useSystemConfig() {
     ...EXTENDED_DEFAULTS,
   })
   const loading = ref(false)
+  const saving = ref(false)
 
   async function fetchConfig(): Promise<void> {
     loading.value = true
@@ -107,7 +108,7 @@ export function useSystemConfig() {
   }
 
   async function saveConfig(updated: SystemCfg): Promise<boolean> {
-    loading.value = true
+    saving.value = true
     try {
       const res = await fetch(`${BASE_URL}/system-config`, {
         method: 'PUT',
@@ -136,13 +137,14 @@ export function useSystemConfig() {
       console.error('Failed to save system config', e)
       return false
     } finally {
-      loading.value = false
+      saving.value = false
     }
   }
 
   return {
     cfg,
     loading,
+    saving,
     fetchConfig,
     saveConfig,
   }

@@ -33,11 +33,19 @@ final readonly class UploadDocument
         $extension = strtolower($payload->file->getClientOriginalExtension());
         $filename = "{$uuid}.{$extension}";
         
+        $expectedSize = $payload->file->getSize();
         $path = Storage::disk($disk)->putFileAs('contracts/documents', $payload->file, $filename);
 
-        if (!$path) {
+        $storedOk = $path
+            && Storage::disk($disk)->exists($path)
+            && ($expectedSize === false || $expectedSize === 0 || Storage::disk($disk)->size($path) === $expectedSize);
+
+        if (!$storedOk) {
+            if ($path) {
+                Storage::disk($disk)->delete($path);
+            }
             throw ValidationException::withMessages([
-                'file' => ['Failed to save the file to object storage.'],
+                'file' => ['Failed to verify the uploaded file in storage. Please try again.'],
             ]);
         }
 

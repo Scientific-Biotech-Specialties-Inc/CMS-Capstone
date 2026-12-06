@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Actions\Integrations;
 
 use App\Models\Product;
+use App\Support\PrsUrl;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -81,26 +82,19 @@ final class SyncPrsProductAction
      */
     public function pullFromPrs(?string $updatedSince = null): array
     {
-        $productsUrl = trim((string) config('services.prs.products_url', ''));
+        $productsUrl = PrsUrl::resolve(
+            (string) config('services.prs.products_url', ''),
+            (string) config('services.prs.base_url', ''),
+            '/integrations/cms/products'
+        );
         if ($productsUrl === '') {
-            $baseUrl = trim((string) config('services.prs.base_url', ''));
-            if ($baseUrl === '') {
-                $reason = 'PRS_PRODUCTS_URL or PRS_BASE_URL is not configured.';
-                Log::info('SyncPrsProductAction::pullFromPrs skipped: ' . $reason);
-                return ['synced' => 0, 'pages' => 0, 'skipped' => true, 'reason' => $reason];
-            }
-            $productsUrl = rtrim($baseUrl, '/') . '/api/integrations/cms/products';
+            $reason = 'PRS_PRODUCTS_URL or PRS_BASE_URL is not configured.';
+            Log::info('SyncPrsProductAction::pullFromPrs skipped: ' . $reason);
+            return ['synced' => 0, 'pages' => 0, 'skipped' => true, 'reason' => $reason];
         }
 
         $token = (string) (config('services.prs.outbound_key') ?: config('services.prs.inbound_key') ?: '');
-        $headers = [
-            'Accept'                      => 'application/json',
-            'ngrok-skip-browser-warning'  => 'true',
-        ];
-        if ($token !== '') {
-            $headers['Authorization'] = "Bearer {$token}";
-            $headers['X-Integration-Secret'] = $token;
-        }
+        $headers = PrsUrl::headers($token, $productsUrl);
 
         $synced = 0;
         $pages = 0;

@@ -7,15 +7,18 @@
 
 ## 1. Exposed API Endpoints
 
-All routes are served by `contract-management` (port `8002` locally, or via the Nginx gateway on port `5173`):
+All routes are served by `contract-management` (centralized production gateway `https://sbsi.tech/api/contract`, or locally on port `8002` / Nginx gateway port `5173/api/contract`), and customer lookup is served by `vendor-management` (`https://sbsi.tech/api/vendor`):
 
 | Purpose | Gateway URL (Recommended) | Direct Service URL |
 | :--- | :--- | :--- |
 | Unified Sync (Equipment + Customer) | `GET /api/contract/integrations/v1/ts/sync` | `GET /api/integrations/v1/ts/sync` |
 | Equipment Feed | `GET /api/contract/integrations/v1/ts/equipment` | `GET /api/integrations/v1/ts/equipment` |
 | Customers / Vendors Feed | `GET /api/contract/integrations/v1/ts/customers` (alias `/vendors`) | `GET /api/integrations/v1/ts/customers` (alias `/vendors`) |
+| TS Event Webhook (TS -> CMS) | `POST /api/contract/integrations/v1/ts/webhook` (alias `/events`) | `POST /api/integrations/v1/ts/webhook` |
 | Legacy Vendor Customer List | `GET /api/vendor/integration/customers` | `GET /api/integration/customers` (on port `8001`) |
 | SBSI Branches Lookup (CMS Internal) | `GET /api/contract/lookups/branches` | `GET /api/lookups/branches` |
+
+*(Outbound webhook: when `TS_BASE_URL` or `TS_WEBHOOK_URL` is configured, `NotifyTsOfContractUpdateJob` pushes Approved/Updated Business Partner contracts to `${TS_BASE_URL}/integrations/cms/contracts-updated` with `X-Internal-Secret` / `Bearer` `<TS_INTEGRATION_KEY>`.)*
 
 *(Internal service aliases `/api/contract/internal/ts/sync`, `/equipment`, `/customers` are also registered under `X-Internal-Secret` middleware.)*
 
@@ -53,7 +56,7 @@ Unauthorized or missing headers return `403 Forbidden`.
 
 ## 4. Payload & Canonical Unique Identifiers
 
-- **Equipment UID:** `EQP-{contract_id}` (unique per contracted machine/unit)
+- **Equipment UID:** `EQP-{contract_id}` for the first/single item, and `EQP-{contract_id}-{index}` (e.g. `EQP-12-2` … `EQP-12-7`) for multi-item contracts (`/sync`, `/equipment`, and `/customers` `ordered_items` expand every item in `equipment_items` / `product_snapshot['products']`).
 - **Customer UID:** Vendor `bp_code` (or `BP-{partner_id}` / `SUP-{supplier_id}`; fallback `CUST-{HASH12}` for unlinked legacy records)
 - **Optional Software Product Field:** `equipment_name` is `null` when omitted for software products.
 - **Decrypted Vendor Fields:** `customer_email`, `contact_number`, `contact_person`, and `address` are retrieved live from `vendor-management`'s internal decrypted API (`VENDOR_SERVICE_URL`).
@@ -66,6 +69,7 @@ Example `/integrations/v1/ts/sync` item:
   "customer_uid": "BP-0005",
   "contract_id": 12,
   "contract_code": "CTR-00012",
+  "item_type": "Machine",
   "approval_status": "Approved",
   "lifecycle_status": "active",
   "start_date": "2026-01-01",
@@ -74,6 +78,8 @@ Example `/integrations/v1/ts/sync` item:
   "equipment": {
     "equipment_uid": "EQP-12",
     "equipment_name": "Sysmex XN-1000 Analyzer",
+    "item_type": "Machine",
+    "product_category": "Hematology Analyzer",
     "brand": "Sysmex",
     "model": "XN-1000",
     "serial_number": "SN-2026-0041",
@@ -95,7 +101,14 @@ Example `/integrations/v1/ts/sync` item:
 
 ---
 
-## 5. Cloudflared Tunnel Setup (Cross-Group Testing)
+## 5. Production Gateway & Local Tunnel Setup (Cross-Group Testing)
+
+### Centralized Production Gateway (`auth_module`)
+- **Contract TS Base URL:** `https://sbsi.tech/api/contract/integrations/v1/ts`
+- **Vendor Customer Lookup URL:** `https://sbsi.tech/api/vendor/integration/customers`
+- **Auth Header:** `X-Internal-Secret: <TS_TO_CMS_INTEGRATION_KEY>` (or `Authorization: Bearer <TS_TO_CMS_INTEGRATION_KEY>`, stored in Azure `secretref:ts-to-cms-key`)
+
+### Cloudflared Tunnel Setup (Local Dev Fallback)
 
 Run Docker services first:
 ```bash

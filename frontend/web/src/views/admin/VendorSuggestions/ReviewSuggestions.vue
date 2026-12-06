@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
 import { useVendorSuggestions } from '@/composables/useVendorSuggestions'
+import { handleTinInput, onTinKeydown } from '@/lib/validation'
 import type { VendorSuggestionReviewForm } from '@/types/vendorSuggestion'
 
 // Feature 3, Page 2: tab bar, one tab per selected candidate. Each tab owns
@@ -35,6 +36,7 @@ const activeTabId = ref<number | null>(candidateIds[0] ?? null)
 const savingTabId = ref<number | null>(null)
 
 onMounted(async () => {
+  if (!Number.isFinite(batchId) || batchId <= 0) return
   await fetchBatch(batchId)
   if (!batch.value) return
 
@@ -241,7 +243,8 @@ async function saveActiveTab() {
         <h2 class="text-xs font-semibold text-black/40 uppercase tracking-widest mb-4">Additional Information</h2>
         <div class="flex flex-col gap-1.5 max-w-xs">
           <label class="text-xs font-semibold text-black/55 uppercase tracking-wide">TIN Number <span class="text-red-500">*</span></label>
-          <input v-model="activeForm.tinNumber" type="text" placeholder="000-000-000-000" maxlength="100"
+          <input :value="activeForm.tinNumber" @keydown="onTinKeydown" @input="handleTinInput($event, v => { if (activeForm) activeForm.tinNumber = v })"
+            type="text" inputmode="numeric" placeholder="000-000-000-000" maxlength="18"
             class="w-full h-9 rounded-md border border-black/12 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:border-brand-blue focus:ring-brand-blue/15 transition" />
         </div>
       </div>

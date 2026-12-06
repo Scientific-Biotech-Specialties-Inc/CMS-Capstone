@@ -23,12 +23,14 @@ class AuthenticateIntegrationSecret
             ?? ''
         ));
 
-        $candidates = array_filter([
-            (string) env('INTERNAL_SERVICE_SECRET', ''),
-            (string) env('TS_TO_CMS_INTEGRATION_KEY', ''),
+        $candidates = array_values(array_unique(array_filter([
+            (string) config('services.internal.secret', ''),
+            (string) config('services.ts.inbound_key', ''),
             (string) config('services.prs.inbound_key', ''),
             (string) config('services.prs.internal_secret', ''),
-        ], fn (string $value): bool => $value !== '');
+            (string) env('INTERNAL_SERVICE_SECRET', ''),
+            (string) env('TS_TO_CMS_INTEGRATION_KEY', ''),
+        ], fn (string $value): bool => $value !== '')));
 
         foreach ($candidates as $expectedSecret) {
             if ($secret !== '' && hash_equals($expectedSecret, $secret)) {

@@ -154,4 +154,27 @@ final class IntegrationCustomerTest extends TestCase
         $response2->assertStatus(200);
         $response2->assertJsonCount(1, 'data');
     }
+
+    public function test_accepts_config_backed_internal_and_ts_secrets_when_env_is_cleared(): void
+    {
+        putenv('INTERNAL_SERVICE_SECRET');
+        putenv('TS_TO_CMS_INTEGRATION_KEY');
+        config([
+            'services.auth.secret' => '',
+            'services.internal.secret' => 'cached-internal-secret',
+            'services.ts.inbound_key' => 'cached-ts-secret',
+        ]);
+
+        $this->withHeaders([
+            'X-Internal-Secret' => 'cached-internal-secret',
+        ])->getJson('/api/integration/customers')->assertStatus(200);
+
+        $this->withHeaders([
+            'Authorization' => 'Bearer cached-ts-secret',
+        ])->getJson('/api/integration/customers')->assertStatus(200);
+
+        $this->withHeaders([
+            'X-Internal-Secret' => 'cached-internal-secret',
+        ])->getJson('/api/vendor/lookup')->assertStatus(422);
+    }
 }

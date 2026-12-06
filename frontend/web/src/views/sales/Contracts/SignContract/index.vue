@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
 import { useApiCache } from '@/composables/useApiCache'
-import { useContractExecution } from '@/composables/useContractExecution'
+import { ExecutionSubmitError, useContractExecution } from '@/composables/useContractExecution'
 import { signDraftPdf, type SignaturePlacement } from '../ContractDetail/signDraftPdf'
 import SignerDetailsPanel from './SignerDetailsPanel.vue'
 import PdfSignatureWorkspace from './PdfSignatureWorkspace.vue'
@@ -30,6 +30,7 @@ const { state: executionState, load: loadExecution, submit, loadDraft } = useCon
 const draftBytes = shallowRef<ArrayBuffer | null>(null)
 const previewUrl = ref('')
 const loadingPdf = ref(true)
+const draftLoadError = ref('')
 const contract = computed(() => cacheState.contracts?.find(c => String(c.id) === String(contractId)))
 
 const LEGAL_CONSENT_TEXT = 'I confirm my intent to sign this approved draft at the position shown. Legally binding under RA 8792 (Philippine E-Commerce Act).'
@@ -44,8 +45,15 @@ const consent = ref(false)
 const submitting = ref(false)
 const attemptedSubmit = ref(false)
 const submitError = ref('')
+const operationId = ref(crypto.randomUUID())
 
 async function initDraft() {
+  loadingPdf.value = true
+  draftLoadError.value = ''
+  if (previewUrl.value) {
+    URL.revokeObjectURL(previewUrl.value)
+    previewUrl.value = ''
+  }
   await Promise.all([fetchContracts(), loadExecution()])
   const draftId = executionState.value?.draft_document_id
   if (!draftId) {
@@ -57,7 +65,9 @@ async function initDraft() {
     draftBytes.value = bytes
     previewUrl.value = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }))
   } catch (err) {
-    toastError('Failed to load contract draft PDF')
+    const msg = err instanceof Error ? err.message : 'Failed to load the approved draft PDF.'
+    draftLoadError.value = msg
+    toastError('Draft PDF unavailable', msg)
   } finally {
     loadingPdf.value = false
   }
@@ -93,8 +103,11 @@ async function handleSubmit() {
     })
     const body = new FormData()
     body.set('action', 'submit')
-    body.set('operation_id', crypto.randomUUID())
+    body.set('operation_id', operationId.value)
     body.set('stage', 'For Signing')
+    if (executionState.value?.draft_document_id) {
+      body.set('draft_document_id', executionState.value.draft_document_id)
+    }
     body.set('method', 'e_signature')
     body.set('signer_name', signerName.value.trim())
     body.set('signature_page', String(placement.value.page))
@@ -110,7 +123,13 @@ async function handleSubmit() {
     success('Contract signed successfully and submitted for review')
     router.push(backUrl.value)
   } catch (err) {
-    submitError.value = err instanceof Error ? err.message : 'Failed to save signed contract.'
+    const msg = err instanceof Error ? err.message : 'Failed to save signed contract.'
+    submitError.value = msg
+    toastError('Signed PDF submission failed', msg)
+    if (err instanceof ExecutionSubmitError && err.status === 409) {
+      operationId.value = crypto.randomUUID()
+      void loadExecution()
+    }
   } finally {
     submitting.value = false
   }
@@ -134,13 +153,23 @@ async function handleSubmit() {
       </Button>
     </div>
 
-    <!-- Missing draft or invalid stage warning -->
+    <!-- Missing draft or draft load error -->
     <div v-if="!loadingPdf && !draftBytes" class="rounded-2xl border border-red-200 bg-red-50 p-6 text-center space-y-3">
       <AlertCircle class="size-8 text-red-500 mx-auto" />
-      <h2 class="text-base font-bold text-red-800">No Approved Draft PDF Found</h2>
+      <h2 class="text-base font-bold text-red-800">
+        {{ draftLoadError ? 'Could Not Open Approved Draft PDF' : 'No Approved Draft PDF Found' }}
+      </h2>
       <p class="text-xs text-red-600 max-w-md mx-auto">
-        In-app e-signing requires an approved draft PDF document. Please ensure a draft has been uploaded or use "Upload Signed PDF" instead.
+        {{ draftLoadError || 'In-app e-signing requires an approved draft PDF document. Please ensure a draft has been uploaded or use "Upload Signed PDF" instead.' }}
       </p>
+      <div class="flex flex-wrap items-center justify-center gap-2 pt-2">
+        <Button v-if="draftLoadError" variant="outline" size="sm" @click="initDraft">
+          Try Again
+        </Button>
+        <Button variant="outline" size="sm" @click="router.push(backUrl)">
+          Return to Contract
+        </Button>
+      </div>
     </div>
 
     <!-- Main Workspace Layout -->
