@@ -1,13 +1,15 @@
 <script setup lang="ts">
+import { BRAND_HEX } from '@/constants/theme'
 import { computed, ref } from 'vue'
 import { contractLifecycle } from '@/types/contract'
 import type { Contract } from '@/types/contract'
 import type { ContractRequest } from '@/types/contractRequest'
 import TimeFilterBar from '@/components/shared/TimeFilterBar.vue'
 import YearFilterSelect from '@/components/shared/YearFilterSelect.vue'
-import StatDeltaPill from '@/components/shared/StatDeltaPill.vue'
+import KpiSparklineCard from '@/components/shared/KpiSparklineCard.vue'
 import { useTimeFilter, isWithinRange, dateRangeFor, yearRange, parseLocalDate } from '@/composables/useTimeFilter'
 import { computeContractStatDeltas, computeRequestStatDeltas } from '@/utils/statDelta'
+import { buildContractSparklines, buildRequestSparklines } from '@/utils/dashboardSeries'
 import RecentRequestsTable from './RecentRequestsTable.vue'
 import ContractStatusPanel from './ContractStatusPanel.vue'
 import SalesTrendChart from './SalesTrendChart.vue'
@@ -81,11 +83,14 @@ const statCards = computed(() => {
     selectedYear: selectedYear.value,
   })
 
+  const contractSeries = buildContractSparklines(props.contracts)
+  const requestSeries = buildRequestSparklines(props.requests)
+
   return [
-    { label: 'My Contracts',  value: scopedContracts.value.filter(c => c.approvalStatus === 'Approved').length, delta: approvedContractDeltas.total },
-    { label: 'Pending',       value: scopedRequests.value.filter(r => r.status === 'Pending' || r.status === 'Under Review').length, delta: requestDeltas.pendingOrReviewing },
-    { label: 'Expiring Soon', value: scopedContracts.value.filter(c => contractLifecycle(c) === 'expiring').length, delta: allContractDeltas.expiring },
-    { label: 'Approved',      value: scopedRequests.value.filter(r => r.status === 'Approved').length, delta: requestDeltas.approved },
+    { label: 'My Contracts',  value: scopedContracts.value.filter(c => c.approvalStatus === 'Approved').length, delta: approvedContractDeltas.total, series: contractSeries.totalSeries, color: BRAND_HEX.navy, unit: 'contracts' },
+    { label: 'Pending',       value: scopedRequests.value.filter(r => r.status === 'Pending' || r.status === 'Under Review').length, delta: requestDeltas.pendingOrReviewing, series: requestSeries.pendingSeries, color: '#F59E0B', unit: 'requests' },
+    { label: 'Expiring Soon', value: scopedContracts.value.filter(c => contractLifecycle(c) === 'expiring').length, delta: allContractDeltas.expiring, series: contractSeries.expiringSeries, color: '#EF4444', unit: 'contracts' },
+    { label: 'Approved',      value: scopedRequests.value.filter(r => r.status === 'Approved').length, delta: requestDeltas.approved, series: requestSeries.approvedSeries, color: '#10B981', unit: 'requests' },
   ]
 })
 </script>
@@ -102,14 +107,16 @@ const statCards = computed(() => {
     </div>
 
     <div class="grid grid-cols-2 xl:grid-cols-4 gap-4">
-      <div v-for="card in statCards" :key="card.label"
-        class="bg-white rounded-lg border border-black/8 px-6 py-5 shadow-sm">
-        <p class="text-xs font-medium text-black/40 uppercase tracking-wide mb-3">{{ card.label }}</p>
-        <div class="flex items-end justify-between gap-2">
-          <span class="text-3xl font-semibold tabular-nums text-black">{{ card.value }}</span>
-          <StatDeltaPill :delta="card.delta" />
-        </div>
-      </div>
+      <KpiSparklineCard
+        v-for="card in statCards"
+        :key="card.label"
+        :label="card.label"
+        :value="card.value"
+        :delta="card.delta"
+        :series="card.series"
+        :color="card.color"
+        :unit-label="card.unit"
+      />
     </div>
 
     <div class="grid grid-cols-1 xl:grid-cols-5 gap-6">

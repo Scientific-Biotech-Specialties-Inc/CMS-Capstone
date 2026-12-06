@@ -6,6 +6,7 @@ import { useApiCache } from '@/composables/useApiCache'
 import { useToast } from '@/composables/useToast'
 import { remainingDays } from '@/types/contract'
 import DashboardOverviewTab from './DashboardOverviewTab.vue'
+import CeoOverviewTab from './CeoOverviewTab.vue'
 import DiagnosticInsightsTab from '@/components/dashboard/insights/DiagnosticInsightsTab.vue'
 import PredictiveInsightsTab from '@/components/dashboard/insights/PredictiveInsightsTab.vue'
 import ContractMarginsTab from '@/components/dashboard/insights/ContractMarginsTab.vue'
@@ -54,6 +55,7 @@ const canViewAuditLogs = computed(() => ['Admin', 'Super Admin'].includes(role.v
 type Tab = 'overview' | 'diagnostic' | 'predictive' | 'margins'
 const activeTab = ref<Tab>('overview')
 const canUseAiInsights = computed(() => hasPermission('cms.ai.risk_assessment'))
+const isCeo = computed(() => (role.value || '').toUpperCase() === 'CEO')
 
 // ── Real Data & Fetching ───────────────────────────────────────────
 const loading = ref(true)
@@ -288,6 +290,12 @@ onMounted(() => {
     </div>
 
     <!-- Overview tab -->
+    <CeoOverviewTab
+      v-else-if="activeTab === 'overview' && isCeo"
+      :contracts="withDays"
+      :users="users"
+      :partners="partners"
+    />
     <DashboardOverviewTab
       v-else-if="activeTab === 'overview'"
       :contracts="withDays"

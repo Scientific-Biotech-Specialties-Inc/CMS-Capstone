@@ -60,6 +60,7 @@ function mapPredictive(p: any): PredictiveInsight {
     predictedSeries:      p.predicted_series ?? [],
     confidence:           p.confidence ?? 'medium',
     aiNarrative:          p.ai_narrative ?? null,
+    metadata:             p.metadata ?? null,
     generatedAt:          p.generated_at,
   }
 }

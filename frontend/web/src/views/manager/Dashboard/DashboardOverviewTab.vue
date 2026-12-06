@@ -8,6 +8,7 @@ import DashboardStats from './DashboardStats.vue'
 import ContractTrendChart from './ContractTrendChart.vue'
 import ContractStatusChart from './ContractStatusChart.vue'
 import ContractsByRegionChart from './ContractsByRegionChart.vue'
+import ManagerApprovalWorkloadChart from './ManagerApprovalWorkloadChart.vue'
 import BusinessPartnersOverviewChart from './BusinessPartnersOverviewChart.vue'
 import RecentContractsTable from './RecentContractsTable.vue'
 import ExpiringContractsList from './ExpiringContractsList.vue'
@@ -88,7 +89,10 @@ const scopedContracts = computed(() => {
       <div class="xl:col-span-2"><ExpiringContractsList :contracts="contracts" /></div>
     </div>
 
-    <ContractsByRegionChart :contracts="scopedContracts" />
+    <div class="grid grid-cols-1 xl:grid-cols-5 gap-6">
+      <div class="xl:col-span-3"><ManagerApprovalWorkloadChart :contracts="scopedContracts" /></div>
+      <div class="xl:col-span-2"><ContractsByRegionChart :contracts="scopedContracts" /></div>
+    </div>
 
     <!-- Business Partners & Suppliers: status breakdown + new additions over time -->
     <BusinessPartnersOverviewChart :partners="partners" :time-filter="filter" />

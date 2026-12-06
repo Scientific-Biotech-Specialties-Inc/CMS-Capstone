@@ -24,6 +24,13 @@ export interface DraftForm {
   productId?:      number
   prsInstitutionId?: number
   prsBranchId?:    number
+  contractAmount?: string
+  paymentTerms?: string
+  placeOfExecution?: string
+  firstPartySignatoryName?: string
+  firstPartySignatoryTitle?: string
+  secondPartySignatoryName?: string
+  secondPartySignatoryTitle?: string
 }
 
 export interface GeneratedDocument {
@@ -75,7 +82,14 @@ const draft = reactive<Draft>({
     region: '',
     startDate: '',
     endDate: '',
-    prsActivityId: ''
+    prsActivityId: '',
+    contractAmount: '',
+    paymentTerms: '',
+    placeOfExecution: '',
+    firstPartySignatoryName: '',
+    firstPartySignatoryTitle: '',
+    secondPartySignatoryName: '',
+    secondPartySignatoryTitle: '',
   },
   docs: [],
   role: '',
