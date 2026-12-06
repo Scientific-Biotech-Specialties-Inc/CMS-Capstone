@@ -8,6 +8,7 @@ use App\Actions\Contracts\ApplyExecutionAction;
 use App\Http\Controllers\Controller;
 use App\Models\Contract;
 use App\Models\Document;
+use App\Policies\ContractExecutionPolicy;
 use App\Services\DocumentIntegrityService;
 use App\Services\MalwareScannerService;
 use Illuminate\Http\JsonResponse;
@@ -19,6 +20,8 @@ final class DownloadController extends Controller
     public function __construct(
         private readonly MalwareScannerService $scanner,
         private readonly DocumentIntegrityService $integrity,
+        private readonly ApplyExecutionAction $execution,
+        private readonly ContractExecutionPolicy $executionPolicy,
     ) {}
 
     /**
@@ -57,10 +60,11 @@ final class DownloadController extends Controller
             $contract = Contract::with('workflowStatus')->where('contract_id', $document->contract_id)->first();
             $ownerId = $contract?->created_by;
         }
-        if ($contract?->workflowStatus && $this->executionPolicy->canConfirm(
+        $stageName = $contract?->workflowStatus?->status_name;
+        if ($contract && is_string($stageName) && $stageName !== '' && $this->executionPolicy->canConfirm(
             $request,
             $this->execution->reviewers($contract),
-            $contract->workflowStatus->status_name
+            $stageName
         )) {
             return null;
         }
