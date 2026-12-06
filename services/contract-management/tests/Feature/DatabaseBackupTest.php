@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Models\Contract;
+use App\Models\ContractApprovalStatus;
 use App\Models\DatabaseBackup;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -44,9 +45,12 @@ final class DatabaseBackupTest extends TestCase
 
     public function test_admin_can_configure_and_run_full_and_differential_backups(): void
     {
+        $approvedId = ContractApprovalStatus::firstOrCreate(['status_name' => 'Approved'])->approval_status_id;
+
         Contract::create([
             'contract_code' => 'CTR-BKP-001',
             'bp_name' => 'Initial Partner',
+            'approval_status_id' => $approvedId,
             'created_by' => 1,
             'end_date' => now()->addYear(),
         ]);
@@ -88,6 +92,7 @@ final class DatabaseBackupTest extends TestCase
         Contract::create([
             'contract_code' => 'CTR-BKP-002',
             'bp_name' => 'Delta Partner',
+            'approval_status_id' => $approvedId,
             'created_by' => 1,
             'end_date' => now()->addYear(),
         ]);

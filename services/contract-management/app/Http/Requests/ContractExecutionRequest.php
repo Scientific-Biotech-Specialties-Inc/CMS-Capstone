@@ -25,7 +25,7 @@ final class ContractExecutionRequest extends FormRequest
             'signature_x' => ['required_if:method,e_signature', 'nullable', 'numeric', 'between:0,0.95'],
             'signature_y' => ['required_if:method,e_signature', 'nullable', 'numeric', 'between:0,1'],
             'signature_width' => ['nullable', 'numeric', 'between:0.05,0.50'],
-            'consent_accepted' => ['nullable', 'accepted'],
+            'consent_accepted' => ['sometimes', 'nullable', 'accepted'],
             'consent_text' => ['nullable', 'string', 'max:1000'],
             'draft_sha256' => ['nullable', 'string', 'size:64'],
         ];

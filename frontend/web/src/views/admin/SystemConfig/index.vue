@@ -9,7 +9,7 @@ import { useSystemConfig } from '@/composables/useSystemConfig'
 
 const { success, error: errorToast } = useToast()
 
-const { cfg, loading, fetchConfig, saveConfig } = useSystemConfig()
+const { cfg, loading, saving, fetchConfig, saveConfig } = useSystemConfig()
 const activeTab = ref<'notifications' | 'backups'>('notifications')
 
 onMounted(async () => {
