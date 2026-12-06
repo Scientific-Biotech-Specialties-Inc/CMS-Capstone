@@ -155,5 +155,51 @@ class AuthService
             return ['Main Office'];
         }
     }
+
+    /**
+     * Verify the authenticated actor's password against auth-service
+     * (/api/verify-password) before sensitive workflow edits.
+     *
+     * @return array{ok:bool,status:int,message:string}
+     */
+    public function verifyPassword(string $password, string $token, ?string $sessionId = null): array
+    {
+        try {
+            $headers = [
+                'Accept' => 'application/json',
+                'Authorization' => 'Bearer ' . $token,
+                'X-Internal-Service' => 'contract-management',
+            ];
+            if ($sessionId) {
+                $headers['X-Session-ID'] = $sessionId;
+            }
+
+            $response = Http::withHeaders($headers)
+                ->timeout(8)
+                ->post("{$this->baseUrl}/verify-password", [
+                    'password' => $password,
+                ]);
+
+            if ($response->successful() && ($response->json('valid') ?? true)) {
+                return ['ok' => true, 'status' => 200, 'message' => 'Password verified.'];
+            }
+
+            return [
+                'ok' => false,
+                'status' => $response->status() === 400 ? 422 : $response->status(),
+                'message' => $response->json('message') ?? 'Invalid password.',
+            ];
+        } catch (\Throwable $e) {
+            Log::error('Auth service connection error in verifyPassword', [
+                'message' => $e->getMessage(),
+            ]);
+
+            return [
+                'ok' => false,
+                'status' => 502,
+                'message' => 'Could not verify password with authentication service.',
+            ];
+        }
+    }
 }
 

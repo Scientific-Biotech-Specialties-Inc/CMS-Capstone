@@ -498,6 +498,7 @@ class ApprovalEngineService
                 'instance_id' => $instance->id,
                 'contract_id' => $contract?->contract_code ?? (string) $instance->contract_id,
                 'contract_db_id' => (int) $instance->contract_id,
+                'contract_type_id' => $contract?->category_id ? (int) $contract->category_id : null,
                 'bp_name' => $contract?->bp_name ?? "Contract #{$instance->contract_id}",
                 'auth_role_id' => (int) $task->auth_role_id,
                 'role_name' => $stepRole?->role_name_snapshot ?? "Role #{$task->auth_role_id}",
@@ -512,6 +513,256 @@ class ApprovalEngineService
                 'created_at' => $task->created_at?->toIso8601String(),
             ];
         })->values()->all();
+    }
+
+    /**
+     * List unfinished contracts in $contractTypeId eligible for workflow restart
+     * (in_progress, revisions_required, or legacy Pending), plus count of already
+     * approved/completed contracts that remain untouched.
+     *
+     * @return array{contracts: array<int, array<string, mixed>>, approved_or_completed_count: int}
+     */
+    public function listAffectedContractsForType(int $contractTypeId): array
+    {
+        $contracts = Contract::with([
+            'approvalStatus',
+            'approvalInstances' => fn ($q) => $q->orderByDesc('run_number'),
+            'approvalInstances.currentStep.workflowStepRoles',
+            'approvalInstances.tasks',
+        ])
+            ->where('category_id', $contractTypeId)
+            ->orderByDesc('contract_id')
+            ->get();
+
+        $affected = [];
+        $completedCount = 0;
+
+        foreach ($contracts as $contract) {
+            if ($this->isContractRestartable($contract)) {
+                $latest = $contract->approvalInstances->first();
+                $currentRoles = $latest?->currentStep?->workflowStepRoles
+                    ?->pluck('role_name_snapshot')
+                    ->filter()
+                    ->values()
+                    ->all() ?? [];
+                if (empty($currentRoles) && !$latest) {
+                    $currentRoles = ['Manager'];
+                }
+
+                $affected[] = [
+                    'contract_db_id' => (int) $contract->contract_id,
+                    'contract_id' => $contract->contract_code ?? (string) $contract->contract_id,
+                    'bp_name' => $contract->bp_name ?? "Contract #{$contract->contract_id}",
+                    'instance_status' => $latest?->status ?? 'legacy_pending',
+                    'run_number' => (int) ($latest?->run_number ?? 0),
+                    'current_step_roles' => $currentRoles,
+                    'workflow_id' => $latest?->workflow_id,
+                    'created_at' => $contract->created_at?->toIso8601String(),
+                ];
+            } else {
+                $completedCount++;
+            }
+        }
+
+        return [
+            'contracts' => $affected,
+            'approved_or_completed_count' => $completedCount,
+        ];
+    }
+
+    /**
+     * Supersede an unfinished approval run (or start run #1 on a legacy pending
+     * contract) and restart from Step 1 of $workflow with mandatory audit reason.
+     */
+    public function restartContractOnWorkflow(
+        Contract $contract,
+        Workflow $workflow,
+        int $actorId,
+        string $reason,
+        string $actorRole = ''
+    ): ApprovalInstance {
+        $workflow->loadMissing(['steps.workflowStepRoles']);
+
+        if (!$workflow->isActive() || (int) $workflow->contract_type_id !== (int) $contract->category_id) {
+            throw new HttpResponseException(response()->json([
+                'message' => 'Contract can only restart onto an active workflow for its contract type.',
+            ], 422));
+        }
+
+        $pendingStatusId = ContractApprovalStatus::where('status_name', 'Pending')->value('approval_status_id');
+        $oldSnapshot = [];
+
+        $newInstance = DB::transaction(function () use ($contract, $workflow, $reason, $pendingStatusId, &$oldSnapshot) {
+            $lockedContract = Contract::with('approvalStatus')->lockForUpdate()->findOrFail($contract->contract_id);
+            if (!$this->isContractRestartable($lockedContract)) {
+                throw new HttpResponseException(response()->json([
+                    'message' => 'Already approved contracts cannot be restarted.',
+                ], 409));
+            }
+
+            $lastInstance = ApprovalInstance::where('contract_id', $lockedContract->contract_id)
+                ->orderByDesc('run_number')
+                ->lockForUpdate()
+                ->first();
+
+            $oldSnapshot = [
+                'previous_instance_id' => $lastInstance?->id,
+                'previous_workflow_id' => $lastInstance?->workflow_id,
+                'previous_run_number'  => $lastInstance?->run_number,
+                'previous_status'      => $lastInstance?->status,
+            ];
+
+            if ($lastInstance) {
+                ApprovalTask::where('instance_id', $lastInstance->id)
+                    ->whereIn('status', ['pending', 'on_hold'])
+                    ->update([
+                        'status'  => 'canceled',
+                        'comment' => "Workflow restarted: {$reason}",
+                    ]);
+
+                $lastInstance->update([
+                    'status'         => 'superseded',
+                    'restart_reason' => $reason,
+                ]);
+            }
+
+            $contractUpdates = [
+                'notify_manager_count' => 0,
+                'rejection_reason'     => null,
+            ];
+            if ($pendingStatusId !== null) {
+                $contractUpdates['approval_status_id'] = $pendingStatusId;
+            }
+            $lockedContract->update($contractUpdates);
+
+            $freshInstance = ApprovalInstance::create([
+                'contract_id'       => $lockedContract->contract_id,
+                'workflow_id'       => $workflow->id,
+                'run_number'        => ($lastInstance?->run_number ?? 0) + 1,
+                'status'            => 'in_progress',
+                'restart_reason'    => $reason,
+                'draft_document_id' => $lockedContract->execution_draft_id,
+            ]);
+
+            $firstStep = $workflow->steps->sortBy('order_index')->first();
+            if ($firstStep) {
+                $this->enterStep($freshInstance, $firstStep);
+            }
+
+            return $freshInstance->refresh();
+        });
+
+        $this->auditLogService->log(
+            'approval_instance_restarted',
+            'ApprovalInstance',
+            $newInstance->id,
+            $actorId,
+            $oldSnapshot,
+            [
+                'contract_id' => $contract->contract_id,
+                'workflow_id' => $workflow->id,
+                'run_number'  => $newInstance->run_number,
+                'reason'      => $reason,
+                'actor_role'  => $actorRole !== '' ? $actorRole : null,
+            ]
+        );
+
+        try {
+            $stepRoles = $workflow->steps->sortBy('order_index')->first()?->workflowStepRoles
+                ?->pluck('role_name_snapshot')
+                ->filter()
+                ->implode(',');
+
+            $this->notificationService->push(
+                (int) $contract->contract_id,
+                'approval_workflow_restarted',
+                sprintf(
+                    'Approval workflow for contract %s was restarted on "%s" (Run #%d): %s',
+                    $contract->bp_name ?? "#{$contract->contract_id}",
+                    $workflow->name,
+                    $newInstance->run_number,
+                    $reason
+                ),
+                $stepRoles ?: 'Admin,Manager',
+                $contract->created_by ? (int) $contract->created_by : null
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Failed to push workflow restart notification: ' . $e->getMessage());
+        }
+
+        return $newInstance;
+    }
+
+    /**
+     * Restart either all unfinished contracts of $workflow's type or a specific
+     * admin-picked subset after a workflow edit/activation.
+     *
+     * @param  array<int, int|string>  $contractIds
+     * @return array<int, array<string, mixed>>
+     */
+    public function restartContractsForWorkflow(
+        Workflow $workflow,
+        string $scope,
+        array $contractIds,
+        int $actorId,
+        string $reason,
+        string $actorRole = ''
+    ): array {
+        if ($scope === 'none' || !$workflow->isActive()) {
+            return [];
+        }
+
+        $candidates = Contract::with([
+            'approvalStatus',
+            'approvalInstances' => fn ($q) => $q->orderByDesc('run_number'),
+        ])
+            ->where('category_id', $workflow->contract_type_id)
+            ->get()
+            ->filter(fn (Contract $c) => $this->isContractRestartable($c))
+            ->values();
+
+        if ($scope === 'selected_contracts') {
+            $wanted = collect($contractIds)->map(fn ($v) => (string) $v)->filter()->values();
+            $targets = $candidates->filter(function (Contract $c) use ($wanted) {
+                return $wanted->contains((string) $c->contract_id)
+                    || ($c->contract_code && $wanted->contains((string) $c->contract_code));
+            })->values();
+
+            if ($targets->count() !== $wanted->unique()->count()) {
+                throw new HttpResponseException(response()->json([
+                    'message' => 'One or more selected contracts are not eligible to restart under this contract type.',
+                ], 422));
+            }
+        } else {
+            $targets = $candidates;
+        }
+
+        $restarted = [];
+        foreach ($targets as $contract) {
+            $newInstance = $this->restartContractOnWorkflow($contract, $workflow, $actorId, $reason, $actorRole);
+            $restarted[] = [
+                'contract_id'    => $contract->contract_code ?? (string) $contract->contract_id,
+                'contract_db_id' => (int) $contract->contract_id,
+                'run_number'     => (int) $newInstance->run_number,
+                'instance_id'    => (int) $newInstance->id,
+            ];
+        }
+
+        return $restarted;
+    }
+
+    private function isContractRestartable(Contract $contract): bool
+    {
+        if ($contract->internal_approved_at !== null || $contract->approvalStatus?->status_name === 'Approved') {
+            return false;
+        }
+
+        $latest = $contract->approvalInstances->first();
+        if ($latest) {
+            return in_array($latest->status, ['in_progress', 'revisions_required'], true);
+        }
+
+        return ($contract->approvalStatus?->status_name ?? 'Pending') === 'Pending';
     }
 
     // ── Internal step/task mechanics ───────────────────────────────────

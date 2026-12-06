@@ -21,7 +21,9 @@ class Workflow extends Model
         'name',
         'status',
         'resubmit_mode',
+        'edit_remark',
         'created_by',
+        'updated_by',
         'execution_reviewers',
     ];
 
