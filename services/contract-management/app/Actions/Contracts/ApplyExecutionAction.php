@@ -117,12 +117,14 @@ final readonly class ApplyExecutionAction
                     $folder = $fileCategory === 'draft' ? 'contracts/documents' : "contracts/{$fileCategory}";
                     $path = "{$folder}/{$uuid}.pdf";
                     $signedAt = now();
+                    $authSignerName = trim((string) ($request->get('auth_name') ?? ''));
+                    $resolvedSignerName = $authSignerName !== '' ? $authSignerName : ($input['signer_name'] ?? null);
                     $seal = $this->integrity->signFilePath($file->getRealPath(), [
                         'uuid' => $uuid,
                         'contract_id' => (int) $contract->getKey(),
                         'doc_category' => $fileCategory,
                         'signed_by' => $actor,
-                        'signed_by_name' => $input['signer_name'] ?? $request->get('auth_name'),
+                        'signed_by_name' => $resolvedSignerName,
                         'signed_by_email' => $request->get('auth_email'),
                         'signed_by_role' => $request->get('auth_role'),
                         'signed_at' => $signedAt->toISOString(),
@@ -145,7 +147,7 @@ final readonly class ApplyExecutionAction
                         'digital_signature_meta' => $seal['digital_signature_meta'],
                         'signature_evidence' => ($input['method'] ?? null) === 'e_signature' ? [
                             'actor_id' => $actor,
-                            'signer_name' => $input['signer_name'],
+                            'signer_name' => $resolvedSignerName,
                             'signer_email' => $request->get('auth_email'),
                             'signer_role' => $request->get('auth_role'),
                             'page' => (int) $input['signature_page'],

@@ -34,7 +34,7 @@ const contract = computed(() => cacheState.contracts?.find(c => String(c.id) ===
 
 const LEGAL_CONSENT_TEXT = 'I confirm my intent to sign this approved draft at the position shown. Legally binding under RA 8792 (Philippine E-Commerce Act).'
 
-const signerName = ref(authState.user?.name ?? '')
+const signerName = computed(() => authState.user?.name?.trim() ?? '')
 const signerEmail = computed(() => authState.user?.email ?? '')
 const signerRole = computed(() => authState.user?.role ?? '')
 const signature = ref<string | null>(null)
@@ -158,7 +158,6 @@ async function handleSubmit() {
         :disabled="loadingPdf"
         :attempted-submit="attemptedSubmit"
         :error="submitError"
-        @update:signer-name="signerName = $event"
         @update:signature="signature = $event"
         @update:signature-width="signatureWidth = $event"
         @update:consent="consent = $event"

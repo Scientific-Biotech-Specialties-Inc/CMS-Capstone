@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AlertCircle, Loader2, ShieldCheck, Sparkles } from 'lucide-vue-next'
+import { AlertCircle, Loader2, Lock, ShieldCheck, Sparkles } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import SignatureInput from '../ContractDetail/SignatureInput.vue'
 
@@ -45,23 +45,33 @@ const sizePresets = [
     </div>
 
     <div class="min-h-0 space-y-4 lg:-mx-2 lg:overflow-y-auto lg:px-2">
-      <!-- Signer Full Name -->
+      <!-- Signer Full Name (Locked to Authenticated User) -->
       <div class="space-y-1.5">
-        <label class="block text-xs font-semibold text-slate-700">
-          Full Legal Name <span class="text-red-500">*</span>
-        </label>
+        <div class="flex items-center justify-between gap-2">
+          <label class="block text-xs font-semibold text-slate-700">
+            Full Legal Name <span class="text-red-500">*</span>
+          </label>
+          <span class="inline-flex items-center gap-1 text-[10px] font-medium text-slate-500">
+            <Lock class="size-3 text-slate-400" />
+            Verified Account
+          </span>
+        </div>
         <input
           :value="signerName"
           type="text"
           maxlength="160"
-          placeholder="Enter your full name"
-          :disabled="disabled || submitting"
-          class="block w-full rounded-lg border px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-brand-blue"
+          placeholder="Authenticated user full name"
+          disabled
+          readonly
+          aria-readonly="true"
+          class="block w-full rounded-lg border bg-slate-50 px-3 py-2 text-sm text-slate-600 cursor-not-allowed select-none"
           :class="attemptedSubmit && !signerName.trim() ? 'border-red-400 ring-1 ring-red-200' : 'border-slate-200'"
-          @input="$emit('update:signerName', ($event.target as HTMLInputElement).value)"
         />
         <p v-if="attemptedSubmit && !signerName.trim()" class="text-xs text-red-600 flex items-center gap-1">
           <AlertCircle class="w-3.5 h-3.5" /> Full name is required.
+        </p>
+        <p v-else class="text-[11px] font-montserrat text-slate-500">
+          Automatically populated from your authenticated profile to prevent impersonation.
         </p>
       </div>
 
