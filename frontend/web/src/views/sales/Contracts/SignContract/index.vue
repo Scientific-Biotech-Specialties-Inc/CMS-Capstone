@@ -35,7 +35,7 @@ const contract = computed(() => cacheState.contracts?.find(c => String(c.id) ===
 
 const LEGAL_CONSENT_TEXT = 'I confirm my intent to sign this approved draft at the position shown. Legally binding under RA 8792 (Philippine E-Commerce Act).'
 
-const signerName = computed(() => authState.user?.name?.trim() ?? '')
+const signerName = computed(() => [authState.user?.first_name, authState.user?.last_name].filter(Boolean).join(' ').trim())
 const signerEmail = computed(() => authState.user?.email ?? '')
 const signerRole = computed(() => authState.user?.role ?? '')
 const signature = ref<string | null>(null)

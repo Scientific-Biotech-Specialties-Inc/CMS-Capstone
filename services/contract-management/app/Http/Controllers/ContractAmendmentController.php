@@ -78,7 +78,7 @@ class ContractAmendmentController extends Controller
             ->update(['contract_id' => $contract->contract_id]);
 
         // Only allow promoting a replacement draft while the contract is still unsigned
-        $workflowName = $contract->workflowStatus?->workflow_status_name ?? null;
+        $workflowName = $contract->workflowStatus?->status_name ?? null;
         $isContractSigned = !empty($contract->signed_document_id)
             || in_array($workflowName, ['Signed', 'Notarized PDF'], true);
 

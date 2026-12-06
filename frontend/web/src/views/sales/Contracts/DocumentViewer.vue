@@ -11,7 +11,7 @@ import { setBreadcrumbTitle } from '@/composables/useBreadcrumbs'
 import DocumentIntegrityBadge from '@/components/shared/DocumentIntegrityBadge.vue'
 import EditPdfFallbackDialog from './EditPdfFallbackDialog.vue'
 import type { UploadedDoc } from '@/types/contract'
-import VuePdfEmbed from 'vue-pdf-embed'
+import VuePdfEmbed from '@/lib/pdfViewer'
 import mammoth from 'mammoth'
 import DOMPurify from 'dompurify'
 
