@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowDownWideNarrow, ArrowUpNarrowWide } from 'lucide-vue-next'
+import { ArrowDown, ArrowUp } from 'lucide-vue-next'
 import type { SortDirection } from '@/utils/contractSort'
 
 const props = withDefaults(defineProps<{
@@ -32,27 +32,29 @@ function setDirection(dir: SortDirection) {
       type="button"
       data-testid="sort-desc-btn"
       @click="setDirection('desc')"
-      class="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md transition-all font-medium cursor-pointer"
+      class="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-md transition-all font-medium cursor-pointer whitespace-nowrap"
       :class="modelValue === 'desc'
         ? 'bg-brand-navy text-white shadow-xs'
         : 'text-black/50 hover:text-black'"
       title="Sort newly created first (Descending)"
+      :aria-label="`${descLabel} (Descending)`"
     >
-      <ArrowDownWideNarrow class="w-3.5 h-3.5" />
-      <span>{{ descLabel }} (Desc)</span>
+      <ArrowDown class="w-3.5 h-3.5" />
+      <span>{{ descLabel }}</span>
     </button>
     <button
       type="button"
       data-testid="sort-asc-btn"
       @click="setDirection('asc')"
-      class="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md transition-all font-medium cursor-pointer"
+      class="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-md transition-all font-medium cursor-pointer whitespace-nowrap"
       :class="modelValue === 'asc'
         ? 'bg-brand-navy text-white shadow-xs'
         : 'text-black/50 hover:text-black'"
       title="Sort oldest first (Ascending)"
+      :aria-label="`${ascLabel} (Ascending)`"
     >
-      <ArrowUpNarrowWide class="w-3.5 h-3.5" />
-      <span>{{ ascLabel }} (Asc)</span>
+      <ArrowUp class="w-3.5 h-3.5" />
+      <span>{{ ascLabel }}</span>
     </button>
   </div>
 </template>

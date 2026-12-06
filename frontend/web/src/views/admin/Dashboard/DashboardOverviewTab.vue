@@ -71,7 +71,7 @@ const scopedContracts = computed(() => {
 
     <div class="flex items-center justify-between flex-wrap gap-3">
       <p class="text-sm text-black/40">System-wide contracts, vendors, and workflow analytics.</p>
-      <div class="flex items-center gap-2.5">
+      <div class="flex items-center gap-2.5 flex-wrap max-w-full">
         <TimeFilterBar :model-value="selectedYear !== null ? null : filter" @update:model-value="handleFilterChange" />
         <YearFilterSelect :model-value="selectedYear" :available-years="availableYears" @update:model-value="handleYearChange" />
       </div>

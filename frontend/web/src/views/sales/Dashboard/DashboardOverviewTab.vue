@@ -83,8 +83,14 @@ const statCards = computed(() => {
     selectedYear: selectedYear.value,
   })
 
-  const contractSeries = buildContractSparklines(props.contracts)
-  const requestSeries = buildRequestSparklines(props.requests)
+  const contractSeries = buildContractSparklines(scopedContracts.value, [], {
+    timeFilter: filter.value,
+    selectedYear: selectedYear.value,
+  })
+  const requestSeries = buildRequestSparklines(scopedRequests.value, {
+    timeFilter: filter.value,
+    selectedYear: selectedYear.value,
+  })
 
   return [
     { label: 'My Contracts',  value: scopedContracts.value.filter(c => c.approvalStatus === 'Approved').length, delta: approvedContractDeltas.total, series: contractSeries.totalSeries, color: BRAND_HEX.navy, unit: 'contracts' },
@@ -100,7 +106,7 @@ const statCards = computed(() => {
 
     <div class="flex items-center justify-between flex-wrap gap-3">
       <p class="text-sm text-black/40">An overview of your own contracts and requests.</p>
-      <div class="flex items-center gap-2.5">
+      <div class="flex items-center gap-2.5 flex-wrap max-w-full">
         <TimeFilterBar :model-value="selectedYear !== null ? null : filter" @update:model-value="handleFilterChange" />
         <YearFilterSelect :model-value="selectedYear" :available-years="availableYears" @update:model-value="handleYearChange" />
       </div>

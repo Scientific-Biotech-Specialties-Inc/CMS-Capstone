@@ -53,21 +53,21 @@ const emit = defineEmits<{
       </h2>
     </div>
 
-    <div class="flex flex-wrap items-center justify-between gap-3 px-6 py-3 border-b border-black/5">
-      <div class="flex items-center gap-0.5 bg-black/4 rounded-md p-1 flex-wrap">
+    <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-black/5">
+      <div class="flex items-center gap-0.5 bg-black/4 rounded-md p-1 max-w-full overflow-x-auto">
         <button v-for="tab in props.tabs" :key="tab.value"
           @click="emit('update:activeTab', tab.value)"
-          class="px-4 py-1.5 text-sm rounded transition-all font-medium"
+          class="px-3.5 py-1.5 text-xs sm:text-sm rounded transition-all font-medium whitespace-nowrap shrink-0"
           :class="activeTab === tab.value ? 'bg-white text-black shadow-sm' : 'text-black/40 hover:text-black/60'">
           {{ tab.label }}
         </button>
       </div>
-      <div class="flex items-center gap-2.5 flex-wrap">
+      <div class="flex flex-wrap sm:flex-nowrap items-center gap-2.5 w-full xl:w-auto justify-between sm:justify-end">
         <SortOrderToggle
           :model-value="props.sortDir ?? 'desc'"
           @update:model-value="emit('update:sortDir', $event)"
         />
-        <div class="relative w-52">
+        <div class="relative w-full sm:w-52 shrink-0">
           <Search class="w-3.5 h-3.5 text-black/30 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input :value="searchQuery" @input="emit('update:searchQuery', ($event.target as HTMLInputElement).value.trim())"
             type="text" placeholder="Search..."
