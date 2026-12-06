@@ -10,6 +10,8 @@ import {
   DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import TablePagination from '@/components/shared/TablePagination.vue'
+import SortOrderToggle from '@/components/shared/SortOrderToggle.vue'
+import type { SortDirection } from '@/utils/contractSort'
 import { getInitials, avatarColor, roleBadgeFor } from '@/types/user'
 import type { User, RoleTab } from '@/types/user'
 
@@ -23,6 +25,7 @@ const props = defineProps<{
   currentPage:     number
   itemsPerPage:    number
   activeTab:       TabValue
+  sortDir?:        SortDirection
   searchQuery:     string
   // Dynamic role tabs (built by the parent from auth role systems).
   tabs:            RoleTab[]
@@ -36,6 +39,7 @@ const emit = defineEmits<{
   toggleSelectAll:    []
   'update:currentPage': [page: number]
   'update:activeTab':   [tab: TabValue]
+  'update:sortDir':     [dir: SortDirection]
   'update:searchQuery': [q: string]
 }>()
 </script>
@@ -49,8 +53,8 @@ const emit = defineEmits<{
       </h2>
     </div>
 
-    <div class="flex items-center justify-between px-6 py-3 border-b border-black/5">
-      <div class="flex items-center gap-0.5 bg-black/4 rounded-md p-1">
+    <div class="flex flex-wrap items-center justify-between gap-3 px-6 py-3 border-b border-black/5">
+      <div class="flex items-center gap-0.5 bg-black/4 rounded-md p-1 flex-wrap">
         <button v-for="tab in props.tabs" :key="tab.value"
           @click="emit('update:activeTab', tab.value)"
           class="px-4 py-1.5 text-sm rounded transition-all font-medium"
@@ -58,11 +62,17 @@ const emit = defineEmits<{
           {{ tab.label }}
         </button>
       </div>
-      <div class="relative w-52">
-        <Search class="w-3.5 h-3.5 text-black/30 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-        <input :value="searchQuery" @input="emit('update:searchQuery', ($event.target as HTMLInputElement).value.trim())"
-          type="text" placeholder="Search..."
-          class="w-full h-9 rounded-lg border border-black/10 bg-white pl-8.5 pr-3 text-sm placeholder:text-black/25 focus:border-brand-blue focus:outline-none focus:ring-2 focus:ring-brand-blue/15 transition" />
+      <div class="flex items-center gap-2.5 flex-wrap">
+        <SortOrderToggle
+          :model-value="props.sortDir ?? 'desc'"
+          @update:model-value="emit('update:sortDir', $event)"
+        />
+        <div class="relative w-52">
+          <Search class="w-3.5 h-3.5 text-black/30 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input :value="searchQuery" @input="emit('update:searchQuery', ($event.target as HTMLInputElement).value.trim())"
+            type="text" placeholder="Search..."
+            class="w-full h-9 rounded-lg border border-black/10 bg-white pl-8.5 pr-3 text-sm placeholder:text-black/25 focus:border-brand-blue focus:outline-none focus:ring-2 focus:ring-brand-blue/15 transition" />
+        </div>
       </div>
     </div>
 

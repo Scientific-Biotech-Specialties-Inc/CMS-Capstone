@@ -2,6 +2,7 @@ import { ref, computed, watch } from 'vue'
 import { useAuth } from './useAuth'
 import { useApiCache } from './useApiCache'
 import { useAmendmentStore } from './useAmendmentStore'
+import { useRealtimeSync } from './useRealtimeSync'
 import { useToast } from './useToast'
 import { parseSseChunk } from '@/utils/sseParser'
 import type { Notification, NotifType } from '@/types/notification'
@@ -303,6 +304,21 @@ async function connectStream(): Promise<void> {
             ingestRealtimeNotification(payload)
           } catch {
             // Ignore malformed SSE payloads
+          }
+        } else if (frame.event === 'domain_sync') {
+          try {
+            const payload = JSON.parse(frame.data)
+            const { emitDomainSync } = useRealtimeSync()
+            const evt = emitDomainSync(payload)
+            if (['contracts', 'approvals', 'execution', 'documents', 'amendments'].includes(evt.resource)) {
+              useApiCache().refreshCachedInBackground()
+              useAmendmentStore().invalidateVersionHistory(evt.contractId != null ? String(evt.contractId) : undefined)
+            }
+            if (evt.resource === 'amendments') {
+              void useAmendmentStore().fetchAmendments(true)
+            }
+          } catch {
+            // Ignore malformed SSE domain_sync payloads
           }
         }
       }

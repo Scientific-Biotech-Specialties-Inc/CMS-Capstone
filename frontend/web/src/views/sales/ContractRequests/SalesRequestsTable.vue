@@ -9,7 +9,9 @@ import {
   DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import TablePagination from '@/components/shared/TablePagination.vue'
+import SortOrderToggle from '@/components/shared/SortOrderToggle.vue'
 import SourceSystemBadge from '@/components/shared/SourceSystemBadge.vue'
+import type { SortDirection } from '@/utils/contractSort'
 import { requestStatusBadge, fmtReqDate } from '@/types/contractRequest'
 import type { ContractRequest, RequestFilterTab } from '@/types/contractRequest'
 
@@ -17,6 +19,7 @@ const props = defineProps<{
   paginated:     ContractRequest[]
   filtered:      ContractRequest[]
   activeFilter:  RequestFilterTab
+  sortDir?:      SortDirection
   searchQuery:   string
   currentPage:   number
   itemsPerPage:  number
@@ -28,14 +31,16 @@ const emit = defineEmits<{
   openDetail:            [r: ContractRequest]
   followUp:              [id: string]
   'update:activeFilter': [v: RequestFilterTab]
+  'update:sortDir':      [v: SortDirection]
   'update:searchQuery':  [v: string]
   'update:currentPage':  [v: number]
 }>()
 
 const filterTabs: { label: string; value: RequestFilterTab }[] = [
-  { label: 'All',      value: 'all'      },
-  { label: 'Pending',  value: 'pending'  },
-  { label: 'Rejected', value: 'rejected' },
+  { label: 'All',          value: 'all'       },
+  { label: 'Pending',      value: 'pending'   },
+  { label: 'Under Review', value: 'reviewing' },
+  { label: 'Rejected',     value: 'rejected'  },
 ]
 </script>
 
@@ -50,7 +55,7 @@ const filterTabs: { label: string; value: RequestFilterTab }[] = [
     </div>
 
     <!-- Filters + search -->
-    <div class="flex items-center justify-between px-6 py-3 border-b border-black/5 gap-4">
+    <div class="flex flex-wrap items-center justify-between px-6 py-3 border-b border-black/5 gap-3">
       <div class="flex items-center gap-0.5 bg-black/4 rounded-md p-1 flex-wrap">
         <button v-for="tab in filterTabs" :key="tab.value"
           @click="emit('update:activeFilter', tab.value)"
@@ -61,13 +66,19 @@ const filterTabs: { label: string; value: RequestFilterTab }[] = [
           {{ tab.label }}
         </button>
       </div>
-      <div class="relative w-56 shrink-0">
-        <Search class="w-3.5 h-3.5 text-black/30 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-        <input :value="searchQuery"
-          @input="emit('update:searchQuery', ($event.target as HTMLInputElement).value.trim())"
-          type="text" placeholder="Search requests..."
-          maxlength="100"
-          class="w-full h-9 rounded-lg border border-black/10 bg-white pl-8.5 pr-3 text-sm placeholder:text-black/25 focus:border-brand-blue focus:outline-none focus:ring-2 focus:ring-brand-blue/15 transition" />
+      <div class="flex items-center gap-2.5 flex-wrap">
+        <SortOrderToggle
+          :model-value="props.sortDir ?? 'desc'"
+          @update:model-value="emit('update:sortDir', $event)"
+        />
+        <div class="relative w-56 shrink-0">
+          <Search class="w-3.5 h-3.5 text-black/30 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input :value="searchQuery"
+            @input="emit('update:searchQuery', ($event.target as HTMLInputElement).value.trim())"
+            type="text" placeholder="Search requests..."
+            maxlength="100"
+            class="w-full h-9 rounded-lg border border-black/10 bg-white pl-8.5 pr-3 text-sm placeholder:text-black/25 focus:border-brand-blue focus:outline-none focus:ring-2 focus:ring-brand-blue/15 transition" />
+        </div>
       </div>
     </div>
 

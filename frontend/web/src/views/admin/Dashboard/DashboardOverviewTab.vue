@@ -8,6 +8,7 @@ import DashboardStats from './DashboardStats.vue'
 import ContractTrendChart from './ContractTrendChart.vue'
 import ContractStatusChart from './ContractStatusChart.vue'
 import RenewalPipelineChart from './RenewalPipelineChart.vue'
+import WorkflowBottleneckChart from './WorkflowBottleneckChart.vue'
 import UserPartnerAnalyticsChart from './UserPartnerAnalyticsChart.vue'
 import ContractsByRegionChart from './ContractsByRegionChart.vue'
 import BusinessPartnersOverviewChart from './BusinessPartnersOverviewChart.vue'
@@ -96,8 +97,15 @@ const scopedContracts = computed(() => {
       </div>
     </div>
 
-    <!-- Renewal Pipeline (Full Width Row) -->
-    <RenewalPipelineChart :contracts="scopedContracts" />
+    <!-- Renewal Pipeline + Workflow Bottleneck Analysis -->
+    <div class="grid grid-cols-1 xl:grid-cols-5 gap-6">
+      <div class="xl:col-span-3">
+        <RenewalPipelineChart :contracts="scopedContracts" />
+      </div>
+      <div class="xl:col-span-2">
+        <WorkflowBottleneckChart :contracts="scopedContracts" />
+      </div>
+    </div>
 
     <!-- User Roles + Business Partners / Suppliers Regional Analytics -->
     <UserPartnerAnalyticsChart :users="users" :partners="partners" />

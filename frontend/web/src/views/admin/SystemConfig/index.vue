@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import { provide, onMounted, ref } from 'vue'
-import { Save, Bell, Database } from 'lucide-vue-next'
+import { Save, Bell, Database, BookOpen } from 'lucide-vue-next'
 import { useToast } from '@/composables/useToast'
 import NotificationsTab   from './NotificationsTab.vue'
 import DatabaseBackupTab  from './DatabaseBackupTab.vue'
+import PlaybookClausesTab from './PlaybookClausesTab.vue'
 
 import { useSystemConfig } from '@/composables/useSystemConfig'
 
 const { success, error: errorToast } = useToast()
 
 const { cfg, loading, saving, fetchConfig, saveConfig } = useSystemConfig()
-const activeTab = ref<'notifications' | 'backups'>('notifications')
+const activeTab = ref<'notifications' | 'backups' | 'playbook'>('notifications')
 
 onMounted(async () => {
   await fetchConfig()
@@ -67,10 +68,20 @@ async function saveChanges() {
         <Database class="w-3.5 h-3.5" />
         Database Backup
       </button>
+      <button
+        type="button"
+        @click="activeTab = 'playbook'"
+        class="px-4 py-2 rounded-lg text-xs font-semibold transition-all flex items-center gap-2"
+        :class="activeTab === 'playbook' ? 'bg-white text-brand-navy shadow-sm' : 'text-black/50 hover:text-black'"
+      >
+        <BookOpen class="w-3.5 h-3.5" />
+        AI Playbook Clauses
+      </button>
     </div>
 
     <NotificationsTab v-if="activeTab === 'notifications'" />
-    <DatabaseBackupTab v-else />
+    <DatabaseBackupTab v-else-if="activeTab === 'backups'" />
+    <PlaybookClausesTab v-else />
 
   </div>
 </template>

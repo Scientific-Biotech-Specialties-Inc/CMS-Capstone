@@ -137,6 +137,10 @@ class AuditLogController extends Controller
                 $action = 'User Updated';
             } elseif ($log->action === 'email_preferences_updated') {
                 $action = 'Settings Changed';
+            } elseif ($log->action === 'playbook_clause_updated') {
+                $action = 'Playbook Clause Updated';
+            } elseif ($log->action === 'playbook_clause_created') {
+                $action = 'Playbook Clause Created';
             }
 
             $description = '';
@@ -173,6 +177,12 @@ class AuditLogController extends Controller
                 $description = "Updated profile details for {$email}";
             } elseif ($log->action === 'email_preferences_updated') {
                 $description = "Updated email notification preferences";
+            } elseif ($log->action === 'playbook_clause_updated' || $log->action === 'playbook_clause_created') {
+                $code = $new_data['clause_code'] ?? $old_data['clause_code'] ?? "#{$log->entity_id}";
+                $title = $new_data['title'] ?? $old_data['title'] ?? '';
+                $remark = $new_data['remark'] ?? '';
+                $verb = $log->action === 'playbook_clause_created' ? 'Created' : 'Updated';
+                $description = trim("{$verb} playbook clause {$code}" . ($title !== '' ? " ({$title})" : '') . ($remark !== '' ? " — Remark: \"{$remark}\"" : ''));
             } elseif ($log->action === 'permission_denied') {
                 $reqPerm = $new_data['required_permission'] ?? 'N/A';
                 $description = "Access Denied: Lacks '{$reqPerm}' permission";
@@ -220,9 +230,12 @@ class AuditLogController extends Controller
             $merged = array_values($merged);
         }
 
-        // 5. Sort by performed_at descending
-        usort($merged, function ($a, $b) {
-            return strcmp($b['performed_at'], $a['performed_at']);
+        // 5. Sort by performed_at descending (default) or ascending when ?sort_dir=asc
+        $sortDir = strtolower((string) $request->query('sort_dir', 'desc')) === 'asc' ? 'asc' : 'desc';
+        usort($merged, function ($a, $b) use ($sortDir) {
+            return $sortDir === 'asc'
+                ? strcmp($a['performed_at'], $b['performed_at'])
+                : strcmp($b['performed_at'], $a['performed_at']);
         });
 
         // 6. Paginate in-memory

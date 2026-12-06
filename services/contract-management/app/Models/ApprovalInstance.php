@@ -25,6 +25,7 @@ class ApprovalInstance extends Model
         'run_number',
         'current_step_id',
         'status',
+        'restart_reason',
         'draft_document_id',
     ];
 

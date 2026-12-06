@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { BRAND_HEX } from '@/constants/theme'
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { Plus, FileText, AlertTriangle } from 'lucide-vue-next'
+import { VisXYContainer, VisStackedBar, VisAxis, VisTooltip, VisCrosshair } from '@unovis/vue'
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/composables/useAuth'
 import { contractLifecycle } from '@/types/contract'
@@ -18,10 +20,52 @@ const { hasPermission } = useAuth()
 const expiringSoon = computed(() =>
   props.contracts.filter(c => contractLifecycle(c) === 'expiring').slice(0, 4)
 )
+
+type HorizonBar = { label: string; count: number; color: string }
+
+const horizonData = computed<HorizonBar[]>(() => {
+  const expired = props.contracts.filter(c => contractLifecycle(c) === 'expired').length
+  const urgent = props.contracts.filter(c => contractLifecycle(c) === 'expiring' && c.days <= 14).length
+  const soon = props.contracts.filter(c => contractLifecycle(c) === 'expiring' && c.days > 14).length
+  const healthy = props.contracts.filter(c => contractLifecycle(c) === 'active').length
+  return [
+    { label: 'Expired', count: expired, color: '#EF4444' },
+    { label: '0-14d', count: urgent, color: '#F59E0B' },
+    { label: '15-30d', count: soon, color: BRAND_HEX.blue },
+    { label: 'Active', count: healthy, color: '#10B981' },
+  ]
+})
+
+const x = (_: HorizonBar, i: number) => i
+const y = (d: HorizonBar) => d.count
+const color = (d: HorizonBar) => d.color
+const xTickFormat = (i: number) => horizonData.value[Math.round(i)]?.label ?? ''
+const tooltipTemplate = (d: HorizonBar) =>
+  `<div class="bg-white border border-black/10 rounded-lg shadow-lg px-2.5 py-1.5 text-xs">
+    <p class="font-semibold text-black">${d.label}</p>
+    <p class="text-black/55 mt-0.5 tabular-nums">${d.count} contracts</p>
+  </div>`
 </script>
 
 <template>
   <div class="space-y-4">
+
+    <!-- Contract Expiry Horizon Bar Chart -->
+    <div class="bg-white rounded-lg border border-black/8 shadow-sm overflow-visible">
+      <div class="px-5 pt-4 pb-3 border-b border-black/5">
+        <h2 class="text-sm font-semibold text-black">My Contract Lifecycle</h2>
+        <p class="text-xs text-black/40 mt-0.5">Validity distribution with hover details</p>
+      </div>
+      <div class="px-4 py-4 chart-hover-bars">
+        <VisXYContainer :data="horizonData" :height="145">
+          <VisStackedBar :x="x" :y="y" :color="color" :bar-padding="0.35" :rounded-corners="4" />
+          <VisAxis type="x" :tick-format="xTickFormat" :tick-values="horizonData.map((_, i) => i)" />
+          <VisAxis type="y" :num-ticks="3" :tick-format="(v: number) => String(Math.round(v))" />
+          <VisTooltip :horizontal-shift="14" />
+          <VisCrosshair :template="tooltipTemplate" :color="BRAND_HEX.blue" />
+        </VisXYContainer>
+      </div>
+    </div>
 
     <!-- Expiring Soon (only shown when loading, or when relevant) -->
     <div v-if="loading || expiringSoon.length > 0" class="bg-white rounded-lg border border-black/8 shadow-sm overflow-hidden">
@@ -72,3 +116,13 @@ const expiringSoon = computed(() =>
 
   </div>
 </template>
+
+<style scoped>
+.chart-hover-bars :deep(rect) {
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+.chart-hover-bars :deep(rect:hover) {
+  opacity: 0.82;
+}
+</style>

@@ -29,6 +29,7 @@ function mapPartner(d: any): Partner {
     address:       d.address        ?? '',
     bpCode:        code,
     tinNumber:     null,
+    createdAt:     d.created_at ?? null,
   }
 }
 
@@ -50,6 +51,7 @@ function mapSupplier(d: any): Partner {
     isAccredited:  Boolean(d.is_accredited),
     isFlagged:     Boolean(d.is_flagged),
     defaultExpenseCategory: d.default_expense_category ?? null,
+    createdAt:     d.created_at ?? null,
   }
 }
 

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { BRAND_HEX } from '@/constants/theme'
-import { VisSingleContainer, VisDonut } from '@unovis/vue'
+import { Donut } from '@unovis/ts'
+import { VisSingleContainer, VisDonut, VisTooltip } from '@unovis/vue'
 import { computed } from 'vue'
 import type { Contract } from '@/types/contract'
 
@@ -33,10 +34,21 @@ const data = computed<StatusItem[]>(() => {
 const total = computed(() => data.value.reduce((s, d) => s + d.value, 0))
 const value = (d: StatusItem) => d.value
 const color = (d: StatusItem) => d.color
+
+const donutTriggers = {
+  [Donut.selectors.segment]: (raw: any) => {
+    const d: StatusItem = raw?.data ?? raw
+    const pct = total.value > 0 ? Math.round((d.value / total.value) * 100) : 0
+    return `<div class="bg-white border border-black/10 rounded-lg shadow-lg px-3 py-2 text-xs">
+      <p class="font-semibold text-black">${d.label}</p>
+      <p class="text-black/55 mt-0.5 tabular-nums">${d.value} contracts (${pct}%)</p>
+    </div>`
+  },
+}
 </script>
 
 <template>
-  <div class="bg-white rounded-lg border border-black/8 shadow-sm overflow-hidden h-full">
+  <div class="bg-white rounded-lg border border-black/8 shadow-sm overflow-visible h-full">
     <div class="px-6 pt-5 pb-4 border-b border-black/5">
       <h3 class="text-sm font-semibold text-black">Contract Status</h3>
       <p class="text-xs text-black/40 mt-0.5">Distribution by current status</p>
@@ -44,9 +56,10 @@ const color = (d: StatusItem) => d.color
     <div class="px-6 py-6 flex flex-col items-center gap-5">
 
       <!-- Donut with total overlaid in the hole -->
-      <div class="relative w-45 h-45 shrink-0">
+      <div class="relative w-45 h-45 shrink-0 chart-hover-slices">
         <VisSingleContainer :data="data" :height="180" :width="180">
           <VisDonut :value="value" :color="color" :arc-width="38" />
+          <VisTooltip :triggers="donutTriggers" />
         </VisSingleContainer>
         <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
           <p class="text-2xl font-bold text-black tabular-nums leading-none">{{ total }}</p>
@@ -73,3 +86,13 @@ const color = (d: StatusItem) => d.color
     </div>
   </div>
 </template>
+
+<style scoped>
+.chart-hover-slices :deep(path) {
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+.chart-hover-slices :deep(path:hover) {
+  opacity: 0.82;
+}
+</style>

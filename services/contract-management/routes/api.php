@@ -128,17 +128,29 @@ Route::middleware(['auth.internal'])->group(function () {
     Route::get('contracts/{id}/versions', [\App\Http\Controllers\ContractAmendmentController::class, 'versionHistory'])
         ->middleware('permission:cms.contracts.view');
 
+    Route::middleware('role:Admin,Super Admin')->prefix('workflows/coverage')->group(function () {
+        Route::get('/stuck-tasks',                 [\App\Http\Controllers\ApprovalCoverageController::class, 'stuckTasks']);
+        Route::get('/users',                       [\App\Http\Controllers\ApprovalCoverageController::class, 'users']);
+        Route::get('/fallbacks',                   [\App\Http\Controllers\ApprovalCoverageController::class, 'fallbacks']);
+        Route::put('/fallbacks/{authRoleId}',      [\App\Http\Controllers\ApprovalCoverageController::class, 'upsertFallback']);
+        Route::delete('/fallbacks/{authRoleId}',   [\App\Http\Controllers\ApprovalCoverageController::class, 'destroyFallback']);
+        Route::post('/proxy-delegation',           [\App\Http\Controllers\ApprovalCoverageController::class, 'createProxyDelegation']);
+    });
+
     // Dynamic Approval Workflow Engine — Workflow Builder (Phase 4).
     // Admin-only, matching the existing CMS Roles & Permissions admin page.
-    Route::middleware('role:Admin')->prefix('workflows')->group(function () {
-        Route::get('/contract-types',    [\App\Http\Controllers\WorkflowController::class, 'contractTypes']);
-        Route::post('/contract-types',   [\App\Http\Controllers\WorkflowController::class, 'storeContractType']);
-        Route::get('/assignable-roles',  [\App\Http\Controllers\WorkflowController::class, 'assignableRoles']);
-        Route::get('/{id}',              [\App\Http\Controllers\WorkflowController::class, 'show']);
-        Route::post('/',                 [\App\Http\Controllers\WorkflowController::class, 'store']);
-        Route::put('/{id}',              [\App\Http\Controllers\WorkflowController::class, 'update']);
-        Route::post('/{id}/duplicate',   [\App\Http\Controllers\WorkflowController::class, 'duplicate']);
-        Route::delete('/{id}',           [\App\Http\Controllers\WorkflowController::class, 'destroy']);
+    Route::middleware('role:Admin,Super Admin')->prefix('workflows')->group(function () {
+        Route::post('/verify-edit-password',                      [\App\Http\Controllers\WorkflowController::class, 'verifyEditPassword']);
+        Route::get('/contract-types',                             [\App\Http\Controllers\WorkflowController::class, 'contractTypes']);
+        Route::post('/contract-types',                            [\App\Http\Controllers\WorkflowController::class, 'storeContractType']);
+        Route::get('/contract-types/{id}/affected-contracts',     [\App\Http\Controllers\WorkflowController::class, 'affectedContracts']);
+        Route::delete('/contract-types/{id}',                     [\App\Http\Controllers\WorkflowController::class, 'destroyContractType']);
+        Route::get('/assignable-roles',                           [\App\Http\Controllers\WorkflowController::class, 'assignableRoles']);
+        Route::get('/{id}',                                       [\App\Http\Controllers\WorkflowController::class, 'show']);
+        Route::post('/',                                          [\App\Http\Controllers\WorkflowController::class, 'store']);
+        Route::put('/{id}',                                       [\App\Http\Controllers\WorkflowController::class, 'update']);
+        Route::post('/{id}/duplicate',                            [\App\Http\Controllers\WorkflowController::class, 'duplicate']);
+        Route::delete('/{id}',                                    [\App\Http\Controllers\WorkflowController::class, 'destroy']);
     });
 
     // Dynamic Approval Workflow Engine — runtime (Phase 5). Any
@@ -149,6 +161,14 @@ Route::middleware(['auth.internal'])->group(function () {
         ->middleware('permission:cms.contracts.view');
     Route::post('/contracts/{id}/approval-tasks/{taskId}/decision', [\App\Http\Controllers\ApprovalEngineController::class, 'decide'])
         ->middleware('permission:cms.contracts.view|cms.contracts.approve');
+    Route::post('/contracts/{id}/approval-restart', [\App\Http\Controllers\ApprovalEngineController::class, 'restart'])
+        ->middleware('role:Admin,Super Admin');
+    Route::post('/contracts/{id}/approval-tasks/{taskId}/escalate', [\App\Http\Controllers\ApprovalCoverageController::class, 'escalate'])
+        ->middleware('permission:cms.contracts.view');
+    Route::post('/contracts/{id}/approval-tasks/{taskId}/reassign', [\App\Http\Controllers\ApprovalCoverageController::class, 'reassign'])
+        ->middleware('role:Admin,Super Admin');
+    Route::post('/contracts/{id}/approval-tasks/{taskId}/override', [\App\Http\Controllers\ApprovalCoverageController::class, 'override'])
+        ->middleware('role:Admin,Super Admin,CEO');
 
 });
 
@@ -204,6 +224,7 @@ Route::middleware(['internal.secret'])->group(function () {
     // Feature 4: Analytics — descriptive/diagnostic metrics snapshot for analytics-service.
     Route::get('/internal/metrics/contracts', [\App\Http\Controllers\Api\V1\Internal\InternalMetricsController::class, 'contracts']);
     Route::get('/internal/metrics/contracts/by-segment', [\App\Http\Controllers\Api\V1\Internal\InternalMetricsController::class, 'contractsBySegment']);
+    Route::get('/internal/contracts/category-exemplars', [\App\Http\Controllers\Api\V1\Internal\InternalMetricsController::class, 'categoryExemplars']);
 
     // SERMS Integration (1.1): Active contracts for searchable dropdown & burn-rate margin lookups.
     // Exposed at /active (routed via Nginx /api/contract/active) and /internal/contracts/active.

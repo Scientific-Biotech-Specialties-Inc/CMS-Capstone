@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { useAuth } from '@/composables/useAuth'
 import { useToast } from '@/composables/useToast'
 import { useApiCache, resolveCreatorName } from '@/composables/useApiCache'
+import { onDomainSync } from '@/composables/useRealtimeSync'
 import { useHighRiskApproval } from '@/composables/useHighRiskApproval'
 import { useEmailPreferences } from '@/composables/useEmailPreferences'
 import { useCreateContractDraft } from '@/composables/useCreateContractDraft'
@@ -20,6 +21,8 @@ import ContractInfoSection        from './ContractInfoSection.vue'
 import ContractDocumentsSection   from './ContractDocumentsSection.vue'
 import ContractExecutionSection   from './ContractExecutionSection.vue'
 import InternalApprovalActions    from './InternalApprovalActions.vue'
+import ApprovalEscalationBar      from './ApprovalEscalationBar.vue'
+import NudgeApproverDialog        from './NudgeApproverDialog.vue'
 import SermsExpenseSummarySection from '@/components/shared/SermsExpenseSummarySection.vue'
 import VersionHistoryDrawer     from './VersionHistoryDrawer.vue'
 import ConfirmationDialog       from '@/components/shared/ConfirmationDialog.vue'
@@ -69,7 +72,7 @@ const savingEdit      = ref(false)
 // `?workflowMock=A..E` scenarios below are a dev-only override for
 // exercising every visual state without seeded engine data — they apply
 // only when the query param is explicitly present.
-const { workflow: liveWorkflow, status: liveTrackerStatus, isEngine, currentStepRoles, myTasks, decide, fetchProgress: fetchWorkflowProgress, retry: retryWorkflow } = useApprovalProgress()
+const { workflow: liveWorkflow, status: liveTrackerStatus, isEngine, currentStepRoles, myTasks, escalatableTasks, decide, fetchProgress: fetchWorkflowProgress, retry: retryWorkflow } = useApprovalProgress()
 const mockExecutionGroups: WorkflowGroup[] = [
   { id: 'eg1', mode: 'sequential', nodes: [{ id: 'en1', title: 'SBSI Review', status: 'completed', actedAt: '2026-09-26T09:00:00Z', subText: 'Confirmed · Reviewers: Manager', delegation: null, roleDeleted: false, roleRenamedFrom: null }] },
   { id: 'eg2', mode: 'sequential', nodes: [{ id: 'en2', title: 'Client Review', status: 'active', actedAt: null, subText: 'In progress · Reviewers: Manager', delegation: null, roleDeleted: false, roleRenamedFrom: null }] },
@@ -476,6 +479,21 @@ onMounted(async () => {
   if (contract.value && contract.value.approvalStatus === 'Rejected') {
     showRejectionModal.value = true
   }
+
+  onDomainSync(['contracts', 'approvals', 'execution', 'documents', 'amendments', 'risk_assessment'], async (evt) => {
+    const matchesCurrent =
+      evt.contractId === null
+      || String(evt.contractId) === String(id)
+      || (contract.value?.contractDbId !== undefined && String(evt.contractId) === String(contract.value.contractDbId))
+    if (!matchesCurrent && evt.action !== 'workflow_restarted') return
+    await refreshExecution()
+    if (contract.value) {
+      await Promise.all([
+        amendmentStore.fetchVersionHistory(contract.value.id, true),
+        aiRiskAssessmentVisible.value ? fetchGateState(contract.value.id) : Promise.resolve(),
+      ])
+    }
+  })
   if (returningFromEditor && draft.returnEditMode && contract.value) {
     startEdit()
     Object.assign(editForm, {
@@ -917,15 +935,22 @@ async function confirmSaveEdit() {
   }
 }
 
-async function handleNotifyStep() {
+const showNudgeDialog = ref(false)
+const sendingNudge = ref(false)
+
+async function handleNotifyStep(remark: string) {
+  if (sendingNudge.value) return
+  sendingNudge.value = true
   try {
     const endpoint = isEngineRouted.value ? 'notify-step' : 'notify-manager'
     const res = await fetch(`${apiBase}/contracts/${id}/${endpoint}`, {
       method: 'POST',
       headers: {
         'Accept': 'application/json',
+        'Content-Type': 'application/json',
         'Authorization': `Bearer ${authState.token}`,
       },
+      body: JSON.stringify(remark ? { remark } : {}),
     })
     const data = await res.json()
     if (!res.ok) {
@@ -936,10 +961,13 @@ async function handleNotifyStep() {
       }
       return
     }
+    showNudgeDialog.value = false
     const targetDesc = data.targetRoles ?? 'Manager'
     success('Notified', data.message ?? `${targetDesc} has been notified.`)
   } catch {
     error('Network error', 'Could not reach the server.')
+  } finally {
+    sendingNudge.value = false
   }
 }
 
@@ -1207,7 +1235,7 @@ const activeSnapForDiff = computed(() => {
         @open-history="openHistoryDrawer"
         @save="triggerSaveEdit"
         @cancel="cancelEdit"
-        @notify-step="handleNotifyStep"
+        @notify-step="showNudgeDialog = true"
         @submit-draft="triggerSubmitDraft"
         @generate-contract="handleGenerateFromDraft"
         @approve="triggerApprove"
@@ -1244,6 +1272,13 @@ const activeSnapForDiff = computed(() => {
 
       <InternalApprovalActions v-if="!viewingSnapshotVersion && !isEditing && myTasks.length > 1" :tasks="myTasks"
         :save="(task, outcome, reason) => decide(id, task, outcome, reason)" @changed="refreshExecution" />
+
+      <ApprovalEscalationBar
+        v-if="!viewingSnapshotVersion && !isEditing && isEngine && escalatableTasks.length"
+        :contract-id="id"
+        :tasks="escalatableTasks"
+        @escalated="fetchWorkflowProgress(id)"
+      />
 
       <DocumentIntegrityBadge
         v-if="!viewingSnapshotVersion && !isEditing && signedDocumentId"
@@ -1337,6 +1372,14 @@ const activeSnapForDiff = computed(() => {
       :risk-level="gateState?.riskLevel ?? null"
       :saving="highRiskSaving"
       @submit="handleHighRiskDecision"
+    />
+
+    <NudgeApproverDialog
+      v-model:open="showNudgeDialog"
+      :nudge-label="nudgeLabel"
+      :target-roles="currentStepRoles"
+      :sending="sendingNudge"
+      @confirm="handleNotifyStep"
     />
 
     <VersionHistoryDrawer

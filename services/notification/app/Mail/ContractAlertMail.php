@@ -52,6 +52,7 @@ final class ContractAlertMail extends Mailable
 
         return match ($notificationType) {
             'manager_approval_request', 'sales_marketing_review' => 'CMS Approval Required: Contract Waiting for Review',
+            'approval_step_nudge' => 'CMS Approval Reminder: Contract Waiting for Your Action',
             'contract_status_updated' => 'CMS Contract Update: Approval Status Changed',
             'amendment_submitted' => 'CMS Amendment Alert: New Amendment Submitted',
             'amendment_approved' => 'CMS Amendment Update: Amendment Approved',

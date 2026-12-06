@@ -7,48 +7,82 @@ import { useToast } from '@/composables/useToast'
 import { useWorkflowBuilder } from '@/composables/useWorkflowBuilder'
 import type { AssignableRole, ContractTypeWithWorkflow, Workflow } from '@/types/workflow'
 import WorkflowEditor from './WorkflowEditor.vue'
+import WorkflowEditWarningDialog from './WorkflowEditWarningDialog.vue'
 
 const route = useRoute()
 const router = useRouter()
 const back = { name: 'admin-roles', query: { tab: 'workflows' } }
 const { success } = useToast()
-const { fetchContractTypesWithWorkflows, fetchAssignableRoles, fetchWorkflow } = useWorkflowBuilder()
+const {
+  fetchContractTypesWithWorkflows,
+  fetchAssignableRoles,
+  fetchWorkflow,
+  getStoredEditAuthToken,
+} = useWorkflowBuilder()
+
 const assignableRoles = ref<AssignableRole[]>([])
 const contractType = ref<ContractTypeWithWorkflow>()
 const workflow = ref<Workflow | null>(null)
 const loading = ref(true)
 const loadError = ref('')
 const attempt = ref(0)
+const editAuthToken = ref<string | null>(null)
+const showGate = ref(false)
+
 const contractTypeId = computed(() => Number(route.params.contractTypeId))
-const workflowId = computed(() => route.params.workflowId ? Number(route.params.workflowId) : null)
+const workflowId = computed(() => (route.params.workflowId ? Number(route.params.workflowId) : null))
 
-watch([contractTypeId, workflowId, attempt], async ([typeId, id], _, onCleanup) => {
-  let cancelled = false
-  onCleanup(() => { cancelled = true })
-  loading.value = true
-  loadError.value = ''
+watch(
+  [contractTypeId, workflowId, attempt],
+  async ([typeId, id], _, onCleanup) => {
+    let cancelled = false
+    onCleanup(() => { cancelled = true })
+    loading.value = true
+    loadError.value = ''
 
-  const [types, roles, selected] = await Promise.all([
-    fetchContractTypesWithWorkflows(),
-    fetchAssignableRoles(),
-    id === null || !Number.isSafeInteger(id) || id < 1 ? null : fetchWorkflow(id),
-  ])
-  if (cancelled) return
+    const [types, roles, selected] = await Promise.all([
+      fetchContractTypesWithWorkflows(),
+      fetchAssignableRoles(),
+      id === null || !Number.isSafeInteger(id) || id < 1 ? null : fetchWorkflow(id),
+    ])
+    if (cancelled) return
 
-  contractType.value = types.find(type => type.contract_type_id === typeId)
-  workflow.value = selected
-  assignableRoles.value = roles ?? []
-  if (!contractType.value || (id !== null && selected?.contract_type_id !== typeId)) {
-    loadError.value = 'Could not load this workflow. Check the link or try again.'
-  } else if (roles === null) {
-    loadError.value = 'Could not load assignable roles. Try again.'
+    contractType.value = types.find(type => type.contract_type_id === typeId)
+    workflow.value = selected
+    assignableRoles.value = roles ?? []
+    if (!contractType.value || (id !== null && selected?.contract_type_id !== typeId)) {
+      loadError.value = 'Could not load this workflow. Check the link or try again.'
+    } else if (roles === null) {
+      loadError.value = 'Could not load assignable roles. Try again.'
+    } else {
+      const hasExistingContracts = (contractType.value.total_contracts_count ?? 0) > 0
+      const storedToken = getStoredEditAuthToken(typeId)
+      editAuthToken.value = storedToken
+      showGate.value = hasExistingContracts && !storedToken
+    }
+    loading.value = false
+  },
+  { immediate: true },
+)
+
+function handleVerified(token: string) {
+  editAuthToken.value = token
+  showGate.value = false
+}
+
+function handleGateCancel() {
+  router.replace(back)
+}
+
+async function saved(status: 'draft' | 'active', restartedCount = 0) {
+  if (status === 'active') {
+    const restartMsg = restartedCount > 0
+      ? ` ${restartedCount} contract(s) restarted from Step 1.`
+      : ' New contracts of this type will use this version.'
+    success('Workflow activated', restartMsg.trim())
+  } else {
+    success('Workflow draft saved')
   }
-  loading.value = false
-}, { immediate: true })
-
-async function saved(status: 'draft' | 'active') {
-  if (status === 'active') success('Workflow activated', 'New contracts of this type will use this version.')
-  else success('Workflow draft saved')
   await router.replace(back)
 }
 </script>
@@ -69,11 +103,19 @@ async function saved(status: 'draft' | 'active') {
       <Button variant="outline" size="sm" @click="attempt++">Retry</Button>
     </div>
     <WorkflowEditor
-      v-else-if="contractType"
+      v-else-if="contractType && !showGate"
       :contract-type="contractType"
       :workflow="workflow"
       :assignable-roles="assignableRoles"
+      :edit-auth-token="editAuthToken"
       @saved="saved"
+    />
+
+    <WorkflowEditWarningDialog
+      v-model:open="showGate"
+      :contract-type="contractType ?? null"
+      @verified="handleVerified"
+      @cancel="handleGateCancel"
     />
   </div>
 </template>

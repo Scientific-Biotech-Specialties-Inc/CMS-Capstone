@@ -46,10 +46,12 @@ class DescriptiveAggregationService
         $count += $this->write('contracts_avg_approval_hours', 'contract-management', $data['avg_approval_time_hours'] ?? null, $date);
         $count += $this->write('high_risk_approvals_pending', 'contract-management', $data['high_risk_approvals_pending'] ?? null, $date);
         $count += $this->write('high_risk_approvals_escalated', 'contract-management', $data['high_risk_approvals_escalated'] ?? null, $date, [
-            'by_status'   => $data['by_status'] ?? null,
-            'by_category' => $data['by_category'] ?? null,
-            'by_region'   => $data['by_region'] ?? null,
+            'by_status'                => $data['by_status'] ?? null,
+            'by_category'              => $data['by_category'] ?? null,
+            'by_region'                => $data['by_region'] ?? null,
             'renewal_pipeline_by_month' => $data['renewal_pipeline_by_month'] ?? null,
+            'rejection_rate_pct'       => $data['rejection_rate_pct'] ?? null,
+            'stuck_tasks_by_role'      => $data['stuck_tasks_by_role'] ?? null,
         ]);
 
         return $count;
@@ -139,8 +141,14 @@ class DescriptiveAggregationService
 
         $count += $this->write('avg_risk_score', 'ai-service', $normalizedAvgRiskScore, $date, [
             'by_risk_level'               => $data['by_risk_level'] ?? null,
+            'findings_by_severity'        => $data['findings_by_severity'] ?? null,
             'most_cited_playbook_clauses' => $data['most_cited_playbook_clauses'] ?? null,
         ]);
+        $byRisk = (array) ($data['by_risk_level'] ?? []);
+        $highRiskCount = (int) ($byRisk['high'] ?? 0) + (int) ($byRisk['critical'] ?? 0);
+        if (!empty($byRisk) || isset($data['contracts_scanned'])) {
+            $count += $this->write('ai_high_risk_contracts', 'ai-service', $highRiskCount, $date);
+        }
         $count += $this->write('vendor_suggestions_total', 'ai-service', $data['vendor_suggestions_total'] ?? null, $date);
         $count += $this->write('vendor_suggestions_accepted', 'ai-service', $data['vendor_suggestions_accepted'] ?? null, $date);
 

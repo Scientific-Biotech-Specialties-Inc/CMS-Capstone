@@ -1,24 +1,28 @@
 <script setup lang="ts">
 import { Search, ChevronDown } from 'lucide-vue-next'
+import SortOrderToggle from '@/components/shared/SortOrderToggle.vue'
 import type { ActionType } from '@/types/auditLog'
 import { actionOptions, formatAction } from '@/types/auditLog'
+import type { SortDirection } from '@/utils/contractSort'
 
 defineProps<{
   actionFilter: ActionType | 'All'
   dateFilter:   string
   searchQuery:  string
+  sortDir?:     SortDirection
 }>()
 
 const emit = defineEmits<{
   'update:actionFilter': [v: ActionType | 'All']
   'update:dateFilter':   [v: string]
   'update:searchQuery':  [v: string]
+  'update:sortDir':      [v: SortDirection]
 }>()
 </script>
 
 <template>
   <div class="bg-white rounded-lg border border-black/8 shadow-sm px-6 py-4">
-    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
 
       <div class="space-y-1.5">
         <label class="text-[11px] font-semibold text-black/40 uppercase tracking-wider">Action</label>
@@ -48,6 +52,14 @@ const emit = defineEmits<{
             type="text" placeholder="Search logs..."
             class="w-full rounded-lg border border-black/10 bg-white py-2 pl-8 pr-3 text-sm text-black placeholder:text-black/35 focus:border-brand-blue focus:outline-none transition-colors" />
         </div>
+      </div>
+
+      <div class="space-y-1.5 flex flex-col">
+        <label class="text-[11px] font-semibold text-black/40 uppercase tracking-wider">Order</label>
+        <SortOrderToggle
+          :model-value="sortDir ?? 'desc'"
+          @update:model-value="emit('update:sortDir', $event)"
+        />
       </div>
 
     </div>

@@ -60,6 +60,11 @@ export interface ApiApprovalTask {
   role_deleted: boolean
   role_renamed_from: string | null
   delegate_name: string | null
+  assigned_override_user_id?: number | null
+  assigned_override_name?: string | null
+  override_reason?: string | null
+  escalated_at?: string | null
+  escalation_reason?: string | null
   is_current: boolean
   // Backend task statuses: pending/approved/rejected/canceled/on_hold.
   // 'approved' maps to the tracker's 'completed' in mapProgressResponse.
@@ -87,6 +92,7 @@ export interface ApiApprovalGroup {
 export interface ApiApprovalRun {
   run_number: number
   status: string
+  restart_reason?: string | null
   current_step_id: number | null
   groups: ApiApprovalGroup[]
 }
@@ -150,12 +156,23 @@ export function mapProgressResponse(contractId: string, json: ApprovalProgressRe
           status = t.is_current ? 'active' : 'pending'
         }
         const title = t.role_name ?? `Role #${t.auth_role_id}`
+        const coverageNotes: string[] = []
+        if (t.assigned_override_name) {
+          coverageNotes.push(`Backup assigned: ${t.assigned_override_name}`)
+        }
+        if (t.override_reason && t.override_reason !== t.comment) {
+          coverageNotes.push(t.override_reason)
+        }
+        if (t.escalated_at && t.status !== 'approved' && t.status !== 'rejected') {
+          coverageNotes.push(`Escalated${t.escalation_reason ? `: ${t.escalation_reason}` : ''}`)
+        }
+        const combinedSubText = [t.comment, ...coverageNotes].filter(Boolean).join(' · ') || null
         return {
           id: `task-${t.id}`,
           title,
           status,
           actedAt: t.acted_at,
-          subText: t.comment,
+          subText: combinedSubText,
           delegation: t.acted_via_delegation && t.delegate_name
             ? { delegateName: t.delegate_name, onBehalfOfRole: title }
             : null,

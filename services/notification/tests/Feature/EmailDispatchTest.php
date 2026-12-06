@@ -349,4 +349,40 @@ final class EmailDispatchTest extends TestCase
         Mail::assertSent(ContractAlertMail::class, fn ($mail) => $mail->hasTo('active.mgr@example.com'));
         Mail::assertNotSent(ContractAlertMail::class, fn ($mail) => $mail->hasTo('inactive.mgr@example.com'));
     }
+
+    public function test_approval_step_nudge_dispatches_reminder_email_with_remark(): void
+    {
+        Mail::fake();
+
+        Http::fake([
+            'http://auth-service:8000/api/internal/users-by-roles*' => Http::response([
+                'data' => [[
+                    'id' => 30,
+                    'email' => 'active.mgr@example.com',
+                    'first_name' => 'Active',
+                    'last_name' => 'Manager',
+                    'role' => 'Manager',
+                    'department' => 'Sales & Marketing',
+                    'is_active' => true,
+                ]],
+            ], 200),
+        ]);
+
+        $msg = 'Employee Jane Doe is requesting approval on Contract Acme (ITM-1) — awaiting Manager. Note from Jane Doe: "Urgent signing needed today."';
+
+        $this->withHeaders($this->getInternalHeaders())
+            ->postJson('/api/internal/push', [
+                'contract_id' => 88,
+                'notification_type' => 'approval_step_nudge',
+                'target_roles' => 'Manager',
+                'message' => $msg,
+            ])
+            ->assertStatus(201);
+
+        Mail::assertSent(ContractAlertMail::class, function ($mail) use ($msg) {
+            return $mail->hasTo('active.mgr@example.com')
+                && $mail->notificationType === 'approval_step_nudge'
+                && str_contains($mail->messageText, 'Urgent signing needed today.');
+        });
+    }
 }

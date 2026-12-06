@@ -8,7 +8,7 @@
 </head>
 <body style="margin: 0; padding: 0; background-color: #F8F9FA; font-family: 'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
     @php
-        $isAction = in_array($notificationType, ['manager_approval_request', 'sales_marketing_review', 'amendment_submitted'], true)
+        $isAction = in_array($notificationType, ['manager_approval_request', 'approval_step_nudge', 'sales_marketing_review', 'amendment_submitted'], true)
             || str_starts_with($notificationType, 'execution_confirmation_');
         $badgeText = $isAction ? 'Action Required' : 'Status Update';
         $rolePrefix = match ($userRole) {

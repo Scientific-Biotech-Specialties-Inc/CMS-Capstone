@@ -154,6 +154,84 @@ class RoleProxyService
     }
 
     /**
+     * List active users across roles so Admins can pick a backup approver
+     * or proxy delegate without leaving CMS. Uses auth-module's internal
+     * users-by-roles endpoint so any CMS Admin can resolve active users.
+     *
+     * @return array<int, array{id:int,email:string,first_name:string,last_name:string,role:?string,department:?string}>
+     */
+    public function listActiveUsers(string $token = '', ?string $sessionId = null): array
+    {
+        $roles = $token !== '' ? $this->listRoles($token, $sessionId) : [];
+        $roleNames = collect($roles)
+            ->pluck('name')
+            ->filter(fn ($name) => is_string($name) && trim($name) !== '')
+            ->values()
+            ->all();
+
+        if (empty($roleNames)) {
+            $roleNames = ['Super Admin', 'IT Admin', 'Admin', 'Manager', 'Supervisor', 'CEO', 'Sales', 'Employee', 'Finance', 'Accountant', 'Engineer'];
+        }
+
+        try {
+            $response = Http::withHeaders([
+                'Accept' => 'application/json',
+                'X-Internal-Secret' => env('INTERNAL_SERVICE_SECRET'),
+            ])->get("{$this->baseUrl}/internal/users-by-roles", [
+                'roles' => implode(',', $roleNames),
+            ]);
+
+            if ($response->successful()) {
+                return $response->json('data') ?? [];
+            }
+
+            Log::warning('RoleProxyService::listActiveUsers failed', [
+                'status' => $response->status(),
+            ]);
+
+            return [];
+        } catch (\Exception $e) {
+            Log::error('RoleProxyService::listActiveUsers connection error', ['message' => $e->getMessage()]);
+            return [];
+        }
+    }
+
+    /**
+     * Forward an Admin proxy delegation request to auth-module's
+     * POST /admin/delegations endpoint.
+     */
+    public function createProxyDelegation(array $payload, string $token, ?string $sessionId = null): array
+    {
+        try {
+            $response = Http::withHeaders([
+                'Accept' => 'application/json',
+                'Authorization' => 'Bearer ' . $token,
+                'X-Session-ID' => $sessionId ?: '',
+            ])->post("{$this->baseUrl}/admin/delegations", $payload);
+
+            if ($response->successful()) {
+                return ['ok' => true, 'data' => $response->json()];
+            }
+
+            return [
+                'ok' => false,
+                'status' => $response->status(),
+                'message' => $response->status() === 404 || $response->status() === 405
+                    ? 'Proxy delegation endpoint is not yet available on Auth Service. Use per-task reassignment or role fallback instead.'
+                    : ($response->json('message') ?? 'Failed to create proxy delegation.'),
+                'errors' => $response->json('errors') ?? [],
+            ];
+        } catch (\Exception $e) {
+            Log::error('RoleProxyService::createProxyDelegation connection error', ['message' => $e->getMessage()]);
+            return [
+                'ok' => false,
+                'status' => 502,
+                'message' => 'Could not reach Auth Service to create proxy delegation.',
+            ];
+        }
+    }
+
+    /**
      * Resolve a single role's current name + existence/soft-delete state,
      * via the internal (secret-based) endpoint added in Phase 1. Used when
      * rendering the Visual Contract Workflow Tracker later (Phase 6), and

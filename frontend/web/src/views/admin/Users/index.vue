@@ -7,6 +7,8 @@ import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
 import { useLoader } from '@/composables/useLoader'
 import { useRoleSystems } from '@/composables/useRoleSystems'
+import { onDomainSync } from '@/composables/useRealtimeSync'
+import { sortByCreatedAt, type SortDirection } from '@/utils/contractSort'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog'
 import UsersTable       from './UsersTable.vue'
 import ViewProfileDialog from './ViewProfileDialog.vue'
@@ -126,6 +128,10 @@ onMounted(() => {
   fetchRoleSystems()
 })
 
+onDomainSync(['users'], () => {
+  void fetchUsers()
+})
+
 // Canonical role display order to match the Role Cards hierarchy.
 const ROLE_SORT_ORDER: Record<string, number> = {
   Admin: 0, Manager: 1, Sales: 2, Employee: 3,
@@ -148,21 +154,23 @@ const statCards = computed(() => {
 
 type TabValue = string
 const activeTab   = ref<TabValue>('all')
+const sortDir     = ref<SortDirection>('desc')
 const searchQuery = ref('')
 
-const filteredUsers = computed(() =>
-  users.value.filter(u => {
+const filteredUsers = computed(() => {
+  const list = users.value.filter(u => {
     const byTab    = activeTab.value === 'all' || u.role === activeTab.value
     const bySearch = !searchQuery.value ||
       u.name.toLowerCase().includes(searchQuery.value.toLowerCase()) ||
       u.email.toLowerCase().includes(searchQuery.value.toLowerCase())
     return byTab && bySearch
   })
-)
+  return sortByCreatedAt(list, sortDir.value, u => u.createdAt, u => Number(u.id) || 0)
+})
 
 const currentPage  = ref(1)
 const itemsPerPage = 15
-watch([activeTab, searchQuery], () => { currentPage.value = 1 })
+watch([activeTab, sortDir, searchQuery], () => { currentPage.value = 1 })
 
 const paginatedUsers = computed(() =>
   filteredUsers.value.slice((currentPage.value - 1) * itemsPerPage, currentPage.value * itemsPerPage)
@@ -404,6 +412,7 @@ async function executeExport() {
       :current-page="currentPage"
       :items-per-page="itemsPerPage"
       :active-tab="activeTab"
+      :sort-dir="sortDir"
       :tabs="roleTabs"
       :search-query="searchQuery"
       @open-view-profile="openViewProfile"
@@ -413,6 +422,7 @@ async function executeExport() {
       @toggle-select-all="toggleSelectAll"
       @update:current-page="currentPage = $event"
       @update:active-tab="activeTab = $event"
+      @update:sort-dir="sortDir = $event"
       @update:search-query="searchQuery = $event"
     />
 

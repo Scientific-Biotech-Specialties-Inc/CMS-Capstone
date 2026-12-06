@@ -104,6 +104,7 @@ class AnalyticsController extends Controller
                 'predicted_series'      => $p->predicted_series ?? [],
                 'confidence'            => $p->confidence,
                 'ai_narrative'          => $p->ai_narrative,
+                'metadata'              => $p->metadata ?? null,
                 'generated_at'          => $p->generated_at->toISOString(),
             ]);
 
@@ -151,7 +152,7 @@ class AnalyticsController extends Controller
     private function denyIfNotAuthorized(Request $request): ?\Illuminate\Http\JsonResponse
     {
         $role = $request->get('auth_role');
-        if (!in_array($role, ['Admin', 'Manager'], true)) {
+        if (!in_array($role, ['Admin', 'Manager', 'CEO'], true)) {
             return response()->json(['message' => 'Forbidden.'], 403);
         }
         return null;

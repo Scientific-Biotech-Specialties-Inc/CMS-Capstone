@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -15,6 +16,8 @@ use Throwable;
 class NotificationEventBroker
 {
     public const CHANNEL = 'cms:notifications';
+    public const DOMAIN_CHANNEL = 'cms:domain-events';
+    private const CACHE_RING_KEY = 'cms:domain_events:ring';
 
     private string $host;
     private int $port;
@@ -59,12 +62,96 @@ class NotificationEventBroker
     }
 
     /**
+     * Publishes a domain-sync invalidation event to Redis Pub/Sub (and short-TTL cache ring).
+     * Never throws — returns false if Redis cannot be reached.
+     *
+     * @param array<string, mixed> $payload
+     */
+    public function publishDomainEvent(array $payload): bool
+    {
+        $envelope = [
+            'resource'    => (string) ($payload['resource'] ?? 'system'),
+            'action'      => (string) ($payload['action'] ?? 'updated'),
+            'entity_id'   => $payload['entity_id'] ?? null,
+            'contract_id' => $payload['contract_id'] ?? null,
+            'actor_id'    => isset($payload['actor_id']) ? (int) $payload['actor_id'] : null,
+            'timestamp'   => (string) ($payload['timestamp'] ?? now()->toISOString()),
+            'seq'         => (float) ($payload['seq'] ?? microtime(true)),
+        ];
+
+        $this->recordInCacheRing($envelope);
+
+        $socket = $this->connect(1.0);
+        if ($socket === null) {
+            return false;
+        }
+
+        try {
+            $json = json_encode($envelope, JSON_THROW_ON_ERROR);
+            $this->writeCommand($socket, ['PUBLISH', self::DOMAIN_CHANNEL, $json]);
+            $this->readResp($socket);
+
+            return true;
+        } catch (Throwable $e) {
+            Log::warning('NotificationEventBroker: failed to publish domain event', [
+                'error' => $e->getMessage(),
+            ]);
+
+            return false;
+        } finally {
+            @fclose($socket);
+        }
+    }
+
+    /**
+     * Returns cached domain events newer than $sinceSeq (used for non-Redis fallback polling).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function pullRecentDomainEventsSince(float $sinceSeq): array
+    {
+        try {
+            $ring = Cache::get(self::CACHE_RING_KEY, []);
+            if (!is_array($ring)) {
+                return [];
+            }
+
+            return array_values(array_filter(
+                $ring,
+                static fn ($item): bool => is_array($item) && (float) ($item['seq'] ?? 0) > $sinceSeq
+            ));
+        } catch (Throwable) {
+            return [];
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $envelope
+     */
+    private function recordInCacheRing(array $envelope): void
+    {
+        try {
+            $ring = Cache::get(self::CACHE_RING_KEY, []);
+            if (!is_array($ring)) {
+                $ring = [];
+            }
+            $ring[] = $envelope;
+            if (count($ring) > 50) {
+                $ring = array_slice($ring, -50);
+            }
+            Cache::put(self::CACHE_RING_KEY, $ring, now()->addSeconds(90));
+        } catch (Throwable) {
+            // Best-effort cache ring; never break caller
+        }
+    }
+
+    /**
      * Subscribes to Redis Pub/Sub for up to $durationSeconds, invoking $onMessage
      * immediately on each received event and $onHeartbeat periodically.
      * Returns false if Redis could not be reached so callers can use DB fallback.
      *
-     * @param callable(array<string, mixed>): void $onMessage
-     * @param callable(): void                     $onHeartbeat
+     * @param callable(array<string, mixed>, string): void $onMessage
+     * @param callable(): void                             $onHeartbeat
      */
     public function subscribe(
         callable $onMessage,
@@ -78,8 +165,9 @@ class NotificationEventBroker
         }
 
         try {
-            $this->writeCommand($socket, ['SUBSCRIBE', self::CHANNEL]);
-            // Consume initial subscribe confirmation frame
+            $this->writeCommand($socket, ['SUBSCRIBE', self::CHANNEL, self::DOMAIN_CHANNEL]);
+            // Consume initial subscribe confirmation frames (one per subscribed channel)
+            $this->readResp($socket);
             $this->readResp($socket);
 
             $startedAt = time();
@@ -105,11 +193,12 @@ class NotificationEventBroker
                         is_array($frame)
                         && count($frame) >= 3
                         && $frame[0] === 'message'
+                        && is_string($frame[1])
                         && is_string($frame[2])
                     ) {
                         $decoded = json_decode($frame[2], true);
                         if (is_array($decoded)) {
-                            $onMessage($decoded);
+                            $onMessage($decoded, $frame[1]);
                             $lastHeartbeat = time();
                         }
                     }

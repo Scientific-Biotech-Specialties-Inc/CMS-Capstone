@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useNotifications, __testing } from '../useNotifications'
+import { onDomainSync, __testing as syncTesting } from '../useRealtimeSync'
 import { useToast } from '../useToast'
 
 const refreshCachedInBackgroundMock = vi.fn()
@@ -155,5 +156,59 @@ describe('useNotifications (real-time SSE)', () => {
       notification_date: new Date().toISOString(),
     })
     expect(prsProductsSyncSeq.value).toBe(1)
+  })
+
+  it('dispatches domain_sync SSE frames to onDomainSync listeners and refreshes caches', async () => {
+    const encoder = new TextEncoder()
+    const vendorSyncHandler = vi.fn()
+    onDomainSync(['vendors', 'contracts'], vendorSyncHandler, { debounceMs: 0 })
+
+    let streamCalls = 0
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/notifications/stream')) {
+        streamCalls += 1
+        const body = new ReadableStream({
+          start(controller) {
+            controller.enqueue(encoder.encode('event: connected\ndata: {"status":"ok"}\n\n'))
+            if (streamCalls === 1) {
+              controller.enqueue(
+                encoder.encode(
+                  'id: dom-1\nevent: domain_sync\ndata: {"resource":"contracts","action":"created","entity_id":77,"contract_id":77}\n\n'
+                )
+              )
+            }
+            controller.close()
+          },
+        })
+        return Promise.resolve(
+          new Response(body, {
+            status: 200,
+            headers: { 'Content-Type': 'text/event-stream' },
+          })
+        )
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ data: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      )
+    })
+
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { startNotificationStream, stopNotificationStream } = useNotifications()
+    startNotificationStream()
+
+    await vi.waitFor(() => {
+      expect(vendorSyncHandler).toHaveBeenCalledTimes(1)
+    })
+    expect(vendorSyncHandler.mock.calls[0][0].contractId).toBe(77)
+    expect(refreshCachedInBackgroundMock).toHaveBeenCalled()
+
+    stopNotificationStream()
+    syncTesting.clearListeners()
+    vi.unstubAllGlobals()
   })
 })

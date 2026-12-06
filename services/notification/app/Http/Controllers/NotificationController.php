@@ -69,6 +69,7 @@ class NotificationController extends Controller
             // treat it as a new notification by updating the timestamp and resetting read state.
             $alwaysBroadcast = [
                 'manager_approval_request',
+                'approval_step_nudge',
                 'contract_status_updated',
                 'amendment_submitted',
                 'amendment_approved',
@@ -108,6 +109,12 @@ class NotificationController extends Controller
 
         if ($shouldBroadcast) {
             $this->eventBroker->publish($this->audienceMatcher->formatForBroadcast($notification));
+            $this->eventBroker->publishDomainEvent([
+                'resource'    => $this->domainResourceForNotificationType((string) $notification->notification_type),
+                'action'      => (string) $notification->notification_type,
+                'entity_id'   => $notification->contract_id,
+                'contract_id' => $notification->contract_id,
+            ]);
         }
 
         $type = (string) $notification->notification_type;
@@ -160,6 +167,7 @@ class NotificationController extends Controller
 
         return in_array($notificationType, [
             'manager_approval_request',
+            'approval_step_nudge',
             'sales_marketing_review',
             'contract_status_updated',
             'amendment_submitted',
@@ -323,5 +331,25 @@ class NotificationController extends Controller
         }
 
         return response()->json(['message' => 'Selected notifications permanently deleted.']);
+    }
+
+    private function domainResourceForNotificationType(string $type): string
+    {
+        if (str_starts_with($type, 'amendment_')) {
+            return 'amendments';
+        }
+        if ($type === 'new_vendor' || str_contains($type, 'vendor')) {
+            return 'vendors';
+        }
+        if (str_contains($type, 'approval') || str_contains($type, 'nudge') || str_contains($type, 'escalation')) {
+            return 'approvals';
+        }
+        if (str_contains($type, 'execution') || str_contains($type, 'sign') || str_contains($type, 'notariz')) {
+            return 'execution';
+        }
+        if (str_starts_with($type, 'prs_') || str_starts_with($type, 'serms_') || str_starts_with($type, 'ts_') || str_contains($type, 'contract')) {
+            return 'contracts';
+        }
+        return 'system';
     }
 }

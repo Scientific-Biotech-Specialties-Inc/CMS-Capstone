@@ -119,16 +119,8 @@ function normalizeDocumentUrl(url?: string): string {
   return url
 }
 
-function sortContractsWithRejectedAtBottom(contracts: Contract[]): Contract[] {
-  const rank = (status: Contract['approvalStatus']) =>
-    status === 'Draft' ? 0 : status === 'Rejected' ? 2 : 1
-  return [...contracts].sort((a, b) => rank(a.approvalStatus) - rank(b.approvalStatus))
-}
-
-function sortRequestsWithRejectedAtBottom(requests: ContractRequest[]): ContractRequest[] {
-  const rank = (status: ContractRequest['status']) =>
-    status === 'Rejected' ? 1 : 0
-  return [...requests].sort((a, b) => rank(a.status) - rank(b.status))
+function preserveNewestOrdering<T>(items: T[]): T[] {
+  return [...items]
 }
 
 export function resolveCreatorName(d: any, currentUserId: number | null, firstName?: string, lastName?: string): string {
@@ -335,7 +327,7 @@ async function fetchDashboard(force = false, silent = false): Promise<void> {
       const lastName = (user as any)?.profile?.last_name || user?.last_name
       const data: any[] = json.data ?? []
 
-      state.contracts = sortContractsWithRejectedAtBottom(data.map(d => mapApiContract(d, state.cachedUserId, firstName, lastName)))
+      state.contracts = preserveNewestOrdering(data.map(d => mapApiContract(d, state.cachedUserId, firstName, lastName)))
       state.requests = data.map(d => mapApiToRequest(d, state.cachedUserId, firstName, lastName))
       state.contractsScope = scope
       state.requestsScope = scope
@@ -366,7 +358,10 @@ async function fetchContracts(
     category?: string
     region?: string
     status?: string
+    approval_status?: string
+    workflow_status?: string
     lifecycle_status?: string
+    sort_dir?: 'asc' | 'desc'
     start_date?: string
     end_date?: string
   },
@@ -431,7 +426,7 @@ async function fetchContracts(
       const firstName = (user as any)?.profile?.first_name || user?.first_name
       const lastName = (user as any)?.profile?.last_name || user?.last_name
 
-      state.contracts = sortContractsWithRejectedAtBottom(
+      state.contracts = preserveNewestOrdering(
         (json.data ?? []).map((d: any) =>
           mapApiContract(d, state.cachedUserId, firstName, lastName)
         )
@@ -518,7 +513,7 @@ async function fetchRequests(userId?: number, force = false, silent = false): Pr
       const firstName = (user as any)?.profile?.first_name || user?.first_name
       const lastName = (user as any)?.profile?.last_name || user?.last_name
       const excludedStatuses = new Set(['Draft', 'Approved'])
-      state.requests = sortRequestsWithRejectedAtBottom(
+      state.requests = preserveNewestOrdering(
         (json.data ?? [])
           .filter((d: any) => !excludedStatuses.has(d.approval_status))
           .map((d: any) => mapApiToRequest(d, state.cachedUserId, firstName, lastName))
@@ -598,7 +593,6 @@ function updateRequestStatusInCache(id: string, status: RequestStatus, patch: Pa
     const idx = state.requests.findIndex((r: ContractRequest) => r.id === id)
     if (idx !== -1) {
       state.requests[idx] = { ...state.requests[idx], status, ...patch }
-      state.requests = sortRequestsWithRejectedAtBottom(state.requests)
     }
   }
 }

@@ -7,10 +7,11 @@ import { Button } from '@/components/ui/button'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
 import { useApiCache } from '@/composables/useApiCache'
+import { onDomainSync } from '@/composables/useRealtimeSync'
 import ManagerContractsTable from './ManagerContractsTable.vue'
 import { contractLifecycle, remainingDays } from '@/types/contract'
 import type { ContractWithDays, StatusFilter, FilterTab } from '@/types/contract'
-import { sortContractsForAll } from '@/utils/contractSort'
+import { sortContractsChronologically, type SortDirection } from '@/utils/contractSort'
 import { computeContractStatDeltas } from '@/utils/statDelta'
 import ConfirmationDialog from '@/components/shared/ConfirmationDialog.vue'
 import StatDeltaPill from '@/components/shared/StatDeltaPill.vue'
@@ -26,14 +27,16 @@ const loading   = computed(() => cacheState.contractsLoading)
 // ── Lookup options fetched from API ──────────────────────────────────────────
 
 const statusOptions = ref<{ label: string; value: StatusFilter }[]>([
-  { label: 'All Status',    value: ''             },
-  { label: 'Draft',         value: 'Draft'        },
-  { label: 'Pending',       value: 'Pending'      },
-  { label: 'Approved',      value: 'Approved'     },
-  { label: 'Rejected',      value: 'Rejected'     },
-  { label: 'Notarized PDF', value: 'Notarized PDF'},
-  { label: 'SBSI Review',   value: 'SBSI Review'  },
-  { label: 'Client Review', value: 'Client Review'},
+  { label: 'All Status',    value: ''              },
+  { label: 'Draft',         value: 'Draft'         },
+  { label: 'Pending',       value: 'Pending'       },
+  { label: 'Approved',      value: 'Approved'      },
+  { label: 'Rejected',      value: 'Rejected'      },
+  { label: 'SBSI Review',   value: 'SBSI Review'   },
+  { label: 'Client Review', value: 'Client Review' },
+  { label: 'For Signing',   value: 'For Signing'   },
+  { label: 'Signed',        value: 'Signed'        },
+  { label: 'Notarized PDF', value: 'Notarized PDF' },
 ])
 
 async function fetchStatusOptions() {
@@ -49,13 +52,15 @@ async function fetchStatusOptions() {
     ])
 
     const defaultOpts: { label: string; value: StatusFilter }[] = [
-      { label: 'Draft',         value: 'Draft'        },
-      { label: 'Pending',       value: 'Pending'      },
-      { label: 'Approved',      value: 'Approved'     },
-      { label: 'Rejected',      value: 'Rejected'     },
-      { label: 'Notarized PDF', value: 'Notarized PDF'},
-      { label: 'SBSI Review',   value: 'SBSI Review'  },
-      { label: 'Client Review', value: 'Client Review'},
+      { label: 'Draft',         value: 'Draft'         },
+      { label: 'Pending',       value: 'Pending'       },
+      { label: 'Approved',      value: 'Approved'      },
+      { label: 'Rejected',      value: 'Rejected'      },
+      { label: 'SBSI Review',   value: 'SBSI Review'   },
+      { label: 'Client Review', value: 'Client Review' },
+      { label: 'For Signing',   value: 'For Signing'   },
+      { label: 'Signed',        value: 'Signed'        },
+      { label: 'Notarized PDF', value: 'Notarized PDF' },
     ]
 
     const opts: { label: string; value: StatusFilter }[] = [
@@ -89,15 +94,17 @@ async function fetchStatusOptions() {
 
 // ── Contracts fetch ──────────────────────────────────────────────────────────
 
-const activeFilter   = ref<FilterTab>('all')
-const statusFilter   = ref<StatusFilter>('')
-const searchQuery    = ref('')
-const categoryFilter  = ref('')
-const regionFilter    = ref('')
-const startDateFilter = ref('')
-const endDateFilter   = ref('')
-const currentPage    = ref(1)
-const itemsPerPage   = 15
+const activeFilter          = ref<FilterTab>('all')
+const statusFilter          = ref<StatusFilter>('')
+const executionStatusFilter = ref('')
+const sortDir               = ref<SortDirection>('desc')
+const searchQuery           = ref('')
+const categoryFilter        = ref('')
+const regionFilter          = ref('')
+const startDateFilter       = ref('')
+const endDateFilter         = ref('')
+const currentPage           = ref(1)
+const itemsPerPage          = 15
 
 const withDays = computed(() =>
   contracts.value.map(c => ({ ...c, days: remainingDays(c.endDate) }))
@@ -130,6 +137,7 @@ const filtered = computed(() => {
   const cat = categoryFilter.value
   const reg = regionFilter.value
   const sf = statusFilter.value
+  const esf = executionStatusFilter.value
   const startD = startDateFilter.value
   const endD = endDateFilter.value
 
@@ -151,14 +159,15 @@ const filtered = computed(() => {
       : approvalStatuses.has(sf)
         ? c.approvalStatus === sf
         : c.workflowStatus === sf
+    const byExecutionStatus = !esf || c.workflowStatus === esf
 
     const byStartDate = !startD || (c.startDate && c.startDate >= startD)
     const byEndDate = !endD || (c.endDate && c.endDate <= endD)
 
-    return bySearch && byTab && byCategory && byRegion && byStatus && byStartDate && byEndDate
+    return bySearch && byTab && byCategory && byRegion && byStatus && byExecutionStatus && byStartDate && byEndDate
   })
 
-  return sortContractsForAll(list)
+  return sortContractsChronologically(list, sortDir.value)
 })
 
 const totalItems = computed(() => filtered.value.length)
@@ -181,7 +190,12 @@ onMounted(() => {
   fetchStatusOptions()
 })
 
-watch([activeFilter, statusFilter, categoryFilter, regionFilter, startDateFilter, endDateFilter, searchQuery], () => {
+onDomainSync(['contracts', 'approvals', 'execution', 'documents', 'amendments'], () => {
+  if (!authState.user) return
+  void fetchContractsCached(undefined, true, undefined, true).catch(() => {})
+})
+
+watch([activeFilter, statusFilter, executionStatusFilter, sortDir, categoryFilter, regionFilter, startDateFilter, endDateFilter, searchQuery], () => {
   currentPage.value = 1
 })
 
@@ -326,6 +340,8 @@ async function executeApprove() {
       :active-filter="activeFilter"
       :status-filter="statusFilter"
       :status-options="statusOptions"
+      :execution-status-filter="executionStatusFilter"
+      :sort-dir="sortDir"
       :category-filter="categoryFilter"
       :region-filter="regionFilter"
       :search-query="searchQuery"
@@ -338,6 +354,8 @@ async function executeApprove() {
       @delete="openDelete"
       @update:active-filter="activeFilter = $event"
       @update:status-filter="statusFilter = $event"
+      @update:execution-status-filter="executionStatusFilter = $event"
+      @update:sort-dir="sortDir = $event"
       @update:category-filter="categoryFilter = $event"
       @update:region-filter="regionFilter = $event"
       @update:search-query="searchQuery = $event"

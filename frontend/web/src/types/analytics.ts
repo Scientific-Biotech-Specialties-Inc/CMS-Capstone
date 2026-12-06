@@ -25,6 +25,23 @@ export interface DiagnosticInsight {
 export interface TimePoint {
   date: string
   value: number
+  lower?: number
+  upper?: number
+}
+
+export interface PredictiveMetadata {
+  r2?: number
+  mae?: number
+  trend_direction?: 'increasing' | 'decreasing' | 'stable'
+  trend_velocity_pct?: number
+  sample_points?: number
+  data_quality?: 'observed' | 'limited_observed' | 'sparse_baseline'
+  threshold_limit?: number | null
+  threshold_alert?: boolean
+  first_breach_date?: string | null
+  forecast_start_value?: number
+  forecast_end_value?: number
+  recommended_actions?: string[]
 }
 
 export interface PredictiveInsight {
@@ -35,6 +52,7 @@ export interface PredictiveInsight {
   predictedSeries: TimePoint[]
   confidence: 'high' | 'medium' | 'low'
   aiNarrative: string | null
+  metadata?: PredictiveMetadata | null
   generatedAt: string
 }
 
@@ -63,6 +81,8 @@ export interface ContractMarginItem {
   burnRatePct: number | null
   trueNetMargin: number | null
   marginPct: number | null
+  workflowStatus?: string | null
+  createdAt?: string | null
   startDate: string | null
   endDate: string | null
 }
@@ -111,13 +131,17 @@ export const metricLabels: Record<string, string> = {
 }
 
 export const diagnosticLabels: Record<string, string> = {
-  risk_flag_rate:           'Risk Flag Rate',
-  approval_sla_bottleneck:  'Approval SLA Bottleneck',
+  risk_flag_rate:             'Risk Flag Rate & Segment Drivers',
+  approval_sla_bottleneck:    'Approval SLA & Role Bottlenecks',
+  playbook_deviation_drivers: 'Top Flagged Playbook Clauses',
+  expiry_and_renewal_health:  'Expiry & Renewal Delivery Health',
 }
 
 export const predictiveLabels: Record<string, string> = {
-  risk_score_forecast:     'Average Contract Risk Score Forecast',
-  approval_time_forecast:  'Approval SLA Turnaround Forecast',
+  risk_score_forecast:       'Average Contract Risk Score Forecast',
+  approval_time_forecast:    'Approval SLA Turnaround Forecast',
+  renewal_workload_forecast: '30-Day Renewal & Expiry Workload Forecast',
+  high_risk_volume_forecast: 'High-Risk Flagged Contracts Forecast',
 }
 
 export const findingFieldLabels: Record<string, string> = {

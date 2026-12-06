@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Services\RealtimeEventPublisher;
 use App\Services\RiskAssessment\RiskAssessmentPipeline;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -30,6 +31,7 @@ class RunRiskAssessmentPipeline implements ShouldQueue
     {
         try {
             $pipeline->run($this->contractId);
+            app(RealtimeEventPublisher::class)->publish('risk_assessment', 'completed', $this->contractId, $this->contractId);
         } catch (\Exception $e) {
             Log::error('Risk assessment pipeline job failed.', [
                 'contract_id' => $this->contractId,
