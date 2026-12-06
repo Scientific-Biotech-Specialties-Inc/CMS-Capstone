@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Contract;
+use App\Models\ContractApprovalStatus;
 use App\Models\ContractCategory;
 use App\Models\ContractRegion;
 use App\Models\ContractStatus;
@@ -63,7 +64,8 @@ class ContractAmendmentDocumentTest extends TestCase
     {
         $category = ContractCategory::firstOrCreate(['category_name' => 'Service Agreement']);
         $region = ContractRegion::firstOrCreate(['region_name' => 'Luzon']);
-        $status = ContractStatus::firstOrCreate(['status_name' => 'Active']);
+        $approvalStatus = ContractApprovalStatus::firstOrCreate(['status_name' => 'Approved']);
+        $status = ContractStatus::firstOrCreate(['status_name' => 'SBSI Review']);
 
         return Contract::create(array_merge([
             'contract_code' => 'CTR-AMD001',
@@ -74,7 +76,8 @@ class ContractAmendmentDocumentTest extends TestCase
             'serial_number' => 'SN-2026-0041',
             'sbu_number' => 'SBU-001',
             'region_id' => $region->region_id,
-            'status_id' => $status->status_id,
+            'approval_status_id' => $approvalStatus->approval_status_id,
+            'workflow_status_id' => $status->status_id,
             'start_date' => '2026-01-01',
             'end_date' => '2026-12-31',
             'created_by' => 42,
