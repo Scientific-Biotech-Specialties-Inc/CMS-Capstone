@@ -1,7 +1,24 @@
 // @vitest-environment node
-import { webcrypto } from 'node:crypto'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { fetchAuthMinPasswordLength, submitAuthPasswordChange } from '../useAuthPasswordChange'
+
+function toBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer)
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i] ?? 0)
+  }
+  return btoa(binary)
+}
+
+function fromBase64(base64: string): ArrayBuffer {
+  const binary = atob(base64)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i)
+  }
+  return bytes.buffer
+}
 
 describe('useAuthPasswordChange', () => {
   beforeEach(() => {
@@ -21,7 +38,7 @@ describe('useAuthPasswordChange', () => {
   })
 
   it('RSA-OAEP encrypts password fields and sends X-Key-Id and X-Key-Padding headers', async () => {
-    const pair = await webcrypto.subtle.generateKey(
+    const pair = await globalThis.crypto.subtle.generateKey(
       {
         name: 'RSA-OAEP',
         modulusLength: 2048,
@@ -31,8 +48,8 @@ describe('useAuthPasswordChange', () => {
       true,
       ['encrypt', 'decrypt'],
     )
-    const spki = await webcrypto.subtle.exportKey('spki', pair.publicKey)
-    const pem = `-----BEGIN PUBLIC KEY-----\n${Buffer.from(spki).toString('base64')}\n-----END PUBLIC KEY-----`
+    const spki = await globalThis.crypto.subtle.exportKey('spki', pair.publicKey)
+    const pem = `-----BEGIN PUBLIC KEY-----\n${toBase64(spki)}\n-----END PUBLIC KEY-----`
 
     const fetchMock = vi.fn()
       .mockResolvedValueOnce({
@@ -58,15 +75,15 @@ describe('useAuthPasswordChange', () => {
     expect(headers['X-Key-Padding']).toBe('oaep')
 
     const body = JSON.parse(init.body as string)
-    const decCurrent = await webcrypto.subtle.decrypt(
+    const decCurrent = await globalThis.crypto.subtle.decrypt(
       { name: 'RSA-OAEP' },
       pair.privateKey,
-      Buffer.from(body.current_password, 'base64'),
+      fromBase64(body.current_password),
     )
-    const decNext = await webcrypto.subtle.decrypt(
+    const decNext = await globalThis.crypto.subtle.decrypt(
       { name: 'RSA-OAEP' },
       pair.privateKey,
-      Buffer.from(body.new_password, 'base64'),
+      fromBase64(body.new_password),
     )
     expect(new TextDecoder().decode(decCurrent)).toBe('OldPass123!')
     expect(new TextDecoder().decode(decNext)).toBe('NewSecurePass123!')
