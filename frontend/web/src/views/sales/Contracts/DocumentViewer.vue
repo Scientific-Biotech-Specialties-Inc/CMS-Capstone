@@ -190,6 +190,7 @@ async function fetchDocumentMetadata() {
       fileAvailable: d.file_available,
       fileStatus: d.file_status,
       category: d.doc_category ?? undefined,
+      isPrimary: Boolean(d.is_primary),
     }
   } catch {
     // Non-fatal: handled cleanly if document stays null
@@ -198,6 +199,7 @@ async function fetchDocumentMetadata() {
 
 const isContractSigned = computed(() => {
   if (!contract.value) return true
+  if (contract.value.signedDocumentId) return true
   const ws = contract.value.workflowStatus
   if (ws === 'Signed' || ws === 'Notarized PDF') return true
   return Boolean(
@@ -403,11 +405,16 @@ onMounted(async () => {
           contractCode: d.contract_code,
           contractDbId: d.contract_db_id ? Number(d.contract_db_id) : (typeof d.contract_id === 'number' ? d.contract_id : undefined),
           businessPartner: d.bp_name ?? '',
+          workflowStatus: d.workflow_status ?? null,
+          signedDocumentId: d.signed_document_id ?? null,
           docs: (d.documents ?? []).map((doc: any) => ({
             id: doc.document_id || doc._id,
             name: doc.file_name,
             type: doc.file_type,
             size: doc.file_size ?? 0,
+            category: doc.doc_category ?? undefined,
+            isPrimary: Boolean(doc.is_primary),
+            isCurrentDraft: Boolean(doc.is_current_draft),
             fileAvailable: doc.file_available,
             fileStatus: doc.file_status,
           })),

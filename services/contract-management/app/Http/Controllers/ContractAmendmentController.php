@@ -50,6 +50,23 @@ class ContractAmendmentController extends Controller
     }
 
     /**
+     * Determine whether a contract has already been signed or notarized.
+     */
+    private function isContractSigned(Contract $contract): bool
+    {
+        $contract->loadMissing(['workflowStatus', 'documents']);
+        $workflowName = $contract->workflowStatus?->status_name ?? null;
+
+        if (!empty($contract->signed_document_id) || !empty($contract->notarized_document_id) || in_array($workflowName, ['Signed', 'Notarized PDF'], true)) {
+            return true;
+        }
+
+        return $contract->documents->contains(
+            fn ($doc) => in_array($doc->doc_category, ['signed', 'notarized'], true)
+        );
+    }
+
+    /**
      * Append-only document reconciliation for approved amendments.
      * Existing contract documents (especially signed/notarized/drafts) are NEVER unlinked.
      * If the contract is not yet signed and a newly linked PDF replaces an existing unsigned
@@ -78,11 +95,7 @@ class ContractAmendmentController extends Controller
             ->update(['contract_id' => $contract->contract_id]);
 
         // Only allow promoting a replacement draft while the contract is still unsigned
-        $workflowName = $contract->workflowStatus?->status_name ?? null;
-        $isContractSigned = !empty($contract->signed_document_id)
-            || in_array($workflowName, ['Signed', 'Notarized PDF'], true);
-
-        if ($isContractSigned) {
+        if ($this->isContractSigned($contract)) {
             return;
         }
 
@@ -221,9 +234,35 @@ class ContractAmendmentController extends Controller
         $userId = $request->get('auth_id');
         $role   = $request->get('auth_role');
 
-        $targetContract = Contract::findOrFail($incoming['contract_id']);
+        $targetContract = Contract::with(['workflowStatus', 'documents'])->findOrFail($incoming['contract_id']);
         if (in_array($role, ['Sales', 'Employee'], true) && (int) $targetContract->created_by !== (int) $userId) {
             return response()->json(['message' => 'Forbidden.'], 403);
+        }
+
+        // Enforce date immutability on signed contracts
+        if ($this->isContractSigned($targetContract)) {
+            $origStart = $targetContract->start_date?->toDateString();
+            $origEnd = $targetContract->end_date?->toDateString();
+            $newStart = substr((string) $incoming['start_date'], 0, 10);
+            $newEnd = substr((string) $incoming['end_date'], 0, 10);
+
+            $startChanged = $origStart !== null && $newStart !== $origStart;
+            $endChanged = $origEnd !== null && $newEnd !== $origEnd;
+
+            if ($startChanged || $endChanged) {
+                $dateErrors = [];
+                if ($startChanged) {
+                    $dateErrors['start_date'] = ['Start date cannot be modified once the contract is signed.'];
+                }
+                if ($endChanged) {
+                    $dateErrors['end_date'] = ['End date cannot be modified once the contract is signed.'];
+                }
+
+                return response()->json([
+                    'message' => 'Start date and end date cannot be modified on a signed contract.',
+                    'errors'  => $dateErrors,
+                ], 422);
+            }
         }
 
         // Extract document IDs (frontend maps docs as objects with IDs)
@@ -497,6 +536,19 @@ class ContractAmendmentController extends Controller
 
         if ($status === 'Approved') {
             $contract = Contract::with(['category', 'region', 'documents', 'workflowStatus'])->findOrFail($amd->contract_id);
+
+            if ($this->isContractSigned($contract)) {
+                $origStart = $contract->start_date?->toDateString();
+                $origEnd = $contract->end_date?->toDateString();
+                $amdStart = $amd->start_date?->toDateString();
+                $amdEnd = $amd->end_date?->toDateString();
+
+                if (($origStart !== null && $amdStart !== $origStart) || ($origEnd !== null && $amdEnd !== $origEnd)) {
+                    return response()->json([
+                        'message' => 'Cannot approve date changes on a contract that is already signed.',
+                    ], 422);
+                }
+            }
 
             // Fetch user detail for snapshot amended_by
             $users = $this->authService->getUsersBatch([$amd->created_by]);

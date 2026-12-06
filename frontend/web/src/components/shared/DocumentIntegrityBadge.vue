@@ -54,17 +54,22 @@ const showModal = ref(false)
 const copiedField = ref<string | null>(null)
 
 async function verifyDocument() {
-  if (!props.documentId || !authState.token) {
+  const sessionId = typeof localStorage !== 'undefined' ? localStorage.getItem('session_id') : null
+  if (!props.documentId || (!authState.token && !sessionId)) {
     verification.value = null
     return
   }
   loading.value = true
   try {
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+    }
+    if (authState.token) headers.Authorization = `Bearer ${authState.token}`
+    if (sessionId) headers['X-Session-ID'] = sessionId
+
     const res = await fetch(`${apiBase}/documents/${encodeURIComponent(props.documentId)}/verify`, {
-      headers: {
-        Authorization: `Bearer ${authState.token}`,
-        Accept: 'application/json',
-      },
+      headers,
+      credentials: 'same-origin',
     })
     if (res.ok) {
       const json = await res.json()
