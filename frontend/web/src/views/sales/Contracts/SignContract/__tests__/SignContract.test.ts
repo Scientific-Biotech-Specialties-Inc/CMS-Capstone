@@ -1,5 +1,6 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { useAuth } from '@/composables/useAuth'
 import SignerDetailsPanel from '../SignerDetailsPanel.vue'
 import ExecutionActionDialog from '../../ContractDetail/ExecutionActionDialog.vue'
 
@@ -74,6 +75,79 @@ describe('SignerDetailsPanel', () => {
 
     await compactBtn!.trigger('click')
     expect(wrapper.emitted('update:signatureWidth')?.[0]).toEqual([0.10])
+  })
+
+  it('displays the authenticated user full name in the locked input field', () => {
+    const wrapper = mount(SignerDetailsPanel, {
+      props: {
+        signerName: 'Maria Clara Santos',
+        signerEmail: 'maria@sbsi.test',
+        signerRole: 'Sales',
+        signature: null,
+        signatureWidth: 0.20,
+        consent: false,
+        hasPlacement: false,
+        submitting: false,
+        disabled: false,
+        attemptedSubmit: false,
+        error: '',
+      },
+    })
+
+    const nameInput = wrapper.find('input[type="text"]')
+    expect((nameInput.element as HTMLInputElement).value).toBe('Maria Clara Santos')
+    expect(nameInput.attributes('disabled')).toBeDefined()
+    expect(nameInput.attributes('readonly')).toBeDefined()
+  })
+})
+
+describe('useAuth fullName resolution', () => {
+  const { state, fullName } = useAuth()
+  const originalUser = state.user
+
+  afterEach(() => {
+    state.user = originalUser
+  })
+
+  it('builds First Middle Last from nested profile fields', () => {
+    state.user = {
+      id: 1,
+      email: 'maria@sbsi.test',
+      first_name: '',
+      last_name: '',
+      role: 'Sales',
+      permissions: [],
+      profile: {
+        first_name: 'Maria',
+        middle_name: 'Clara',
+        last_name: 'Santos',
+      },
+    }
+    expect(fullName.value).toBe('Maria Clara Santos')
+  })
+
+  it('builds First Last from top-level fields when middle_name is absent', () => {
+    state.user = {
+      id: 2,
+      email: 'juan@sbsi.test',
+      first_name: 'Juan',
+      last_name: 'Dela Cruz',
+      role: 'Manager',
+      permissions: [],
+    }
+    expect(fullName.value).toBe('Juan Dela Cruz')
+  })
+
+  it('returns empty string when profile name fields are missing (does not fall back to email)', () => {
+    state.user = {
+      id: 3,
+      email: 'noname@sbsi.test',
+      first_name: '',
+      last_name: '',
+      role: 'Sales',
+      permissions: [],
+    }
+    expect(fullName.value).toBe('')
   })
 })
 

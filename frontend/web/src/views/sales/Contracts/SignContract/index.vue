@@ -14,7 +14,7 @@ import PdfSignatureWorkspace from './PdfSignatureWorkspace.vue'
 const route = useRoute()
 const router = useRouter()
 const { success, error: toastError } = useToast()
-const { state: authState } = useAuth()
+const { state: authState, fullName, role: authRole } = useAuth()
 const { state: cacheState, fetchContracts, invalidateRequests } = useApiCache()
 
 const contractId = route.params.id as string
@@ -35,9 +35,9 @@ const contract = computed(() => cacheState.contracts?.find(c => String(c.id) ===
 
 const LEGAL_CONSENT_TEXT = 'I confirm my intent to sign this approved draft at the position shown. Legally binding under RA 8792 (Philippine E-Commerce Act).'
 
-const signerName = computed(() => [authState.user?.first_name, authState.user?.last_name].filter(Boolean).join(' ').trim())
+const signerName = computed(() => fullName.value)
 const signerEmail = computed(() => authState.user?.email ?? '')
-const signerRole = computed(() => authState.user?.role ?? '')
+const signerRole = computed(() => authRole.value ?? '')
 const signature = ref<string | null>(null)
 const signatureWidth = ref(0.20)
 const placement = ref<SignaturePlacement | null>(null)
