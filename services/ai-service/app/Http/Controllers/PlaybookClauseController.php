@@ -9,6 +9,7 @@ use App\Models\Embedding;
 use App\Models\PlaybookClause;
 use App\Services\AuthService;
 use App\Services\PlaybookAuditClient;
+use App\Services\RealtimeEventPublisher;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -99,6 +100,8 @@ class PlaybookClauseController extends Controller
             ]
         );
 
+        app(RealtimeEventPublisher::class)->publish('playbook', 'created', (int) $clause->id, null, (int) $request->get('auth_id'));
+
         return response()->json(['data' => $clause], 201);
     }
 
@@ -172,6 +175,8 @@ class PlaybookClauseController extends Controller
                 'password_verified' => true,
             ]
         );
+
+        app(RealtimeEventPublisher::class)->publish('playbook', 'updated', (int) $clause->id, null, (int) $request->get('auth_id'));
 
         return response()->json(['data' => $clause->refresh()]);
     }

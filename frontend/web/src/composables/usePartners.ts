@@ -18,7 +18,8 @@ export function usePartners() {
     region = 'All',
     status = 'All',
     industry = 'All',
-    classTier = 'All'
+    classTier = 'All',
+    sortDir: 'asc' | 'desc' = 'desc',
   ) => {
     loading.value = true
     try {
@@ -44,6 +45,7 @@ export function usePartners() {
       if (type === 'partners' && classTier && classTier !== 'All') {
         url.searchParams.append('class_tier', classTier)
       }
+      url.searchParams.append('sort_dir', sortDir)
 
       const res = await fetch(url.toString(), {
         headers: {

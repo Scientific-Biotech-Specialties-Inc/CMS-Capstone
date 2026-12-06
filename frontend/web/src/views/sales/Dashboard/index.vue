@@ -5,6 +5,7 @@ import { remainingDays } from '@/types/contract'
 import { useAuth } from '@/composables/useAuth'
 import { useToast } from '@/composables/useToast'
 import { useApiCache } from '@/composables/useApiCache'
+import { onDomainSync } from '@/composables/useRealtimeSync'
 import DashboardOverviewTab from './DashboardOverviewTab.vue'
 import OwnDiagnosticTab from '@/components/dashboard/insights/OwnDiagnosticTab.vue'
 import OwnPredictiveTab from '@/components/dashboard/insights/OwnPredictiveTab.vue'
@@ -55,6 +56,10 @@ async function fetchDashboardData() {
 
 onMounted(() => {
   fetchDashboardData()
+})
+
+onDomainSync(['contracts', 'approvals', 'execution', 'amendments'], () => {
+  void fetchDashboard(true, true).catch(() => {})
 })
 
 const withDays = computed(() => contracts.value.map(c => ({ ...c, days: remainingDays(c.endDate) })))

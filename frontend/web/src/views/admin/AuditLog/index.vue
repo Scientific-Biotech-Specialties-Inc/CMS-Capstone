@@ -5,6 +5,8 @@ import { exportToExcel } from '@/utils/excelExport'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
+import { onDomainSync } from '@/composables/useRealtimeSync'
+import type { SortDirection } from '@/utils/contractSort'
 import AuditLogFilters from './AuditLogFilters.vue'
 import AuditLogTable   from './AuditLogTable.vue'
 import { formatAction } from '@/types/auditLog'
@@ -21,6 +23,7 @@ const isFetching = ref(false)
 const searchQuery  = ref('')
 const actionFilter = ref<ActionType | 'All'>('All')
 const dateFilter   = ref('')
+const sortDir      = ref<SortDirection>('desc')
 const currentPage  = ref(1)
 const PAGE_SIZE    = 15
 
@@ -35,6 +38,7 @@ async function fetchAuditLogs() {
     const params = new URLSearchParams()
     params.append('page', currentPage.value.toString())
     params.append('per_page', PAGE_SIZE.toString())
+    params.append('sort_dir', sortDir.value)
 
     if (actionFilter.value !== 'All') {
       params.append('action', actionFilter.value)
@@ -74,6 +78,10 @@ onMounted(() => {
   fetchAuditLogs()
 })
 
+onDomainSync('*', () => {
+  void fetchAuditLogs()
+})
+
 // Debounce search input to avoid spamming the backend API
 let debounceTimeout: any = null
 watch(searchQuery, () => {
@@ -85,7 +93,7 @@ watch(searchQuery, () => {
 })
 
 // Trigger reload on filter updates
-watch([actionFilter, dateFilter], () => {
+watch([actionFilter, dateFilter, sortDir], () => {
   if (currentPage.value === 1) {
     fetchAuditLogs()
   } else {
@@ -175,6 +183,7 @@ async function executeExport() {
       v-model:action-filter="actionFilter"
       v-model:date-filter="dateFilter"
       v-model:search-query="searchQuery"
+      v-model:sort-dir="sortDir"
     />
 
     <AuditLogTable

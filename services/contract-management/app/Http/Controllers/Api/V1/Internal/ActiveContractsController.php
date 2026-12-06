@@ -23,6 +23,7 @@ final class ActiveContractsController extends Controller
 
         $contracts = Contract::active()
             ->with(['category', 'approvalStatus', 'workflowStatus'])
+            ->orderByDesc('created_at')
             ->orderByDesc('contract_id')
             ->get([
                 'contract_id',
@@ -36,6 +37,7 @@ final class ActiveContractsController extends Controller
                 'start_date',
                 'end_date',
                 'contract_value',
+                'created_at',
             ]);
 
         if ($search !== '') {
@@ -59,16 +61,18 @@ final class ActiveContractsController extends Controller
         }
 
         $data = $contracts->take($limit)->values()->map(static fn (Contract $contract): array => [
-            'contract_id'    => $contract->contract_id,
-            'contract_code'  => $contract->contract_code,
-            'client_name'    => $contract->bp_name,
-            'category'       => $contract->category?->category_name,
-            'sbu_number'     => $contract->sbu_number,
-            'item_code'      => $contract->item_code,
-            'contract_value' => $contract->contract_value !== null ? (float) $contract->contract_value : null,
-            'start_date'     => $contract->start_date?->toDateString(),
-            'end_date'       => $contract->end_date?->toDateString(),
-            'status'         => $contract->approvalStatus?->status_name ?? 'Approved',
+            'contract_id'     => $contract->contract_id,
+            'contract_code'   => $contract->contract_code,
+            'client_name'     => $contract->bp_name,
+            'category'        => $contract->category?->category_name,
+            'sbu_number'      => $contract->sbu_number,
+            'item_code'       => $contract->item_code,
+            'contract_value'  => $contract->contract_value !== null ? (float) $contract->contract_value : null,
+            'start_date'      => $contract->start_date?->toDateString(),
+            'end_date'        => $contract->end_date?->toDateString(),
+            'created_at'      => $contract->created_at?->toISOString(),
+            'status'          => $contract->approvalStatus?->status_name ?? 'Approved',
+            'workflow_status' => $contract->workflowStatus?->status_name,
         ]);
 
         return response()->json(['data' => $data]);

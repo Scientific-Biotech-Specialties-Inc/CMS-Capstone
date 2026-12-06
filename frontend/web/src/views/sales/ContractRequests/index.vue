@@ -16,6 +16,8 @@ const { state: authState, hasPermission } = useAuth()
 const router = useRouter()
 
 import { useApiCache } from '@/composables/useApiCache'
+import { onDomainSync } from '@/composables/useRealtimeSync'
+import { sortByCreatedAt, type SortDirection } from '@/utils/contractSort'
 
 const { state: cacheState, fetchRequests: fetchRequestsCached } = useApiCache()
 
@@ -33,9 +35,14 @@ async function fetchRequests() {
 
 onMounted(fetchRequests)
 
+onDomainSync(['contracts', 'approvals'], () => {
+  void fetchRequestsCached(authState.user?.id, true, true).catch(() => {})
+})
+
 const followedUpIds = ref<string[]>([])
 
 const activeFilter = ref<RequestFilterTab>('all')
+const sortDir      = ref<SortDirection>('desc')
 const searchQuery  = ref('')
 const currentPage  = ref(1)
 const itemsPerPage = 15
@@ -58,7 +65,7 @@ const statCardList = computed(() => [
 
 const filtered = computed(() => {
   const q = searchQuery.value.toLowerCase()
-  return requests.value.filter(r => {
+  const list = requests.value.filter(r => {
     const bySearch = !q
       || r.id.toLowerCase().includes(q)
       || r.businessPartner.toLowerCase().includes(q)
@@ -71,9 +78,10 @@ const filtered = computed(() => {
       r.status === 'Rejected'
     return bySearch && byFilter
   })
+  return sortByCreatedAt(list, sortDir.value, r => r.requestDate, r => r.contractDbId)
 })
 
-watch([activeFilter, searchQuery], () => { currentPage.value = 1 })
+watch([activeFilter, sortDir, searchQuery], () => { currentPage.value = 1 })
 
 const paginated = computed(() =>
   filtered.value.slice((currentPage.value - 1) * itemsPerPage, currentPage.value * itemsPerPage)
@@ -135,6 +143,7 @@ function handleFollowUp(id: string) {
       :paginated="paginated"
       :filtered="filtered"
       :active-filter="activeFilter"
+      :sort-dir="sortDir"
       :search-query="searchQuery"
       :current-page="currentPage"
       :items-per-page="itemsPerPage"
@@ -142,6 +151,7 @@ function handleFollowUp(id: string) {
       @open-detail="openDetail"
       @follow-up="handleFollowUp"
       @update:active-filter="activeFilter = $event"
+      @update:sort-dir="sortDir = $event"
       @update:search-query="searchQuery = $event"
       @update:current-page="currentPage = $event"
     />

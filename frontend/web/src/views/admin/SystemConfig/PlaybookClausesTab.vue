@@ -4,6 +4,9 @@ import { BookOpen, History, Pencil, Plus, Search } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/composables/useToast'
 import { usePlaybookClauses } from '@/composables/usePlaybookClauses'
+import { onDomainSync } from '@/composables/useRealtimeSync'
+import SortOrderToggle from '@/components/shared/SortOrderToggle.vue'
+import { sortByCreatedAt, type SortDirection } from '@/utils/contractSort'
 import PlaybookClauseEditDialog from './PlaybookClauseEditDialog.vue'
 import PlaybookClauseHistoryDialog from './PlaybookClauseHistoryDialog.vue'
 import type { PlaybookClause, PlaybookClauseSavePayload } from '@/types/playbook'
@@ -23,6 +26,7 @@ const {
 } = usePlaybookClauses()
 
 const search = ref('')
+const sortDir = ref<SortDirection>('desc')
 const showEditDialog = ref(false)
 const editingClause = ref<PlaybookClause | null>(null)
 const showHistoryDialog = ref(false)
@@ -30,14 +34,16 @@ const historyClause = ref<PlaybookClause | null>(null)
 
 const filteredClauses = computed(() => {
   const q = search.value.trim().toLowerCase()
-  if (!q) return clauses.value
-  return clauses.value.filter(
-    c =>
-      c.clause_code.toLowerCase().includes(q)
-      || c.title.toLowerCase().includes(q)
-      || c.category.toLowerCase().includes(q)
-      || c.standard_text.toLowerCase().includes(q),
-  )
+  const list = !q
+    ? clauses.value
+    : clauses.value.filter(
+        c =>
+          c.clause_code.toLowerCase().includes(q)
+          || c.title.toLowerCase().includes(q)
+          || c.category.toLowerCase().includes(q)
+          || c.standard_text.toLowerCase().includes(q),
+      )
+  return sortByCreatedAt(list, sortDir.value, c => c.updated_at, c => c.id)
 })
 
 function openAdd() {
@@ -76,19 +82,26 @@ async function handleSave(payload: PlaybookClauseSavePayload) {
 }
 
 onMounted(fetchClauses)
+
+onDomainSync(['playbook'], () => {
+  void fetchClauses()
+})
 </script>
 
 <template>
   <div class="space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-4">
-      <div class="relative w-full max-w-sm">
-        <Search class="h-4 w-4 text-slate-400 absolute left-3 top-3" />
-        <input
-          v-model="search"
-          type="text"
-          placeholder="Search clauses by code, category, or text..."
-          class="h-10 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-sm"
-        />
+      <div class="flex flex-wrap items-center gap-2.5 flex-1">
+        <div class="relative w-full max-w-sm">
+          <Search class="h-4 w-4 text-slate-400 absolute left-3 top-3" />
+          <input
+            v-model="search"
+            type="text"
+            placeholder="Search clauses by code, category, or text..."
+            class="h-10 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-sm"
+          />
+        </div>
+        <SortOrderToggle v-model="sortDir" />
       </div>
       <Button class="h-10 bg-brand-navy hover:bg-brand-dark text-white" @click="openAdd">
         <Plus class="h-4 w-4 mr-1.5" /> Add Clause

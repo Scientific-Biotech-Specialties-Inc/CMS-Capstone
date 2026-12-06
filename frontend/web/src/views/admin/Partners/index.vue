@@ -7,6 +7,9 @@ import { Button } from '@/components/ui/button'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
 import { usePartners } from '@/composables/usePartners'
+import { onDomainSync } from '@/composables/useRealtimeSync'
+import SortOrderToggle from '@/components/shared/SortOrderToggle.vue'
+import type { SortDirection } from '@/utils/contractSort'
 import PartnersGrid       from './PartnersGrid.vue'
 import PartnersTable      from './PartnersTable.vue'
 import DeleteConfirmDialog from './DeleteConfirmDialog.vue'
@@ -36,6 +39,7 @@ const search         = ref('')
 const regionFilter   = ref('All')
 const classFilter    = ref('All')
 const statusFilter   = ref('All')
+const sortDir        = ref<SortDirection>('desc')
 const regions        = ['All', 'Luzon', 'Visayas', 'Mindanao']
 const classTiers     = ['All', 'Class A', 'Class B', 'Class C']
 const statusOptions  = ['All', 'Active', 'Inactive', 'Suspended'] as const
@@ -50,21 +54,26 @@ const filtered = computed(() => partners.value)
 const currentPage  = ref(1)
 const itemsPerPage = 15
 
-watch([search, regionFilter, classFilter, statusFilter], () => { currentPage.value = 1 })
+watch([search, regionFilter, classFilter, statusFilter, sortDir], () => { currentPage.value = 1 })
 watch(activeTab, () => {
   search.value         = ''
   regionFilter.value   = 'All'
   classFilter.value    = 'All'
   statusFilter.value   = 'All'
+  sortDir.value        = 'desc'
   currentPage.value    = 1
 })
 
 watch(
-  [activeTab, currentPage, search, regionFilter, classFilter, statusFilter],
-  async ([tab, page, q, region, classTier, status]) => {
-    await fetchPartners(tab, page, itemsPerPage, q, region, status, 'All', classTier)
+  [activeTab, currentPage, search, regionFilter, classFilter, statusFilter, sortDir],
+  async ([tab, page, q, region, classTier, status, dir]) => {
+    await fetchPartners(tab, page, itemsPerPage, q, region, status, 'All', classTier, dir)
   }
 )
+
+onDomainSync(['vendors'], () => {
+  void fetchPartners(activeTab.value, currentPage.value, itemsPerPage, search.value, regionFilter.value, statusFilter.value, 'All', classFilter.value, sortDir.value).catch(() => {})
+})
 
 watch([activeTab, totalItems], () => {
   if (activeTab.value === 'partners') {
@@ -242,6 +251,7 @@ async function executeExport() {
         class="h-9 shrink-0 rounded-lg border border-black/10 bg-white px-3 text-sm text-black focus:border-brand-blue focus:outline-none transition-colors">
         <option v-for="r in regions" :key="r" :value="r">{{ r === 'All' ? 'All Regions' : r }}</option>
       </select>
+      <SortOrderToggle v-model="sortDir" />
     </div>
 
     <template v-if="viewMode === 'card'">

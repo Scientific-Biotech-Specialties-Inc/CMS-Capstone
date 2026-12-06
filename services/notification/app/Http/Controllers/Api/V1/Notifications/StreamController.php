@@ -57,9 +57,23 @@ final class StreamController
                 }
             }
 
-            // Primary path: real-time Redis Pub/Sub push
+            // Primary path: real-time Redis Pub/Sub push (multiplexed notifications + domain_sync)
             $subscribed = $broker->subscribe(
-                onMessage: function (array $payload) use ($matcher, $userRole, $userId, &$seenKeys): void {
+                onMessage: function (array $payload, string $channel = NotificationEventBroker::CHANNEL) use ($matcher, $userRole, $userId, &$seenKeys): void {
+                    if ($channel === NotificationEventBroker::DOMAIN_CHANNEL || (isset($payload['resource']) && !isset($payload['notification_type']))) {
+                        $syncPayload = [
+                            'resource'    => (string) ($payload['resource'] ?? 'system'),
+                            'action'      => (string) ($payload['action'] ?? 'updated'),
+                            'entity_id'   => $payload['entity_id'] ?? null,
+                            'contract_id' => $payload['contract_id'] ?? null,
+                            'actor_id'    => $payload['actor_id'] ?? null,
+                            'timestamp'   => (string) ($payload['timestamp'] ?? now()->toISOString()),
+                        ];
+                        $seqId = isset($payload['seq']) ? 'dom-' . str_replace('.', '', (string) $payload['seq']) : null;
+                        $this->emitEvent('domain_sync', $syncPayload, $seqId);
+                        return;
+                    }
+
                     if (!$matcher->isUserAlertsEnabled($userId)) {
                         return;
                     }
@@ -97,11 +111,28 @@ final class StreamController
             // Automatic fallback when Redis is unavailable (e.g., local test mode)
             if (!$subscribed && !app()->environment('testing')) {
                 $pollCursor = now();
+                $pollDomainSeq = microtime(true);
                 $startedAt = time();
                 $lastHeartbeat = $startedAt;
 
                 while (!connection_aborted() && (time() - $startedAt) < $duration) {
                     sleep(1);
+
+                    foreach ($broker->pullRecentDomainEventsSince($pollDomainSeq) as $domEvent) {
+                        $seqVal = (float) ($domEvent['seq'] ?? 0);
+                        if ($seqVal > $pollDomainSeq) {
+                            $pollDomainSeq = $seqVal;
+                        }
+                        $this->emitEvent('domain_sync', [
+                            'resource'    => (string) ($domEvent['resource'] ?? 'system'),
+                            'action'      => (string) ($domEvent['action'] ?? 'updated'),
+                            'entity_id'   => $domEvent['entity_id'] ?? null,
+                            'contract_id' => $domEvent['contract_id'] ?? null,
+                            'actor_id'    => $domEvent['actor_id'] ?? null,
+                            'timestamp'   => (string) ($domEvent['timestamp'] ?? now()->toISOString()),
+                        ], 'dom-' . str_replace('.', '', (string) $seqVal));
+                        $lastHeartbeat = time();
+                    }
 
                     if ($matcher->isUserAlertsEnabled($userId)) {
                         $fresh = Notification::where('notification_date', '>', $pollCursor)

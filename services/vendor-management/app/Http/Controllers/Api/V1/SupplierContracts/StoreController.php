@@ -9,6 +9,7 @@ use App\Exceptions\ConflictException;
 use App\Http\Requests\AttachContractRequest;
 use App\Http\Resources\VendorContractResource;
 use App\Services\ContractService;
+use App\Services\RealtimeEventPublisher;
 use Illuminate\Http\JsonResponse;
 
 final class StoreController
@@ -32,6 +33,8 @@ final class StoreController
                     $contracts->getContractsByIds([(int) $association->contract_id])->get((int) $association->contract_id)
                 );
             }
+
+            app(RealtimeEventPublisher::class)->publish('vendors', 'linked', $id, (int) $association->contract_id, $attachedBy);
 
             return (new VendorContractResource($association))
                 ->response()

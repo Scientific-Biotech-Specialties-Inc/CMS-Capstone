@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { Coins, LayoutDashboard, Sparkles, TrendingUp } from 'lucide-vue-next'
 import { useAuth } from '@/composables/useAuth'
 import { useApiCache } from '@/composables/useApiCache'
+import { onDomainSync } from '@/composables/useRealtimeSync'
 import { useToast } from '@/composables/useToast'
 import { remainingDays } from '@/types/contract'
 import DashboardOverviewTab from './DashboardOverviewTab.vue'
@@ -106,8 +107,10 @@ function normalizeRole(roleName: string): Role {
   return 'Sales'
 }
 
-async function fetchAdminDashboard() {
-  loading.value = true
+async function fetchAdminDashboard(silent = false) {
+  if (!silent) {
+    loading.value = true
+  }
   const authApiUrl = import.meta.env.VITE_AUTH_API_URL || '/api'
   const contractApiUrl = import.meta.env.VITE_CONTRACT_API_URL || '/api/contract'
   const vendorApiUrl = import.meta.env.VITE_VENDOR_API_URL || '/api/vendor'
@@ -115,7 +118,7 @@ async function fetchAdminDashboard() {
 
   try {
     // 1. Fetch contracts through API cache
-    await fetchDashboard()
+    await fetchDashboard(silent, silent)
 
     // 2. Fetch users list (Admin / Super Admin only; CEO does not hold user-management permission)
     if (canViewUsers.value) {
@@ -212,6 +215,10 @@ async function fetchAdminDashboard() {
 
 onMounted(() => {
   fetchAdminDashboard()
+})
+
+onDomainSync(['contracts', 'approvals', 'execution', 'amendments', 'vendors', 'users'], () => {
+  void fetchAdminDashboard(true)
 })
 </script>
 

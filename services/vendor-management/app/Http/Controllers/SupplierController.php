@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Supplier;
 use App\Services\AuditLogService;
 use App\Services\DuplicateDetectionService;
+use App\Services\RealtimeEventPublisher;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 
@@ -48,8 +49,15 @@ class SupplierController extends Controller
 
         $perPage = max(1, min((int) $request->input('per_page', 15), 100));
 
-        // Newest first so a freshly created supplier always lands on page 1.
-        return response()->json($query->orderByDesc('supplier_id')->paginate($perPage));
+        $sortDir = strtolower((string) $request->query('sort_dir', 'desc')) === 'asc' ? 'asc' : 'desc';
+        if ($sortDir === 'asc') {
+            $query->orderBy('created_at', 'asc')->orderBy('supplier_id', 'asc');
+        } else {
+            // Newest first so a freshly created supplier always lands on page 1.
+            $query->orderByDesc('created_at')->orderByDesc('supplier_id');
+        }
+
+        return response()->json($query->paginate($perPage));
     }
 
     /**
@@ -143,6 +151,8 @@ class SupplierController extends Controller
             \Illuminate\Support\Facades\Log::error("Failed to push supplier notification: " . $e->getMessage());
         }
 
+        app(RealtimeEventPublisher::class)->publish('vendors', 'created', $supplier->supplier_id, null, $userId ? (int) $userId : null);
+
         return response()->json([
             'data' => $supplier,
             'warnings' => $warnings
@@ -235,6 +245,8 @@ class SupplierController extends Controller
             ];
         }
 
+        app(RealtimeEventPublisher::class)->publish('vendors', 'updated', $supplier->supplier_id, null, $userId ? (int) $userId : null);
+
         return response()->json([
             'data' => $supplier,
             'warnings' => $warnings
@@ -258,6 +270,8 @@ class SupplierController extends Controller
         // Audit Log
         $userId = $request->get('auth_id');
         $this->auditLogService->log('deleted', 'Supplier', $id, $userId, $oldData, [], $request->get('auth_department'));
+
+        app(RealtimeEventPublisher::class)->publish('vendors', 'deleted', $id, null, $userId ? (int) $userId : null);
 
         return response()->json(['message' => 'Supplier deleted successfully.']);
     }

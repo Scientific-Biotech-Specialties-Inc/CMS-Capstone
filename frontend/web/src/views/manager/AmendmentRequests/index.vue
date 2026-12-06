@@ -6,6 +6,9 @@ import { Button } from '@/components/ui/button'
 import { useToast } from '@/composables/useToast'
 import { useApiCache } from '@/composables/useApiCache'
 import { useAmendmentStore } from '@/composables/useAmendmentStore'
+import { onDomainSync } from '@/composables/useRealtimeSync'
+import SortOrderToggle from '@/components/shared/SortOrderToggle.vue'
+import { sortByCreatedAt, type SortDirection } from '@/utils/contractSort'
 import type { ContractAmendment } from '@/types/contractAmendment'
 import { amendmentStatusBadge } from '@/types/contractAmendment'
 import TablePagination from '@/components/shared/TablePagination.vue'
@@ -22,6 +25,7 @@ const amendmentStore = useAmendmentStore()
 const router = useRouter()
 
 const activeFilter = ref<'all' | 'pending' | 'approved' | 'rejected'>('pending') // Default to pending for managers
+const sortDir      = ref<SortDirection>('desc')
 const searchQuery  = ref('')
 const currentPage  = ref(1)
 const itemsPerPage = 10
@@ -30,7 +34,7 @@ const loadingContracts = ref(false)
 
 const filtered = computed(() => {
   const q = searchQuery.value.toLowerCase().trim()
-  return amendmentStore.amendments.value.filter(a => {
+  const list = amendmentStore.amendments.value.filter(a => {
     const bySearch = !q
       || a.id.toLowerCase().includes(q)
       || a.contractId.toLowerCase().includes(q)
@@ -45,6 +49,12 @@ const filtered = computed(() => {
       
     return bySearch && byFilter
   })
+  return sortByCreatedAt(
+    list,
+    sortDir.value,
+    a => a.createdAt ?? a.requestDate,
+    a => a.amendmentDbId ?? Number(String(a.id).replace(/\D+/g, '')),
+  )
 })
 
 const paginated = computed(() => {
@@ -80,6 +90,10 @@ onMounted(async () => {
   }
   await amendmentStore.fetchAmendments(true)
 })
+
+onDomainSync(['amendments', 'contracts'], () => {
+  void amendmentStore.fetchAmendments(true)
+})
 </script>
 
 <template>
@@ -103,15 +117,18 @@ onMounted(async () => {
         </button>
       </div>
 
-      <!-- Search Input -->
-      <div class="relative w-full lg:w-64">
-        <Search class="w-3.5 h-3.5 text-black/30 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-        <input 
-          v-model="searchQuery"
-          type="text" 
-          placeholder="Search requests..."
-          class="w-full h-9 rounded-lg border border-black/10 bg-white pl-8.5 pr-3 text-sm placeholder:text-black/25 focus:border-brand-blue focus:outline-none focus:ring-2 focus:ring-brand-blue/15 transition" 
-        />
+      <!-- Sort Order + Search Input -->
+      <div class="flex items-center gap-2.5 flex-wrap">
+        <SortOrderToggle v-model="sortDir" @update:model-value="currentPage = 1" />
+        <div class="relative w-full lg:w-64">
+          <Search class="w-3.5 h-3.5 text-black/30 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input 
+            v-model="searchQuery"
+            type="text" 
+            placeholder="Search requests..."
+            class="w-full h-9 rounded-lg border border-black/10 bg-white pl-8.5 pr-3 text-sm placeholder:text-black/25 focus:border-brand-blue focus:outline-none focus:ring-2 focus:ring-brand-blue/15 transition" 
+          />
+        </div>
       </div>
     </div>
 

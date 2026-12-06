@@ -207,6 +207,8 @@ export function useAnalytics() {
           burnRatePct: c.burn_rate_pct !== null && c.burn_rate_pct !== undefined ? Number(c.burn_rate_pct) : null,
           trueNetMargin: c.true_net_margin !== null && c.true_net_margin !== undefined ? Number(c.true_net_margin) : null,
           marginPct: c.margin_pct !== null && c.margin_pct !== undefined ? Number(c.margin_pct) : null,
+          workflowStatus: c.workflow_status ?? null,
+          createdAt: c.created_at ?? null,
           startDate: c.start_date ?? null,
           endDate: c.end_date ?? null,
         })),
