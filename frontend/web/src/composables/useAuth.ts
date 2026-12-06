@@ -13,14 +13,29 @@ function readStoredAiPermissions(): string[] {
   }
 }
 
+interface UserProfile {
+  first_name?: string
+  middle_name?: string
+  last_name?: string
+  role?: {
+    name?: string
+    nav_group?: string
+    permissions?: unknown[]
+  }
+  permissions?: unknown[]
+}
+
 interface User {
   id: number
   email: string
   first_name: string
+  middle_name?: string
   last_name: string
+  name?: string
   role: string
   permissions: string[]
   department?: string
+  profile?: UserProfile
 }
 
 interface AuthState {
@@ -43,6 +58,15 @@ let inFlightRefresh: Promise<void> | null = null
 export function useAuth() {
   const isAuthenticated = computed(() => !!state.user)
   const user = computed(() => state.user)
+  const fullName = computed(() => {
+    const u = state.user
+    if (!u) return ''
+    const first = u.profile?.first_name?.trim() || u.first_name?.trim() || ''
+    const middle = u.profile?.middle_name?.trim() || u.middle_name?.trim() || ''
+    const last = u.profile?.last_name?.trim() || u.last_name?.trim() || ''
+    const combined = [first, middle, last].filter(Boolean).join(' ')
+    return combined || (u.name?.trim() ?? '')
+  })
   // Safely extract role, handling both direct role property and nested profile.role.name
   const role = computed(() => {
     if (!state.user) return undefined
@@ -290,6 +314,7 @@ export function useAuth() {
     state,
     isAuthenticated,
     user,
+    fullName,
     role,
     navGroup,
     permissions,

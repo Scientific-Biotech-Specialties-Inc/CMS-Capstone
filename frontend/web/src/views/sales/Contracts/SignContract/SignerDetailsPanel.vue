@@ -60,7 +60,7 @@ const sizePresets = [
           :value="signerName"
           type="text"
           maxlength="160"
-          placeholder="Authenticated user full name"
+          placeholder="Account profile name unavailable"
           disabled
           readonly
           aria-readonly="true"
