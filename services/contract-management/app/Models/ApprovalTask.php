@@ -28,6 +28,11 @@ class ApprovalTask extends Model
         'acted_by_user_id',
         'acted_via_delegation',
         'delegation_id',
+        'assigned_override_user_id',
+        'override_reason',
+        'escalated_at',
+        'escalated_by',
+        'escalation_reason',
         'acted_at',
         'comment',
     ];
@@ -35,6 +40,7 @@ class ApprovalTask extends Model
     protected $casts = [
         'acted_via_delegation' => 'boolean',
         'acted_at' => 'datetime',
+        'escalated_at' => 'datetime',
     ];
 
     public function instance(): BelongsTo

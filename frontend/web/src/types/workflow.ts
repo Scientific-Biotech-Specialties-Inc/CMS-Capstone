@@ -70,3 +70,52 @@ export interface WorkflowSavePayload {
   execution_reviewers?: ExecutionReviewers
   steps: WorkflowStep[]
 }
+
+export interface RoleFallbackRule {
+  id: number
+  auth_role_id: number
+  role_name_snapshot: string | null
+  fallback_role_id: number | null
+  fallback_role_name: string | null
+  fallback_user_id: number | null
+  fallback_user_name: string | null
+  is_active: boolean
+  updated_at?: string | null
+}
+
+export interface CoverageUser {
+  id: number
+  email: string
+  first_name: string
+  last_name: string
+  role?: string | null
+  department?: string | null
+}
+
+export interface StuckApprovalTask {
+  task_id: number
+  instance_id: number
+  contract_id: string
+  contract_db_id: number
+  bp_name: string
+  auth_role_id: number
+  role_name: string
+  status: 'pending' | 'on_hold'
+  stuck_reason: 'empty_role' | 'escalated' | 'stale'
+  waiting_hours: number
+  is_stale: boolean
+  assigned_override_user_id: number | null
+  override_reason: string | null
+  escalated_at: string | null
+  escalation_reason: string | null
+  created_at: string | null
+}
+
+export interface ProxyDelegationPayload {
+  role_id: number
+  delegate_user_id: number
+  delegator_user_id?: number | null
+  start_date: string
+  end_date: string
+  reason: string
+}

@@ -20,6 +20,7 @@ import ContractInfoSection        from './ContractInfoSection.vue'
 import ContractDocumentsSection   from './ContractDocumentsSection.vue'
 import ContractExecutionSection   from './ContractExecutionSection.vue'
 import InternalApprovalActions    from './InternalApprovalActions.vue'
+import ApprovalEscalationBar      from './ApprovalEscalationBar.vue'
 import SermsExpenseSummarySection from '@/components/shared/SermsExpenseSummarySection.vue'
 import VersionHistoryDrawer     from './VersionHistoryDrawer.vue'
 import ConfirmationDialog       from '@/components/shared/ConfirmationDialog.vue'
@@ -69,7 +70,7 @@ const savingEdit      = ref(false)
 // `?workflowMock=A..E` scenarios below are a dev-only override for
 // exercising every visual state without seeded engine data — they apply
 // only when the query param is explicitly present.
-const { workflow: liveWorkflow, status: liveTrackerStatus, isEngine, currentStepRoles, myTasks, decide, fetchProgress: fetchWorkflowProgress, retry: retryWorkflow } = useApprovalProgress()
+const { workflow: liveWorkflow, status: liveTrackerStatus, isEngine, currentStepRoles, myTasks, escalatableTasks, decide, fetchProgress: fetchWorkflowProgress, retry: retryWorkflow } = useApprovalProgress()
 const mockExecutionGroups: WorkflowGroup[] = [
   { id: 'eg1', mode: 'sequential', nodes: [{ id: 'en1', title: 'SBSI Review', status: 'completed', actedAt: '2026-09-26T09:00:00Z', subText: 'Confirmed · Reviewers: Manager', delegation: null, roleDeleted: false, roleRenamedFrom: null }] },
   { id: 'eg2', mode: 'sequential', nodes: [{ id: 'en2', title: 'Client Review', status: 'active', actedAt: null, subText: 'In progress · Reviewers: Manager', delegation: null, roleDeleted: false, roleRenamedFrom: null }] },
@@ -1244,6 +1245,13 @@ const activeSnapForDiff = computed(() => {
 
       <InternalApprovalActions v-if="!viewingSnapshotVersion && !isEditing && myTasks.length > 1" :tasks="myTasks"
         :save="(task, outcome, reason) => decide(id, task, outcome, reason)" @changed="refreshExecution" />
+
+      <ApprovalEscalationBar
+        v-if="!viewingSnapshotVersion && !isEditing && isEngine && escalatableTasks.length"
+        :contract-id="id"
+        :tasks="escalatableTasks"
+        @escalated="fetchWorkflowProgress(id)"
+      />
 
       <DocumentIntegrityBadge
         v-if="!viewingSnapshotVersion && !isEditing && signedDocumentId"

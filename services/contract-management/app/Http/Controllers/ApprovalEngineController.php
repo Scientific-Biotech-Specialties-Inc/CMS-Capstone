@@ -95,8 +95,11 @@ class ApprovalEngineController extends Controller
         }
 
         $delegateIds = $instances->flatMap(fn ($i) => $i->tasks)
-            ->filter(fn ($t) => $t->acted_via_delegation && $t->acted_by_user_id)
-            ->map(fn ($t) => (int) $t->acted_by_user_id)
+            ->flatMap(fn ($t) => array_filter([
+                $t->acted_via_delegation ? $t->acted_by_user_id : null,
+                $t->assigned_override_user_id,
+            ]))
+            ->map(fn ($id) => (int) $id)
             ->unique()->values()->all();
         $userNames = [];
         if (!empty($delegateIds)) {
@@ -110,6 +113,9 @@ class ApprovalEngineController extends Controller
         }
 
         $latest = $instances->last();
+        if ($latest && $this->engine->reconcileOnHoldTasks($latest) > 0) {
+            $latest->load('tasks');
+        }
         $actor = (int) $request->get('auth_id');
         $mayAct = $latest->isInProgress() && (!config('services.features.enforce_sod') || (int) $contract->created_by !== $actor);
         $myTasks = $mayAct ? $latest->tasks
@@ -284,19 +290,24 @@ class ApprovalEngineController extends Controller
             && in_array($task->status, ['pending', 'on_hold'], true);
 
         return [
-            'id'                   => $task->id,
-            'step_id'              => $task->step_id,
-            'auth_role_id'         => $task->auth_role_id,
-            'role_name'            => $stepRole?->role_name_snapshot,
-            'role_deleted'         => $deleted,
-            'role_renamed_from'    => $renamedFrom,
-            'delegate_name'        => $delegateName,
-            'is_current'           => (bool) $isCurrent,
-            'status'               => $task->status,
-            'acted_by_user_id'     => $task->acted_by_user_id,
-            'acted_via_delegation' => $task->acted_via_delegation,
-            'acted_at'             => $task->acted_at?->toIso8601String(),
-            'comment'              => $task->comment,
+            'id'                        => $task->id,
+            'step_id'                   => $task->step_id,
+            'auth_role_id'              => $task->auth_role_id,
+            'role_name'                 => $stepRole?->role_name_snapshot,
+            'role_deleted'              => $deleted,
+            'role_renamed_from'         => $renamedFrom,
+            'delegate_name'             => $delegateName,
+            'assigned_override_user_id' => $task->assigned_override_user_id,
+            'assigned_override_name'    => $task->assigned_override_user_id ? ($userNames[(int) $task->assigned_override_user_id] ?? null) : null,
+            'override_reason'           => $task->override_reason,
+            'escalated_at'              => $task->escalated_at?->toIso8601String(),
+            'escalation_reason'         => $task->escalation_reason,
+            'is_current'                => (bool) $isCurrent,
+            'status'                    => $task->status,
+            'acted_by_user_id'          => $task->acted_by_user_id,
+            'acted_via_delegation'      => $task->acted_via_delegation,
+            'acted_at'                  => $task->acted_at?->toIso8601String(),
+            'comment'                   => $task->comment,
         ];
     }
 
