@@ -53,6 +53,7 @@ class Document extends BaseDocument
         'digital_signature',
         'signature_algorithm',
         'digital_signature_meta',
+        'editor_html',
     ];
 
     protected $casts = [
