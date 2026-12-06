@@ -132,6 +132,7 @@ class ContractController extends Controller
                 'file_status'  => $d->file_status,
                 'doc_category' => $d->doc_category,
                 'replaces_document_id' => $d->replaces_document_id,
+                'has_editor_html' => !empty($d->editor_html),
                 'is_current_draft' => !$contract->signed_document_id && (string) $d->getKey() === $contract->execution_draft_id,
                 'is_primary' => (string) $d->getKey() === $contract->signed_document_id,
                 'signer_name' => (string) $d->getKey() === $contract->signed_document_id

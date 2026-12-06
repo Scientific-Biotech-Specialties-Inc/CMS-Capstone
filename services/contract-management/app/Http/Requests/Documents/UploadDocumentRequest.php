@@ -37,6 +37,16 @@ final class UploadDocumentRequest extends FormRequest
                 'integer',
                 'exists:contracts,contract_id',
             ],
+            'editor_html' => [
+                'nullable',
+                'string',
+                'max:2000000',
+            ],
+            'replaces_document_id' => [
+                'nullable',
+                'string',
+                'max:128',
+            ],
         ];
     }
 
@@ -49,7 +59,14 @@ final class UploadDocumentRequest extends FormRequest
         $file = $this->file('file');
         
         $contractId = $this->input('contract_id') !== null ? (int) $this->input('contract_id') : null;
+        $editorHtml = $this->input('editor_html');
+        $replacesDocumentId = $this->input('replaces_document_id');
 
-        return new UploadDocumentPayload($file, $contractId);
+        return new UploadDocumentPayload(
+            $file,
+            $contractId,
+            is_string($editorHtml) && trim($editorHtml) !== '' ? $editorHtml : null,
+            is_string($replacesDocumentId) && trim($replacesDocumentId) !== '' ? trim($replacesDocumentId) : null,
+        );
     }
 }

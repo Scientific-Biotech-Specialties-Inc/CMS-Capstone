@@ -37,6 +37,7 @@ final class DocumentResource extends JsonResource
             'signature_algorithm' => $this->resource->signature_algorithm,
             'digital_signature_meta' => $this->resource->digital_signature_meta,
             'is_signed' => in_array($this->resource->doc_category, ['signed', 'notarized'], true),
+            'has_editor_html' => !empty($this->resource->editor_html),
         ];
     }
 }

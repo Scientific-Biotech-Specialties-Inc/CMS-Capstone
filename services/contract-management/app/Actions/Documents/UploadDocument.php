@@ -27,6 +27,15 @@ final readonly class UploadDocument
      */
     public function handle(UploadDocumentPayload $payload): UploadDocumentResult
     {
+        if ($payload->replacesDocumentId !== null) {
+            $replaced = Document::find($payload->replacesDocumentId);
+            if ($replaced && in_array($replaced->doc_category, ['signed', 'notarized'], true)) {
+                throw ValidationException::withMessages([
+                    'replaces_document_id' => ['Signed or notarized documents cannot be replaced or edited.'],
+                ]);
+            }
+        }
+
         // 1. Generate UUID and store file using default filesystem disk (object storage abstraction)
         $disk = config('filesystems.default', 'local');
         $uuid = (string) \Illuminate\Support\Str::uuid();
@@ -82,6 +91,8 @@ final readonly class UploadDocument
             'digital_signature' => $seal['digital_signature'],
             'signature_algorithm' => $seal['signature_algorithm'],
             'digital_signature_meta' => $seal['digital_signature_meta'],
+            'replaces_document_id' => $payload->replacesDocumentId,
+            'editor_html' => $payload->editorHtml,
         ]);
 
         // 3. Dispatch async ClamAV scan job

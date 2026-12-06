@@ -49,6 +49,67 @@ class ContractAmendmentController extends Controller
         return null;
     }
 
+    /**
+     * Append-only document reconciliation for approved amendments.
+     * Existing contract documents (especially signed/notarized/drafts) are NEVER unlinked.
+     * If the contract is not yet signed and a newly linked PDF replaces an existing unsigned
+     * draft/document, promote it to the current execution draft while keeping the old draft in history.
+     */
+    private function reconcileAmendmentDocuments(Contract $contract, array $amendmentDocIds): void
+    {
+        $docIds = array_values(array_unique(array_filter(array_map('strval', $amendmentDocIds))));
+        if (empty($docIds)) {
+            return;
+        }
+
+        $linkableDocs = \App\Models\Document::whereIn('_id', $docIds)
+            ->where(function ($q) use ($contract) {
+                $q->whereNull('contract_id')
+                  ->orWhere('contract_id', $contract->contract_id);
+            })
+            ->get();
+
+        if ($linkableDocs->isEmpty()) {
+            return;
+        }
+
+        $linkableDocIds = $linkableDocs->map(fn ($doc) => (string) $doc->getKey())->all();
+        \App\Models\Document::whereIn('_id', $linkableDocIds)
+            ->update(['contract_id' => $contract->contract_id]);
+
+        // Only allow promoting a replacement draft while the contract is still unsigned
+        $workflowName = $contract->workflowStatus?->workflow_status_name ?? null;
+        $isContractSigned = !empty($contract->signed_document_id)
+            || in_array($workflowName, ['Signed', 'Notarized PDF'], true);
+
+        if ($isContractSigned) {
+            return;
+        }
+
+        $replacementCandidate = $linkableDocs
+            ->filter(fn ($doc) => !empty($doc->replaces_document_id) && strtolower((string) $doc->file_type) === 'pdf')
+            ->last();
+
+        if (!$replacementCandidate) {
+            return;
+        }
+
+        $replacedDoc = \App\Models\Document::find($replacementCandidate->replaces_document_id);
+        if ($replacedDoc && in_array($replacedDoc->doc_category, ['signed', 'notarized'], true)) {
+            return;
+        }
+
+        // Ensure the superseded draft keeps doc_category='draft' so it moves into Previous Drafts
+        if ($replacedDoc && empty($replacedDoc->doc_category)) {
+            $replacedDoc->update(['doc_category' => 'draft']);
+        }
+
+        $replacementCandidate->update(['doc_category' => 'draft']);
+        $contract->update([
+            'execution_draft_id' => (string) $replacementCandidate->getKey(),
+        ]);
+    }
+
     private function formatAmendment(ContractAmendment $amd): array
     {
         $docs = [];
@@ -246,7 +307,7 @@ class ContractAmendmentController extends Controller
 
         // ── Auto-approval for Manager/Admin ───────────────────────────────────
         if ($isManagerRole) {
-            $contract = Contract::with(['category', 'region', 'documents'])->findOrFail($amd->contract_id);
+            $contract = Contract::with(['category', 'region', 'documents', 'workflowStatus'])->findOrFail($amd->contract_id);
 
             // 1. Snapshot the current contract state BEFORE applying changes
             $docsMap = $contract->documents->map(fn ($d) => [
@@ -296,35 +357,8 @@ class ContractAmendmentController extends Controller
                 'end_date'      => $amd->end_date,
             ]);
 
-            // 4. Reconcile document mappings:
-            //    - Collect which IDs are currently on the contract
-            //    - Unlink any that were removed in this amendment
-            //    - Link any kept or newly added documents
-            $existingDocIds = $contract->documents
-                ->reject(fn ($d) => $contract->execution_required && ($d->doc_category || (string) $d->getKey() === $contract->execution_draft_id))
-                ->map(fn ($d) => (string)($d->document_id ?? $d->_id))
-                ->toArray();
-            $amendmentDocIds = array_map('strval', $amd->document_ids ?? []);
-
-            $removedDocIds = array_diff($existingDocIds, $amendmentDocIds);
-            if (!empty($removedDocIds)) {
-                \App\Models\Document::whereIn('_id', array_values($removedDocIds))
-                    ->update(['contract_id' => null]);
-            }
-            if (!empty($amendmentDocIds)) {
-                $linkableDocIds = \App\Models\Document::whereIn('_id', $amendmentDocIds)
-                    ->where(function ($q) use ($contract) {
-                        $q->whereNull('contract_id')
-                          ->orWhere('contract_id', $contract->contract_id);
-                    })
-                    ->get()
-                    ->map(fn ($doc) => (string) $doc->getKey())
-                    ->all();
-                if (!empty($linkableDocIds)) {
-                    \App\Models\Document::whereIn('_id', $linkableDocIds)
-                        ->update(['contract_id' => $contract->contract_id]);
-                }
-            }
+            // 4. Append-only document reconciliation (existing docs are never unlinked)
+            $this->reconcileAmendmentDocuments($contract, $amd->document_ids ?? []);
 
             // Audit Log – approval
             $this->auditLogService->log(
@@ -462,7 +496,7 @@ class ContractAmendmentController extends Controller
         }
 
         if ($status === 'Approved') {
-            $contract = Contract::with(['category', 'region', 'documents'])->findOrFail($amd->contract_id);
+            $contract = Contract::with(['category', 'region', 'documents', 'workflowStatus'])->findOrFail($amd->contract_id);
 
             // Fetch user detail for snapshot amended_by
             $users = $this->authService->getUsersBatch([$amd->created_by]);
@@ -520,35 +554,8 @@ class ContractAmendmentController extends Controller
                 'end_date'      => $amd->end_date,
             ]);
 
-            // 4. Reconcile document mappings:
-            //    - Collect which IDs are currently on the contract
-            //    - Unlink any that were removed in this amendment
-            //    - Link any kept or newly added documents
-            $existingDocIds = $contract->documents
-                ->reject(fn ($d) => $contract->execution_required && ($d->doc_category || (string) $d->getKey() === $contract->execution_draft_id))
-                ->map(fn ($d) => (string)($d->document_id ?? $d->_id))
-                ->toArray();
-            $amendmentDocIds = array_map('strval', $amd->document_ids ?? []);
-
-            $removedDocIds = array_diff($existingDocIds, $amendmentDocIds);
-            if (!empty($removedDocIds)) {
-                \App\Models\Document::whereIn('_id', array_values($removedDocIds))
-                    ->update(['contract_id' => null]);
-            }
-            if (!empty($amendmentDocIds)) {
-                $linkableDocIds = \App\Models\Document::whereIn('_id', $amendmentDocIds)
-                    ->where(function ($q) use ($contract) {
-                        $q->whereNull('contract_id')
-                          ->orWhere('contract_id', $contract->contract_id);
-                    })
-                    ->get()
-                    ->map(fn ($doc) => (string) $doc->getKey())
-                    ->all();
-                if (!empty($linkableDocIds)) {
-                    \App\Models\Document::whereIn('_id', $linkableDocIds)
-                        ->update(['contract_id' => $contract->contract_id]);
-                }
-            }
+            // 4. Append-only document reconciliation (existing docs are never unlinked)
+            $this->reconcileAmendmentDocuments($contract, $amd->document_ids ?? []);
 
             // 5. Update Amendment status
             $amd->update([
