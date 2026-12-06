@@ -58,9 +58,11 @@ function finish() {
   const pixels = pad.getContext('2d')?.getImageData(0, 0, pad.width, pad.height).data
   if (!pixels) return
   let left = pad.width, top = pad.height, right = -1, bottom = -1
+  let inkPixels = 0
   for (let y = 0; y < pad.height; y++) {
     for (let x = 0; x < pad.width; x++) {
       if (!pixels[(y * pad.width + x) * 4 + 3]) continue
+      inkPixels++
       left = Math.min(left, x)
       top = Math.min(top, y)
       right = Math.max(right, x)
@@ -68,9 +70,17 @@ function finish() {
     }
   }
   if (right < left) return
+  const width = right - left + 1
+  const height = bottom - top + 1
+  if (inkPixels < 150 || width < 24 || height < 10) {
+    error.value = 'Please draw a complete signature rather than a single dot or tap.'
+    emit('change', null)
+    return
+  }
+  error.value = ''
   const crop = document.createElement('canvas')
-  crop.width = right - left + 1
-  crop.height = bottom - top + 1
+  crop.width = width
+  crop.height = height
   crop.getContext('2d')?.drawImage(pad, left, top, crop.width, crop.height, 0, 0, crop.width, crop.height)
   emit('change', crop.toDataURL('image/png'))
 }
@@ -84,7 +94,19 @@ async function upload(file?: File) {
     return
   }
   try {
+    const header = new Uint8Array(await file.slice(0, 4).arrayBuffer())
+    const isPng = header[0] === 0x89 && header[1] === 0x50 && header[2] === 0x4e && header[3] === 0x47
+    const isJpeg = header[0] === 0xff && header[1] === 0xd8 && header[2] === 0xff
+    if (!isPng && !isJpeg) {
+      error.value = 'Invalid image file. Upload a genuine PNG or JPG signature.'
+      return
+    }
     const bitmap = await createImageBitmap(file)
+    if (bitmap.width < 30 || bitmap.height < 15) {
+      bitmap.close()
+      error.value = 'Signature image is too small. Upload a clearer signature image.'
+      return
+    }
     const preview = document.createElement('canvas')
     const scale = Math.min(1, 900 / bitmap.width, 300 / bitmap.height)
     preview.width = Math.max(1, Math.round(bitmap.width * scale))

@@ -263,6 +263,14 @@ async function createPdfBlob(): Promise<Blob> {
     format,
   })
 
+  pdf.setProperties({
+    title: docTitle.value || 'Contract Document',
+    subject: 'SBSI Contract Management System Generated Document',
+    author: authState.user?.name || 'SBSI CMS User',
+    keywords: `SBSI-CMS, Generated-Document, CreatedAt:${new Date().toISOString()}`,
+    creator: 'SBSI Contract Management System',
+  })
+
   const pageWidth = isLandscape
     ? (format === 'a4' ? 842 : format === 'legal' ? 1008 : 792)
     : (format === 'a4' ? 595 : format === 'legal' ? 612 : 612)

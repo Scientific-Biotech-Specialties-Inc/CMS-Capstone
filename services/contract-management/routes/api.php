@@ -43,6 +43,14 @@ Route::middleware(['auth.internal'])->group(function () {
         Route::post('/integrations/v1/prs/products/pull', [\App\Http\Controllers\Api\V1\PrsIntegrationController::class, 'pullProducts']);
     });
 
+    Route::middleware('role:Admin,Super Admin')->prefix('/admin/backups')->group(function () {
+        Route::get('/', [\App\Http\Controllers\DatabaseBackupController::class, 'index']);
+        Route::put('/settings', [\App\Http\Controllers\DatabaseBackupController::class, 'updateSettings']);
+        Route::post('/run', [\App\Http\Controllers\DatabaseBackupController::class, 'runNow']);
+        Route::get('/{id}/download', [\App\Http\Controllers\DatabaseBackupController::class, 'download']);
+        Route::delete('/{id}', [\App\Http\Controllers\DatabaseBackupController::class, 'destroy']);
+    });
+
     Route::get('/lookups/{type}', [LookupController::class, 'show']);
 
     Route::get('/me/ai-permissions', [\App\Http\Controllers\RoleAiPermissionController::class, 'me']);
@@ -105,6 +113,8 @@ Route::middleware(['auth.internal'])->group(function () {
     Route::get('/documents/{id}', [\App\Http\Controllers\Api\V1\Documents\DownloadController::class, 'metadata'])
         ->middleware('permission:cms.contracts.view');
     Route::get('/documents/{id}/file', [\App\Http\Controllers\Api\V1\Documents\DownloadController::class, 'show'])
+        ->middleware('permission:cms.contracts.view');
+    Route::get('/documents/{id}/verify', [\App\Http\Controllers\Api\V1\Documents\DownloadController::class, 'verify'])
         ->middleware('permission:cms.contracts.view');
     Route::get('/documents/{id}/presigned-url', [\App\Http\Controllers\Api\V1\Documents\DownloadController::class, 'presignedUrl'])
         ->middleware('permission:cms.contracts.view');

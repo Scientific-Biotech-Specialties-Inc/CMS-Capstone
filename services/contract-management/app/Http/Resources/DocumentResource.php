@@ -32,6 +32,11 @@ final class DocumentResource extends JsonResource
             'doc_category' => $this->resource->doc_category,
             'signature_method' => $this->resource->signature_method,
             'replaces_document_id' => $this->resource->replaces_document_id,
+            'content_sha256' => $this->resource->content_sha256,
+            'digital_signature' => $this->resource->digital_signature,
+            'signature_algorithm' => $this->resource->signature_algorithm,
+            'digital_signature_meta' => $this->resource->digital_signature_meta,
+            'is_signed' => in_array($this->resource->doc_category, ['signed', 'notarized'], true),
         ];
     }
 }

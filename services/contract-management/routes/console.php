@@ -3,6 +3,7 @@
 use App\Console\Commands\CheckExpiringContracts;
 use App\Console\Commands\CheckHighRiskApprovalSla;
 use App\Console\Commands\PruneAuditLogs;
+use App\Console\Commands\RunDatabaseBackup;
 use App\Console\Commands\SyncPrsProductsCommand;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -23,4 +24,7 @@ Schedule::command(PruneAuditLogs::class)->dailyAt('00:00');
 
 // Hourly pull fallback for PRS product catalog webhook sync
 Schedule::command(SyncPrsProductsCommand::class)->hourly()->withoutOverlapping();
+
+// Automated Monthly Full + Daily Differential database backups & retention cleanup
+Schedule::command(RunDatabaseBackup::class, ['--type=auto'])->everyFifteenMinutes();
 

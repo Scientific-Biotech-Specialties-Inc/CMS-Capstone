@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { ClipboardCheck, Loader2, UploadCloud, AlertCircle, ArrowRight, FileText, ExternalLink, Eye, EyeOff } from 'lucide-vue-next'
+import { ClipboardCheck, Loader2, UploadCloud, AlertCircle, ArrowRight, FileText, ExternalLink } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useToast } from '@/composables/useToast'
@@ -42,38 +42,89 @@ const needsReason = computed(() => ['return', 'pause', 'resume'].includes(props.
 const uploadForm = computed(() => needsFile.value)
 const isReviewAction = computed(() => props.action === 'confirm' || props.action === 'return')
 
-const reviewDocumentId = computed(() => {
-  if (!isReviewAction.value) return null
-  const pending = props.execution.pending
-  return pending?.review_document_id
-    || pending?.document_id
-    || pending?.draft_document_id
-    || props.execution.draft_document_id
-    || null
-})
+interface ReviewDocumentItem {
+  id: string
+  name: string
+  badge: string
+  badgeClass: string
+  subtext: string
+  url: string
+}
 
-const reviewDocumentLabel = computed(() => {
-  const pending = props.execution.pending
-  if (pending?.document_category === 'notarized' || pending?.stage === 'Signed') return 'Notarized PDF'
-  if (pending?.document_category === 'signed' || pending?.stage === 'For Signing') return 'Signed PDF'
-  return 'Draft PDF'
-})
-
-const reviewDocumentName = computed(() =>
-  props.execution.pending?.document_name || `${reviewDocumentLabel.value}.pdf`
-)
-
-const reviewDocumentSize = computed(() => {
-  const bytes = props.execution.pending?.document_size
+function formatBytes(bytes?: number | null): string {
   if (!bytes || bytes <= 0) return ''
   return bytes >= 1024 * 1024
     ? `${(bytes / (1024 * 1024)).toFixed(2)} MB`
     : `${Math.max(1, Math.round(bytes / 1024))} KB`
-})
+}
 
-const reviewDocumentUrl = computed(() => {
-  if (!reviewDocumentId.value) return ''
-  return router.resolve(`/${portal.value}/contracts/${props.contractId}/documents/${reviewDocumentId.value}`).href
+function resolveDocumentUrl(documentId: string): string {
+  return router.resolve(`/${portal.value}/contracts/${props.contractId}/documents/${documentId}`).href
+}
+
+const reviewDocuments = computed<ReviewDocumentItem[]>(() => {
+  if (!isReviewAction.value) return []
+
+  const pending = props.execution.pending
+  const unsignedId = pending?.draft_document_id || props.execution.draft_document_id || null
+  const submittedId = pending?.review_document_id || pending?.document_id || null
+  const hasDistinctSubmitted = Boolean(submittedId && submittedId !== unsignedId)
+
+  const items: ReviewDocumentItem[] = []
+  const seen = new Set<string>()
+  const submittedSize = formatBytes(pending?.document_size)
+  const submittedMeta = [
+    submittedSize,
+    pending?.submitted_by_name ? `Submitted by ${pending.submitted_by_name}` : 'Ready for review before decision',
+  ].filter(Boolean).join(' · ')
+
+  if (submittedId && hasDistinctSubmitted) {
+    const isNotarized = pending?.document_category === 'notarized' || pending?.stage === 'Signed'
+    const badge = isNotarized ? 'Notarized Version' : 'Signed Version'
+    items.push({
+      id: submittedId,
+      name: pending?.document_name || `${badge}.pdf`,
+      badge,
+      badgeClass: isNotarized
+        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+        : 'bg-blue-50 text-brand-navy border-blue-200',
+      subtext: submittedMeta,
+      url: resolveDocumentUrl(submittedId),
+    })
+    seen.add(submittedId)
+
+    // When reviewing a notarized PDF, also surface the confirmed signed PDF if present in history
+    if (isNotarized) {
+      const signedEvent = props.execution.history.find(
+        event => event.stage === 'For Signing' && event.state === 'confirmed' && event.document_id && !seen.has(event.document_id)
+      )
+      if (signedEvent?.document_id) {
+        items.push({
+          id: signedEvent.document_id,
+          name: signedEvent.document_name || 'Signed Contract.pdf',
+          badge: 'Signed Version',
+          badgeClass: 'bg-blue-50 text-brand-navy border-blue-200',
+          subtext: 'Confirmed signed contract',
+          url: resolveDocumentUrl(signedEvent.document_id),
+        })
+        seen.add(signedEvent.document_id)
+      }
+    }
+  }
+
+  if (unsignedId && !seen.has(unsignedId)) {
+    items.push({
+      id: unsignedId,
+      name: hasDistinctSubmitted ? 'Unsigned Contract Draft' : (pending?.document_name || 'Unsigned Contract Draft'),
+      badge: 'Unsigned Version',
+      badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+      subtext: hasDistinctSubmitted ? 'Approved draft before signing' : submittedMeta,
+      url: resolveDocumentUrl(unsignedId),
+    })
+    seen.add(unsignedId)
+  }
+
+  return items
 })
 
 const fileLabel = computed(() => {
@@ -223,70 +274,45 @@ async function confirm() {
       </DialogHeader>
 
       <form class="space-y-6 mt-6" @submit.prevent="handleContinue">
-        <!-- Submitted Document Review Card for Confirm / Return -->
+        <!-- Submitted & Unsigned Document Review Card for Confirm / Return -->
         <div
-          v-if="isReviewAction && reviewDocumentId"
-          class="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3"
+          v-if="isReviewAction && reviewDocuments.length"
+          class="rounded-xl border border-slate-200 bg-slate-50/70 divide-y divide-slate-200"
         >
-          <div class="flex flex-wrap items-center justify-between gap-2">
+          <div
+            v-for="doc in reviewDocuments"
+            :key="doc.id"
+            class="flex flex-wrap items-center justify-between gap-2 p-4"
+          >
             <div class="flex items-center gap-2.5 min-w-0">
               <span class="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-white border border-slate-200 text-brand-navy">
                 <FileText class="size-4" />
               </span>
               <div class="min-w-0">
                 <div class="flex items-center gap-2 flex-wrap">
-                  <p class="text-xs font-semibold text-slate-800 truncate max-w-[220px]">{{ reviewDocumentName }}</p>
-                  <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-brand-navy border border-blue-200">
-                    {{ reviewDocumentLabel }}
+                  <p class="text-xs font-semibold text-slate-800 truncate max-w-[200px]">{{ doc.name }}</p>
+                  <span
+                    class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border"
+                    :class="doc.badgeClass"
+                  >
+                    {{ doc.badge }}
                   </span>
                 </div>
-                <p class="text-[11px] text-slate-500 font-montserrat">
-                  <span v-if="reviewDocumentSize">{{ reviewDocumentSize }} · </span>
-                  <span v-if="execution.pending?.submitted_by_name">Submitted by {{ execution.pending.submitted_by_name }}</span>
-                  <span v-else>Ready for review before decision</span>
+                <p class="text-[11px] text-slate-500 font-montserrat mt-0.5">
+                  {{ doc.subtext }}
                 </p>
               </div>
             </div>
 
-            <div class="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                class="h-8 px-2.5 text-xs bg-white"
-                @click="togglePreview"
-              >
-                <EyeOff v-if="showInlinePreview" class="size-3.5" />
-                <Eye v-else class="size-3.5" />
-                {{ showInlinePreview ? 'Hide Preview' : 'Preview Here' }}
-              </Button>
-              <a
-                :href="reviewDocumentUrl"
-                target="_blank"
-                rel="noopener"
-                class="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-semibold text-brand-navy hover:border-brand-blue transition-colors"
-              >
-                <span>Full Viewer</span>
-                <ExternalLink class="size-3 opacity-70" />
-              </a>
-            </div>
-          </div>
-
-          <div v-if="showInlinePreview" class="rounded-lg border border-slate-200 bg-white overflow-hidden">
-            <div v-if="loadingPreview" class="h-64 p-4 space-y-3" role="status" aria-label="Loading PDF preview">
-              <div class="h-6 w-1/3 animate-pulse rounded bg-slate-100" />
-              <div class="h-44 w-full animate-pulse rounded bg-slate-100" />
-            </div>
-            <div v-else-if="previewError" role="alert" class="p-4 flex items-center justify-between gap-3 text-xs text-red-700 bg-red-50">
-              <span>{{ previewError }}</span>
-              <Button type="button" variant="outline" size="sm" @click="togglePreview(); togglePreview()">Retry</Button>
-            </div>
-            <iframe
-              v-else-if="previewBlobUrl"
-              :src="previewBlobUrl"
-              title="Execution submission document preview"
-              class="w-full h-80 border-0"
-            />
+            <a
+              :href="doc.url"
+              target="_blank"
+              rel="noopener"
+              class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-semibold text-brand-navy hover:border-brand-blue transition-colors"
+            >
+              <span>Full Viewer</span>
+              <ExternalLink class="size-3 opacity-70" />
+            </a>
           </div>
         </div>
 

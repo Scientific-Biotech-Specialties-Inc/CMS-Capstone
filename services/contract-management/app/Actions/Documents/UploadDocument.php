@@ -8,6 +8,7 @@ use App\Models\Document;
 use App\Payloads\Documents\UploadDocumentPayload;
 use App\Payloads\Documents\UploadDocumentResult;
 use App\Services\AuditLogService;
+use App\Services\DocumentIntegrityService;
 use App\Jobs\ScanUploadedDocument;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -15,7 +16,8 @@ use Illuminate\Validation\ValidationException;
 final readonly class UploadDocument
 {
     public function __construct(
-        private AuditLogService $auditLogService
+        private AuditLogService $auditLogService,
+        private DocumentIntegrityService $integrityService,
     ) {}
 
     /**
@@ -51,6 +53,18 @@ final readonly class UploadDocument
         $url = Storage::disk($disk)->url($path);
 
         $uploadedBy = request()->get('auth_id');
+        $uploadedAt = now();
+
+        $seal = $this->integrityService->signFilePath($payload->file->getRealPath(), [
+            'uuid' => $uuid,
+            'contract_id' => $payload->contractId,
+            'doc_category' => 'upload',
+            'signed_by' => $uploadedBy,
+            'signed_by_name' => request()->get('auth_name'),
+            'signed_by_email' => request()->get('auth_email'),
+            'signed_by_role' => request()->get('auth_role'),
+            'signed_at' => $uploadedAt->toISOString(),
+        ]);
 
         // 2. Store metadata record in MongoDB
         $document = Document::create([
@@ -62,8 +76,12 @@ final readonly class UploadDocument
             'file_type' => $extension,
             'file_size' => $payload->file->getSize(),
             'uploaded_by' => $uploadedBy,
-            'uploaded_at' => now(),
+            'uploaded_at' => $uploadedAt,
             'scan_status' => 'pending',
+            'content_sha256' => $seal['content_sha256'],
+            'digital_signature' => $seal['digital_signature'],
+            'signature_algorithm' => $seal['signature_algorithm'],
+            'digital_signature_meta' => $seal['digital_signature_meta'],
         ]);
 
         // 3. Dispatch async ClamAV scan job

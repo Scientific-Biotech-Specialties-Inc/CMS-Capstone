@@ -8,7 +8,7 @@ use App\Actions\Contracts\ApplyExecutionAction;
 use App\Http\Controllers\Controller;
 use App\Models\Contract;
 use App\Models\Document;
-use App\Policies\ContractExecutionPolicy;
+use App\Services\DocumentIntegrityService;
 use App\Services\MalwareScannerService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -18,8 +18,7 @@ final class DownloadController extends Controller
 {
     public function __construct(
         private readonly MalwareScannerService $scanner,
-        private readonly ApplyExecutionAction $execution,
-        private readonly ContractExecutionPolicy $executionPolicy,
+        private readonly DocumentIntegrityService $integrity,
     ) {}
 
     /**
@@ -123,6 +122,22 @@ final class DownloadController extends Controller
         }
 
         return Storage::disk($disk)->response($document->file_path, $document->file_name);
+    }
+
+    /**
+     * Verify document cryptographic integrity (SHA-256 + HMAC-SHA256 digital signature seal).
+     */
+    public function verify(Request $request, string $id): JsonResponse
+    {
+        $document = Document::findOrFail($id);
+
+        if ($denied = $this->forbidUnlessOwned($request, $document)) {
+            return $denied;
+        }
+
+        return response()->json([
+            'data' => $this->integrity->verify($document),
+        ]);
     }
 
     /**

@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, FileSignature, AlertCircle } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/composables/useToast'
+import { useAuth } from '@/composables/useAuth'
 import { useApiCache } from '@/composables/useApiCache'
 import { ExecutionSubmitError, useContractExecution } from '@/composables/useContractExecution'
 import { signDraftPdf, type SignaturePlacement } from '../ContractDetail/signDraftPdf'
@@ -13,6 +14,7 @@ import PdfSignatureWorkspace from './PdfSignatureWorkspace.vue'
 const route = useRoute()
 const router = useRouter()
 const { success, error: toastError } = useToast()
+const { state: authState } = useAuth()
 const { state: cacheState, fetchContracts, invalidateRequests } = useApiCache()
 
 const contractId = route.params.id as string
@@ -31,7 +33,11 @@ const loadingPdf = ref(true)
 const draftLoadError = ref('')
 const contract = computed(() => cacheState.contracts?.find(c => String(c.id) === String(contractId)))
 
-const signerName = ref('')
+const LEGAL_CONSENT_TEXT = 'I confirm my intent to sign this approved draft at the position shown. Legally binding under RA 8792 (Philippine E-Commerce Act).'
+
+const signerName = ref(authState.user?.name ?? '')
+const signerEmail = computed(() => authState.user?.email ?? '')
+const signerRole = computed(() => authState.user?.role ?? '')
 const signature = ref<string | null>(null)
 const signatureWidth = ref(0.20)
 const placement = ref<SignaturePlacement | null>(null)
@@ -87,7 +93,14 @@ async function handleSubmit() {
 
   submitting.value = true
   try {
-    const signedFile = await signDraftPdf(draftBytes.value, signature.value, placement.value)
+    const signedFile = await signDraftPdf(draftBytes.value, signature.value, placement.value, {
+      contractCode: contract.value?.contractCode ?? contractId,
+      contractTitle: contract.value?.businessPartner,
+      signerName: signerName.value.trim(),
+      signerEmail: signerEmail.value || undefined,
+      signerRole: signerRole.value || undefined,
+      consentText: LEGAL_CONSENT_TEXT,
+    })
     const body = new FormData()
     body.set('action', 'submit')
     body.set('operation_id', operationId.value)
@@ -101,6 +114,8 @@ async function handleSubmit() {
     body.set('signature_x', String(placement.value.x))
     body.set('signature_y', String(placement.value.y))
     body.set('signature_width', String(signatureWidth.value))
+    body.set('consent_accepted', '1')
+    body.set('consent_text', LEGAL_CONSENT_TEXT)
     body.set('file', signedFile)
 
     await submit(body)
@@ -162,6 +177,8 @@ async function handleSubmit() {
       <SignerDetailsPanel
         class="min-w-0 lg:col-span-5"
         :signer-name="signerName"
+        :signer-email="signerEmail"
+        :signer-role="signerRole"
         :signature="signature"
         :signature-width="signatureWidth"
         :consent="consent"
