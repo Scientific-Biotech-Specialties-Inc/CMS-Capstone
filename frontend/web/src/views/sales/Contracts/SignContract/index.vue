@@ -15,7 +15,7 @@ const route = useRoute()
 const router = useRouter()
 const { success, error: toastError } = useToast()
 const { state: authState, fullName, role: authRole } = useAuth()
-const { state: cacheState, fetchContracts, invalidateRequests } = useApiCache()
+const { state: cacheState, fetchContracts, invalidateContracts, invalidateRequests } = useApiCache()
 
 const contractId = route.params.id as string
 const portal = computed(() => {
@@ -119,6 +119,7 @@ async function handleSubmit() {
     body.set('file', signedFile)
 
     await submit(body)
+    invalidateContracts()
     invalidateRequests()
     success('Contract signed successfully and submitted for review')
     router.push(backUrl.value)

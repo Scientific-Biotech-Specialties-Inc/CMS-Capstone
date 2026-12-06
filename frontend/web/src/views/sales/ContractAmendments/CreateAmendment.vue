@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { reactive, computed, ref, onMounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { ArrowLeft, Loader2, RefreshCw } from 'lucide-vue-next'
+import { ArrowLeft, Loader2, Lock, RefreshCw } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
@@ -69,10 +69,15 @@ const newDocs = ref<UploadedDoc[]>([])
 const contract = ref<any | null>(null)
 const loadingContract = ref(true)
 
+const toDateInput = (val?: string | null) => (val ? String(val).slice(0, 10) : '')
+
 const isContractSigned = computed(() => {
   const ws = contract.value?.workflowStatus
   return ws === 'Signed' || ws === 'Notarized PDF' || existingDocs.value.some(d => d.category === 'signed' || d.category === 'notarized' || d.isPrimary)
 })
+
+const originalStartDate = computed(() => toDateInput(contract.value?.startDate))
+const originalEndDate = computed(() => toDateInput(contract.value?.endDate))
 
 interface FormState {
   businessPartner: string
@@ -193,8 +198,8 @@ async function confirmSubmit() {
       serialNo:        form.serialNo,
       sbuNumber:       form.sbuNumber,
       region:          form.region as ContractRegion,
-      startDate:       form.startDate,
-      endDate:         form.endDate,
+      startDate:       isContractSigned.value ? originalStartDate.value : form.startDate,
+      endDate:         isContractSigned.value ? originalEndDate.value : form.endDate,
       docs:            [...newDocs.value],
     }
 
@@ -206,7 +211,8 @@ async function confirmSubmit() {
     // Redirect back to the contract detail page
     router.push(`${rolePrefix.value}/contracts/${id}`)
   } catch (err) {
-    error('Submission failed', 'Could not create amendment request.')
+    const msg = err instanceof Error && err.message ? err.message : 'Could not create amendment request.'
+    error('Submission failed', msg)
   } finally {
     loading.value = false
   }
@@ -237,21 +243,18 @@ watch([() => ({ ...form }), newDocs], () => {
 }, { deep: true })
 
 onMounted(async () => {
-  let c = (cacheState.contracts || []).find(item => item.id === id)
-  if (!c) {
-    loadingContract.value = true
-    try {
-      // Managers and Admins can see all contracts; Sales can only see their own
-      const isPrivileged = route.path.startsWith('/manager') || route.path.startsWith('/admin')
-      const userId = isPrivileged ? undefined : authState.user?.id
-      await fetchContracts(userId)
-      c = (cacheState.contracts || []).find(item => item.id === id)
-    } catch (e) {
-      console.error(e)
-    } finally {
-      loadingContract.value = false
-    }
-  } else {
+  loadingContract.value = true
+  let c: any = null
+  try {
+    // Always fetch fresh contract state so signed status and documents are never stale
+    const isPrivileged = route.path.startsWith('/manager') || route.path.startsWith('/admin')
+    const userId = isPrivileged ? undefined : authState.user?.id
+    await fetchContracts(userId, true)
+    c = (cacheState.contracts || []).find(item => item.id === id)
+  } catch (e) {
+    console.error(e)
+    c = (cacheState.contracts || []).find(item => item.id === id)
+  } finally {
     loadingContract.value = false
   }
 
@@ -265,7 +268,6 @@ onMounted(async () => {
     contract.value = c
     existingDocs.value = [...(c.docs || [])]
 
-    const toDateInput = (val?: string | null) => (val ? String(val).slice(0, 10) : '')
     const restored = restoreAmendmentDraft(id)
     if (restored) {
       Object.assign(form, {
@@ -291,6 +293,12 @@ onMounted(async () => {
         reason:          '',
       })
       newDocs.value = []
+    }
+
+    // Re-pin dates to original contract values when signed so stale drafts cannot bypass the lock
+    if (isContractSigned.value) {
+      form.startDate = originalStartDate.value
+      form.endDate = originalEndDate.value
     }
   } else {
     error('Error', 'Contract details could not be loaded.')
@@ -475,34 +483,60 @@ onMounted(async () => {
 
           <!-- Start Date -->
           <div class="flex flex-col gap-1.5">
-            <label class="text-xs font-semibold text-black/55">Start Date <span class="text-red-500">*</span></label>
+            <div class="flex items-center justify-between gap-2">
+              <label class="text-xs font-semibold text-black/55">Start Date <span class="text-red-500">*</span></label>
+              <span v-if="isContractSigned" class="inline-flex items-center gap-1 text-[10px] font-medium text-slate-500">
+                <Lock class="w-3 h-3 text-slate-400" />
+                Locked
+              </span>
+            </div>
             <input
               v-model="form.startDate"
               @blur="touched.startDate = true"
               type="date"
+              :disabled="isContractSigned"
+              :readonly="isContractSigned"
+              :aria-readonly="isContractSigned ? 'true' : undefined"
               class="h-9 rounded-lg border px-3 text-sm focus:outline-none focus:ring-2 transition"
-              :class="errors.startDate
-                ? 'border-red-400 focus:border-red-400 focus:ring-red-200/50'
-                : 'border-black/12 focus:border-brand-blue focus:ring-brand-blue/15'"
+              :class="isContractSigned
+                ? 'border-slate-200 bg-slate-50 text-slate-500 cursor-not-allowed'
+                : errors.startDate
+                  ? 'border-red-400 focus:border-red-400 focus:ring-red-200/50'
+                  : 'border-black/12 focus:border-brand-blue focus:ring-brand-blue/15'"
             />
             <p v-if="errors.startDate" class="text-xs text-red-500">{{ errors.startDate }}</p>
           </div>
 
           <!-- End Date -->
           <div class="flex flex-col gap-1.5">
-            <label class="text-xs font-semibold text-black/55">End Date <span class="text-red-500">*</span></label>
+            <div class="flex items-center justify-between gap-2">
+              <label class="text-xs font-semibold text-black/55">End Date <span class="text-red-500">*</span></label>
+              <span v-if="isContractSigned" class="inline-flex items-center gap-1 text-[10px] font-medium text-slate-500">
+                <Lock class="w-3 h-3 text-slate-400" />
+                Locked
+              </span>
+            </div>
             <input
               v-model="form.endDate"
               @blur="touched.endDate = true"
               type="date"
+              :disabled="isContractSigned"
+              :readonly="isContractSigned"
+              :aria-readonly="isContractSigned ? 'true' : undefined"
               class="h-9 rounded-lg border px-3 text-sm focus:outline-none focus:ring-2 transition"
-              :class="errors.endDate
-                ? 'border-red-400 focus:border-red-400 focus:ring-red-200/50'
-                : 'border-black/12 focus:border-brand-blue focus:ring-brand-blue/15'"
+              :class="isContractSigned
+                ? 'border-slate-200 bg-slate-50 text-slate-500 cursor-not-allowed'
+                : errors.endDate
+                  ? 'border-red-400 focus:border-red-400 focus:ring-red-200/50'
+                  : 'border-black/12 focus:border-brand-blue focus:ring-brand-blue/15'"
             />
             <p v-if="errors.endDate" class="text-xs text-red-500">{{ errors.endDate }}</p>
           </div>
         </div>
+        <p v-if="isContractSigned" class="mt-3 flex items-center gap-1.5 text-xs text-slate-500 font-montserrat">
+          <Lock class="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          Start and end dates are locked because this contract is already signed.
+        </p>
       </div>
 
       <!-- Section: Existing Contract Documents (Read-Only / Append-Only) -->
