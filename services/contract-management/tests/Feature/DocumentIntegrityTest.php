@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Models\Contract;
+use App\Models\ContractApprovalStatus;
 use App\Models\Document;
 use App\Services\DocumentIntegrityService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -71,7 +72,15 @@ final class DocumentIntegrityTest extends TestCase
         ]);
 
         // Simulate ContractAmendmentController linking the pre-uploaded document to a contract
-        $document->update(['contract_id' => 99]);
+        $approvedId = ContractApprovalStatus::firstOrCreate(['status_name' => 'Approved'])->approval_status_id;
+        $contract = Contract::create([
+            'contract_code' => 'CTR-LINK-01',
+            'bp_name' => 'Linked Partner Inc.',
+            'approval_status_id' => $approvedId,
+            'created_by' => 42,
+            'end_date' => now()->addYear(),
+        ]);
+        $document->update(['contract_id' => $contract->contract_id]);
         $document->refresh();
 
         $result = $service->verify($document);
@@ -87,9 +96,11 @@ final class DocumentIntegrityTest extends TestCase
 
     public function test_signed_contract_blocks_direct_update_and_delete(): void
     {
+        $approvedId = ContractApprovalStatus::firstOrCreate(['status_name' => 'Approved'])->approval_status_id;
         $contract = Contract::create([
             'contract_code' => 'CTR-LOCK-01',
             'bp_name' => 'Locked Partner Inc.',
+            'approval_status_id' => $approvedId,
             'created_by' => 42,
             'signed_document_id' => 'signed-doc-123',
             'end_date' => now()->addYear(),

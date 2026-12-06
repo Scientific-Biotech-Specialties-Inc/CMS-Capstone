@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ClipboardCheck, Loader2, UploadCloud, AlertCircle, ArrowRight, FileText, ExternalLink } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
@@ -29,11 +29,6 @@ const submitting = ref(false)
 const attemptedSubmit = ref(false)
 const error = ref('')
 const operationId = crypto.randomUUID()
-
-const showInlinePreview = ref(false)
-const loadingPreview = ref(false)
-const previewError = ref('')
-const previewBlobUrl = ref('')
 
 const signing = computed(() => props.action === 'submit' && props.execution.stage === 'For Signing')
 const needsFile = computed(() => props.action === 'revise' || (props.action === 'submit' && props.execution.stage === 'Signed') || (signing.value && signingMethod.value === 'scanned_upload'))
@@ -162,32 +157,6 @@ const description = computed(() => {
   }
 })
 
-async function togglePreview() {
-  if (showInlinePreview.value) {
-    showInlinePreview.value = false
-    return
-  }
-  showInlinePreview.value = true
-  if (previewBlobUrl.value || !reviewDocumentId.value) return
-
-  loadingPreview.value = true
-  previewError.value = ''
-  try {
-    const bytes = await props.loadDraft(reviewDocumentId.value)
-    previewBlobUrl.value = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }))
-  } catch (err) {
-    previewError.value = err instanceof Error ? err.message : 'Unable to load PDF preview right now.'
-  } finally {
-    loadingPreview.value = false
-  }
-}
-
-onUnmounted(() => {
-  if (previewBlobUrl.value) {
-    URL.revokeObjectURL(previewBlobUrl.value)
-  }
-})
-
 function selectFile(value: File | null) {
   error.value = ''
   file.value = null
@@ -260,8 +229,7 @@ async function confirm() {
 <template>
   <Dialog :open="true" @update:open="open => { if (!open && !submitting) emit('close') }">
     <DialogContent
-      class="max-h-[90dvh] w-[calc(100%_-_2rem)] overflow-y-auto rounded-2xl border-0 p-6 shadow-2xl sm:p-8 font-poppins"
-      :class="showInlinePreview ? 'max-w-3xl' : 'max-w-lg'"
+      class="max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-lg overflow-y-auto rounded-2xl border-0 p-6 shadow-2xl sm:p-8 font-poppins"
     >
       <DialogHeader :class="uploadForm ? 'text-left border-b border-slate-100 pb-5 mb-5' : 'items-center text-center pb-2'">
         <span class="inline-flex size-12 items-center justify-center rounded-full bg-brand-blue/10 text-brand-navy mb-3">

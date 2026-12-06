@@ -8,6 +8,7 @@ use App\Actions\Contracts\ApplyExecutionAction;
 use App\Http\Controllers\Controller;
 use App\Models\Contract;
 use App\Models\Document;
+use App\Policies\ContractExecutionPolicy;
 use App\Services\DocumentIntegrityService;
 use App\Services\MalwareScannerService;
 use Illuminate\Http\JsonResponse;
@@ -18,6 +19,8 @@ final class DownloadController extends Controller
 {
     public function __construct(
         private readonly MalwareScannerService $scanner,
+        private readonly ApplyExecutionAction $execution,
+        private readonly ContractExecutionPolicy $executionPolicy,
         private readonly DocumentIntegrityService $integrity,
     ) {}
 
