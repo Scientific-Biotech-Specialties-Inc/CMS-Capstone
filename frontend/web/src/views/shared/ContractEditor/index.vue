@@ -14,6 +14,7 @@ import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
 import { useApiCache } from '@/composables/useApiCache'
 import { useCreateContractDraft, type HeaderFooterConfig } from '@/composables/useCreateContractDraft'
+import { useAmendmentDraft } from '@/composables/useAmendmentDraft'
 import { useQuillEditor } from '@/composables/useQuillEditor'
 import { useContractGenerator } from '@/composables/useContractGenerator'
 import { useDocumentUpload } from '@/composables/useDocumentUpload'
@@ -30,6 +31,7 @@ const { success, error: toastError } = useToast()
 const { state: authState } = useAuth()
 const { invalidateContracts } = useApiCache()
 const { draft, setGeneratedDoc, attachDoc, clearDraft } = useCreateContractDraft()
+const { attachAmendmentDoc } = useAmendmentDraft()
 const { isGenerating, generate } = useContractGenerator()
 const { uploadFile } = useDocumentUpload()
 const {
@@ -484,12 +486,22 @@ async function handleAttachToContract() {
       type: 'pdf',
       previewUrl: URL.createObjectURL(blob),
       uploadStatus: 'uploading',
+      replacesDocumentId: draft.replacesDocumentId ?? null,
+      replacesDocumentName: draft.replacesDocumentName ?? null,
+      hasEditorHtml: true,
     }
 
     try {
-      await uploadFile(newDoc, (patch) => {
-        Object.assign(newDoc, patch)
-      })
+      await uploadFile(
+        newDoc,
+        (patch) => {
+          Object.assign(newDoc, patch)
+        },
+        {
+          editorHtml: html,
+          replacesDocumentId: draft.amendmentMode ? draft.replacesDocumentId : null,
+        },
+      )
     } catch (uploadErr) {
       console.warn('Backend document upload skipped or failed, persisting locally in draft:', uploadErr)
     }
@@ -499,15 +511,32 @@ async function handleAttachToContract() {
       newDoc.uploadStatus = 'success'
     }
 
+    const targetContractId = draft.targetContractId
+    const returnPath = draft.returnPath
+    const returnEditMode = draft.returnEditMode
+    const isAmendmentMode = Boolean(draft.amendmentMode)
+
+    if (isAmendmentMode && targetContractId) {
+      if (!newDoc.id) {
+        toastError('Upload Failed', newDoc.errorMessage || 'Could not upload the revised PDF for this amendment.')
+        return
+      }
+      attachAmendmentDoc(targetContractId, newDoc)
+      clearDraft()
+      success('Document Attached to Amendment', 'Your revised document has been added to the amendment draft.')
+
+      document.body.style.pointerEvents = 'auto'
+      document.body.style.overflow = ''
+
+      router.push(returnPath || `/${draft.role || 'sales'}/contracts/${targetContractId}/amend`)
+      return
+    }
+
     attachDoc(newDoc)
     setGeneratedDoc({
       title: docTitle.value,
       html,
     })
-
-    const targetContractId = draft.targetContractId
-    const returnPath = draft.returnPath
-    const returnEditMode = draft.returnEditMode
 
     if (targetContractId && !returnEditMode) {
       if (!newDoc.id) {
@@ -930,7 +959,9 @@ onMounted(() => {
         >
           <Loader2 v-if="isAttaching" class="w-3.5 h-3.5 animate-spin" />
           <FileCheck2 v-else class="w-3.5 h-3.5" />
-          {{ isAttaching ? 'Attaching & Saving...' : 'Attach & Save Contract' }}
+          {{ isAttaching
+            ? (draft.amendmentMode ? 'Saving to Amendment...' : 'Attaching & Saving...')
+            : (draft.amendmentMode ? 'Attach to Amendment' : 'Attach & Save Contract') }}
         </Button>
       </div>
     </header>

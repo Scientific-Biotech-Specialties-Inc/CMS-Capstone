@@ -15,6 +15,9 @@ export interface UploadedDoc {
   isCurrentDraft?: boolean
   isPrimary?: boolean
   signerName?: string | null
+  replacesDocumentId?: string | null
+  replacesDocumentName?: string | null
+  hasEditorHtml?: boolean
 }
 export type ContractRegion = 'Luzon' | 'Visayas' | 'Mindanao'
 export type FilterTab = 'all' | 'draft' | ContractLifecycleStatus

@@ -52,6 +52,9 @@ export interface Draft {
   targetContractDbId?: number
   returnPath?: string
   returnEditMode?: boolean
+  amendmentMode?: boolean
+  replacesDocumentId?: string | null
+  replacesDocumentName?: string | null
 }
 
 // Module-level singleton
@@ -81,6 +84,9 @@ const draft = reactive<Draft>({
   targetContractDbId: undefined,
   returnPath: undefined,
   returnEditMode: false,
+  amendmentMode: false,
+  replacesDocumentId: null,
+  replacesDocumentName: null,
   headerFooter: {
     headerLeft: 'CONFIDENTIAL CONTRACT AGREEMENT',
     headerRight: 'SBSI CRMS',
@@ -97,6 +103,9 @@ export interface SaveDraftTarget {
   targetContractDbId?: number
   returnPath?: string
   returnEditMode?: boolean
+  amendmentMode?: boolean
+  replacesDocumentId?: string | null
+  replacesDocumentName?: string | null
 }
 
 export function useCreateContractDraft() {
@@ -111,6 +120,9 @@ export function useCreateContractDraft() {
     draft.targetContractDbId = target?.targetContractDbId
     draft.returnPath = target?.returnPath
     draft.returnEditMode = target?.returnEditMode ?? false
+    draft.amendmentMode = target?.amendmentMode ?? false
+    draft.replacesDocumentId = target?.replacesDocumentId ?? null
+    draft.replacesDocumentName = target?.replacesDocumentName ?? null
     draft.active = true
   }
 
@@ -145,6 +157,9 @@ export function useCreateContractDraft() {
     draft.targetContractDbId = undefined
     draft.returnPath = undefined
     draft.returnEditMode = false
+    draft.amendmentMode = false
+    draft.replacesDocumentId = null
+    draft.replacesDocumentName = null
     Object.keys(draft.form).forEach(k => {
       if (k === 'equipmentItems') {
         draft.form.equipmentItems = [emptyEquipmentRow()]

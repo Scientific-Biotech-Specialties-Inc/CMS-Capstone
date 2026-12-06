@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { reactive, computed, ref, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { ArrowLeft, Loader2 } from 'lucide-vue-next'
+import { ArrowLeft, Loader2, RefreshCw } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
 import { useApiCache } from '@/composables/useApiCache'
 import { useAmendmentStore } from '@/composables/useAmendmentStore'
+import { useAmendmentDraft } from '@/composables/useAmendmentDraft'
 import DocumentUpload from '../Contracts/DocumentUpload.vue'
+import ExistingContractDocs from './ExistingContractDocs.vue'
 import type { ContractRegion, UploadedDoc } from '@/types/contract'
 import ConfirmationDialog from '@/components/shared/ConfirmationDialog.vue'
 
@@ -17,6 +19,7 @@ const { success, error } = useToast()
 const { state: authState } = useAuth()
 const { state: cacheState, fetchContracts } = useApiCache()
 const amendmentStore = useAmendmentStore()
+const { saveAmendmentDraft, restoreAmendmentDraft, clearAmendmentDraft } = useAmendmentDraft()
 
 const id = route.params.id as string
 
@@ -29,9 +32,15 @@ const rolePrefix = computed(() => {
 
 const loading = ref(false)
 const showConfirm = ref(false)
-const contractDocs = ref<UploadedDoc[]>([])
+const existingDocs = ref<UploadedDoc[]>([])
+const newDocs = ref<UploadedDoc[]>([])
 const contract = ref<any | null>(null)
 const loadingContract = ref(true)
+
+const isContractSigned = computed(() => {
+  const ws = contract.value?.workflowStatus
+  return ws === 'Signed' || ws === 'Notarized PDF' || existingDocs.value.some(d => d.category === 'signed' || d.category === 'notarized' || d.isPrimary)
+})
 
 interface FormState {
   businessPartner: string
@@ -131,7 +140,7 @@ function isValid() {
 }
 
 const isUploadingOrScanFailed = computed(() => {
-  return contractDocs.value.some(d => d.uploadStatus === 'uploading' || d.uploadStatus === 'scanning' || d.uploadStatus === 'error')
+  return newDocs.value.some(d => d.uploadStatus === 'uploading' || d.uploadStatus === 'scanning' || d.uploadStatus === 'error')
 })
 
 function handleSubmit() {
@@ -154,10 +163,11 @@ async function confirmSubmit() {
       region:          form.region as ContractRegion,
       startDate:       form.startDate,
       endDate:         form.endDate,
-      docs:            [...contractDocs.value]
+      docs:            [...newDocs.value],
     }
 
     await amendmentStore.createAmendment(contract.value, payload, form.reason)
+    clearAmendmentDraft()
 
     success('Amendment Submitted', 'Contract amendment request has been sent for review.')
     // Redirect back to the contract detail page
@@ -169,10 +179,22 @@ async function confirmSubmit() {
   }
 }
 
+function handleCancel() {
+  clearAmendmentDraft()
+  router.push(`${rolePrefix.value}/contracts/${id}`)
+}
+
 function handlePreviewDoc(doc: UploadedDoc) {
   if (!doc.id) return
+  saveAmendmentDraft(id, { ...form }, newDocs.value)
   const role = route.path.startsWith('/admin') ? 'admin' : route.path.startsWith('/manager') ? 'manager' : 'sales'
   router.push(`/${role}/contracts/${id}/documents/${doc.id}?from=amend&docName=${encodeURIComponent(doc.name)}&docSize=${doc.size}&docType=${doc.type}&role=${role}`)
+}
+
+function replacedDocName(doc: UploadedDoc): string {
+  if (doc.replacesDocumentName) return doc.replacesDocumentName
+  if (!doc.replacesDocumentId) return ''
+  return existingDocs.value.find(d => d.id === doc.replacesDocumentId)?.name || 'previous document'
 }
 
 onMounted(async () => {
@@ -201,19 +223,32 @@ onMounted(async () => {
       return
     }
     contract.value = c
-    Object.assign(form, {
-      businessPartner: c.businessPartner,
-      category:        c.category,
-      itemCode:        c.itemCode,
-      description:     c.description,
-      serialNo:        c.serialNo,
-      sbuNumber:       c.sbuNumber || '',
-      region:          c.region,
-      startDate:       c.startDate,
-      endDate:         c.endDate,
-      reason:          '',
-    })
-    contractDocs.value = [...(c.docs || [])]
+    existingDocs.value = [...(c.docs || [])]
+
+    const toDateInput = (val?: string | null) => (val ? String(val).slice(0, 10) : '')
+    const restored = restoreAmendmentDraft(id)
+    if (restored) {
+      Object.assign(form, {
+        ...restored.form,
+        startDate: toDateInput(restored.form.startDate),
+        endDate:   toDateInput(restored.form.endDate),
+      })
+      newDocs.value = [...restored.newDocs]
+    } else {
+      Object.assign(form, {
+        businessPartner: c.businessPartner,
+        category:        c.category,
+        itemCode:        c.itemCode,
+        description:     c.description,
+        serialNo:        c.serialNo,
+        sbuNumber:       c.sbuNumber || '',
+        region:          c.region,
+        startDate:       toDateInput(c.startDate),
+        endDate:         toDateInput(c.endDate),
+        reason:          '',
+      })
+      newDocs.value = []
+    }
   } else {
     error('Error', 'Contract details could not be loaded.')
     router.push(`${rolePrefix.value}/contracts`)
@@ -225,7 +260,7 @@ onMounted(async () => {
   <div class="p-8 space-y-6">
     <!-- Header -->
     <div class="flex items-center gap-4">
-      <button @click="router.push(`${rolePrefix}/contracts/${id}`)"
+      <button @click="handleCancel"
         class="flex items-center justify-center w-9 h-9 rounded-lg border border-black/10 bg-white hover:bg-black/4 text-black/50 hover:text-black transition shrink-0">
         <ArrowLeft class="w-4 h-4" />
       </button>
@@ -427,16 +462,39 @@ onMounted(async () => {
         </div>
       </div>
 
-      <!-- Section: Documents -->
+      <!-- Section: Existing Contract Documents (Read-Only / Append-Only) -->
+      <div class="px-6 py-5 border-b border-black/6 bg-slate-50/40">
+        <ExistingContractDocs
+          :docs="existingDocs"
+          :is-contract-signed="isContractSigned"
+          @preview="handlePreviewDoc"
+        />
+      </div>
+
+      <!-- Section: New Amendment Documents -->
       <div class="px-6 py-5 border-b border-black/6">
-        <h2 class="text-xs font-semibold text-black/40 uppercase tracking-widest mb-1">New Documents (Optional)</h2>
-        <p class="text-xs text-black/35 mb-4">Upload replacement or supporting documents. Accepted formats: PDF, DOCX · Max 10 MB per file.</p>
-        <DocumentUpload v-model="contractDocs" :onPreview="handlePreviewDoc" :hide-success-badge="true" />
+        <h2 class="text-xs font-semibold text-black/45 uppercase tracking-widest mb-1">New Amendment Documents (Optional)</h2>
+        <p class="text-xs text-black/40 font-montserrat mb-4">
+          Upload supporting addenda or revised documents. Existing contract files remain intact in the audit trail. Accepted formats: PDF, DOCX · Max 10 MB per file.
+        </p>
+
+        <div v-if="newDocs.some(d => d.replacesDocumentId)" class="mb-4 flex flex-wrap gap-2">
+          <span
+            v-for="doc in newDocs.filter(d => d.replacesDocumentId)"
+            :key="doc.id || doc.name"
+            class="inline-flex items-center gap-1.5 rounded-full border border-[#2E85D8]/25 bg-[#2E85D8]/8 px-3 py-1 text-xs font-medium text-[#252578]"
+          >
+            <RefreshCw class="w-3 h-3 text-[#2E85D8]" />
+            <span><strong>{{ doc.name }}</strong> will replace <strong>{{ replacedDocName(doc) }}</strong> upon approval</span>
+          </span>
+        </div>
+
+        <DocumentUpload v-model="newDocs" :onPreview="handlePreviewDoc" :hide-success-badge="true" />
       </div>
 
       <!-- Footer -->
       <div class="px-6 py-4 flex items-center justify-end gap-3 bg-black/[0.005]">
-        <Button variant="outline" @click="router.push(`/sales/contracts/${id}`)"
+        <Button variant="outline" @click="handleCancel"
           class="h-9 px-5 text-sm border-black/15 text-black/60 hover:text-black">
           Cancel
         </Button>

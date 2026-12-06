@@ -192,6 +192,8 @@ function mapApiContract(d: any, currentUserId: number | null, firstName?: string
       isCurrentDraft: doc.is_current_draft,
       isPrimary: doc.is_primary,
       signerName: doc.signer_name,
+      replacesDocumentId: doc.replaces_document_id ?? null,
+      hasEditorHtml: Boolean(doc.has_editor_html),
     })),
     prsActivityId: d.prs_activity_id ? Number(d.prs_activity_id) : undefined,
     sourceSystem: d.source_system ?? null,
