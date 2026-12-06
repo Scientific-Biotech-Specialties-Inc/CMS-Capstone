@@ -48,12 +48,17 @@ class Document extends BaseDocument
         'signature_method',
         'replaces_document_id',
         'signature_evidence',
+        'content_sha256',
+        'digital_signature',
+        'signature_algorithm',
+        'digital_signature_meta',
     ];
 
     protected $casts = [
         'file_path' => EncryptedCast::class,
         'uploaded_at' => 'datetime',
         'signature_evidence' => 'array',
+        'digital_signature_meta' => 'array',
     ];
 
     public function contract()
