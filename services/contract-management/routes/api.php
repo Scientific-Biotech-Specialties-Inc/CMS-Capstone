@@ -41,6 +41,14 @@ Route::middleware(['auth.internal'])->group(function () {
         Route::post('/integrations/v1/prs/products/pull', [\App\Http\Controllers\Api\V1\PrsIntegrationController::class, 'pullProducts']);
     });
 
+    Route::middleware('role:Admin,Super Admin')->prefix('/admin/backups')->group(function () {
+        Route::get('/', [\App\Http\Controllers\DatabaseBackupController::class, 'index']);
+        Route::put('/settings', [\App\Http\Controllers\DatabaseBackupController::class, 'updateSettings']);
+        Route::post('/run', [\App\Http\Controllers\DatabaseBackupController::class, 'runNow']);
+        Route::get('/{id}/download', [\App\Http\Controllers\DatabaseBackupController::class, 'download']);
+        Route::delete('/{id}', [\App\Http\Controllers\DatabaseBackupController::class, 'destroy']);
+    });
+
     Route::get('/lookups/{type}', [LookupController::class, 'show']);
     
     Route::get('/dashboard',           [ContractController::class, 'dashboardSummary']);
