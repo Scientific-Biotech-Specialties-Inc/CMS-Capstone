@@ -266,7 +266,7 @@ async function createPdfBlob(): Promise<Blob> {
   pdf.setProperties({
     title: docTitle.value || 'Contract Document',
     subject: 'SBSI Contract Management System Generated Document',
-    author: authState.user?.name || 'SBSI CMS User',
+    author: [authState.user?.first_name, authState.user?.last_name].filter(Boolean).join(' ') || 'SBSI CMS User',
     keywords: `SBSI-CMS, Generated-Document, CreatedAt:${new Date().toISOString()}`,
     creator: 'SBSI Contract Management System',
   })

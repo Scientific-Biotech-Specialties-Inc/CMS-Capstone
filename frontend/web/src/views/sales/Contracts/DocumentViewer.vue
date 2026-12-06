@@ -6,7 +6,7 @@ import { useApiCache } from '@/composables/useApiCache'
 import { useAuth } from '@/composables/useAuth'
 import { setBreadcrumbTitle } from '@/composables/useBreadcrumbs'
 import DocumentIntegrityBadge from '@/components/shared/DocumentIntegrityBadge.vue'
-import VuePdfEmbed from 'vue-pdf-embed'
+import VuePdfEmbed from '@/lib/pdfViewer'
 import mammoth from 'mammoth'
 import DOMPurify from 'dompurify'
 

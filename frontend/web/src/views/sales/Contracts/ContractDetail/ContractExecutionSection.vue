@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ExternalLink, FileText, GitBranch } from 'lucide-vue-next'
+import { ChevronDown, Clock, ExternalLink, FileText, GitBranch } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import type { ExecutionAction, ExecutionEvent, ExecutionState } from '@/composables/useContractExecution'
 
@@ -27,18 +27,6 @@ const lastReturn = computed(() => {
 })
 const reviewerRoles = computed(() => new Intl.ListFormat(undefined, { type: 'disjunction' })
   .format(props.state?.pending?.reviewer_roles ?? []))
-const pendingReviewDocumentId = computed(() => {
-  const pending = props.state?.pending
-  if (!pending) return null
-  return pending.review_document_id || pending.document_id || pending.draft_document_id || props.state?.draft_document_id || null
-})
-const pendingReviewLabel = computed(() => {
-  const pending = props.state?.pending
-  if (!pending) return 'Review Document'
-  if (pending.document_category === 'notarized' || pending.stage === 'Signed') return 'Review Notarized PDF'
-  if (pending.document_category === 'signed' || pending.stage === 'For Signing') return 'Review Signed PDF'
-  return 'Review Draft PDF'
-})
 
 const unsignedDocumentId = computed(() =>
   props.state?.pending?.draft_document_id || props.state?.draft_document_id || null
