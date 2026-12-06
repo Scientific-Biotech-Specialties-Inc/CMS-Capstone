@@ -95,6 +95,8 @@ Route::middleware(['auth.internal'])->group(function () {
     // Document Retrieve Route
     Route::get('/documents/{id}/file', [\App\Http\Controllers\Api\V1\Documents\DownloadController::class, 'show'])
         ->middleware('permission:cms.contracts.view');
+    Route::get('/documents/{id}/verify', [\App\Http\Controllers\Api\V1\Documents\DownloadController::class, 'verify'])
+        ->middleware('permission:cms.contracts.view');
     Route::get('/documents/{id}/presigned-url', [\App\Http\Controllers\Api\V1\Documents\DownloadController::class, 'presignedUrl'])
         ->middleware('permission:cms.contracts.view');
 
