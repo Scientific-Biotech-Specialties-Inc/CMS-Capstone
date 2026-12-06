@@ -1,15 +1,21 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, ShieldCheck, UserCheck } from 'lucide-vue-next'
+import { AlertTriangle, CheckCircle2, Loader2, Pencil, RefreshCw, RotateCcw, ShieldCheck, UserCheck } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useToast } from '@/composables/useToast'
 import { useApprovalCoverage } from '@/composables/useApprovalCoverage'
+import { useWorkflowBuilder } from '@/composables/useWorkflowBuilder'
+import WorkflowRemarkDialog from './WorkflowRemarkDialog.vue'
 import type { StuckApprovalTask } from '@/types/workflow'
 
-const emit = defineEmits<{ updated: [] }>()
+const emit = defineEmits<{
+  updated: []
+  editWorkflow: [contractTypeId: number]
+}>()
 
 const { success, error: toastError } = useToast()
+const { restartContractWorkflow } = useWorkflowBuilder()
 const {
   stuckTasks,
   users,
@@ -26,6 +32,8 @@ const {
 type ActionKind = 'reassign' | 'override' | 'proxy'
 const activeTask = ref<StuckApprovalTask | null>(null)
 const actionKind = ref<ActionKind | null>(null)
+const restartTarget = ref<StuckApprovalTask | null>(null)
+const restarting = ref(false)
 
 const form = reactive({
   userId: '' as number | '',
@@ -92,6 +100,21 @@ async function handleSubmit() {
   }
 }
 
+async function handleRestartContract(reason: string) {
+  if (!restartTarget.value) return
+  restarting.value = true
+  try {
+    const res = await restartContractWorkflow(restartTarget.value.contract_id, reason)
+    success('Contract workflow restarted', `Started Run #${res.run_number} from Step 1.`)
+    restartTarget.value = null
+    await refresh()
+  } catch (err: unknown) {
+    toastError('Restart failed', err instanceof Error ? err.message : 'Could not restart contract workflow.')
+  } finally {
+    restarting.value = false
+  }
+}
+
 onMounted(refresh)
 </script>
 
@@ -147,6 +170,17 @@ onMounted(refresh)
           </Button>
           <Button variant="outline" size="sm" @click="openAction(task, 'proxy')">
             Assign Proxy Role
+          </Button>
+          <Button variant="outline" size="sm" @click="restartTarget = task">
+            <RotateCcw class="w-3.5 h-3.5 mr-1" /> Restart Contract
+          </Button>
+          <Button
+            v-if="task.contract_type_id"
+            variant="outline"
+            size="sm"
+            @click="emit('editWorkflow', task.contract_type_id)"
+          >
+            <Pencil class="w-3.5 h-3.5 mr-1" /> Edit Workflow
           </Button>
           <Button size="sm" class="bg-brand-navy hover:bg-brand-dark text-white" @click="openAction(task, 'override')">
             <ShieldCheck class="w-3.5 h-3.5 mr-1" /> Override
@@ -221,5 +255,15 @@ onMounted(refresh)
         </form>
       </DialogContent>
     </Dialog>
+
+    <WorkflowRemarkDialog
+      :open="restartTarget !== null"
+      :title="`Restart Workflow · ${restartTarget?.contract_id ?? ''}`"
+      description="Supersedes the current stuck run and restarts this contract from Step 1 of its active workflow."
+      confirm-label="Yes, Restart Contract"
+      :loading="restarting"
+      @update:open="val => { if (!val && !restarting) restartTarget = null }"
+      @confirm="handleRestartContract"
+    />
   </div>
 </template>

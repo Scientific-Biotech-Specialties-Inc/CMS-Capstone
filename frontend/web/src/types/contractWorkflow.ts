@@ -92,6 +92,7 @@ export interface ApiApprovalGroup {
 export interface ApiApprovalRun {
   run_number: number
   status: string
+  restart_reason?: string | null
   current_step_id: number | null
   groups: ApiApprovalGroup[]
 }

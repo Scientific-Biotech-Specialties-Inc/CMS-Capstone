@@ -1,17 +1,31 @@
+import { ref } from 'vue'
 import { shallowMount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import WorkflowEditor from './WorkflowEditor.vue'
-import ConfirmationDialog from '@/components/shared/ConfirmationDialog.vue'
+import ActivateWorkflowDialog from './ActivateWorkflowDialog.vue'
+import WorkflowRemarkDialog from './WorkflowRemarkDialog.vue'
 import type { ContractTypeWithWorkflow, Workflow } from '@/types/workflow'
 
-const { saveWorkflow } = vi.hoisted(() => ({ saveWorkflow: vi.fn().mockResolvedValue({}) }))
-vi.mock('@/composables/useWorkflowBuilder', () => ({ useWorkflowBuilder: () => ({ saveWorkflow }) }))
+const { saveWorkflow, lastSaveMeta, getStoredEditAuthToken } = vi.hoisted(() => ({
+  saveWorkflow: vi.fn().mockResolvedValue({}),
+  lastSaveMeta: { value: { restarted_count: 1, restarted_contracts: [] } },
+  getStoredEditAuthToken: vi.fn().mockReturnValue('edit-tok-1'),
+}))
+vi.mock('@/composables/useWorkflowBuilder', () => ({
+  useWorkflowBuilder: () => ({
+    saveWorkflow,
+    lastSaveMeta: ref(lastSaveMeta.value),
+    getStoredEditAuthToken,
+  }),
+}))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ error: vi.fn() }) }))
 
 const contractType: ContractTypeWithWorkflow = {
   contract_type_id: 1,
   contract_type_name: 'Equipment Lease',
   is_active: true,
+  total_contracts_count: 2,
+  in_progress_contracts_count: 1,
   active_workflow: { id: 4, name: 'Active version', status: 'active', resubmit_mode: 'restart', step_count: 1, updated_at: null },
   draft_workflow: null,
 }
@@ -19,32 +33,76 @@ const contractType: ContractTypeWithWorkflow = {
 function mountEditor(id: number, status: Workflow['status'], hasRuns = false) {
   return shallowMount(WorkflowEditor, {
     props: {
-      contractType, assignableRoles: [],
+      contractType,
+      assignableRoles: [],
+      editAuthToken: 'edit-tok-1',
       workflow: { id, contract_type_id: 1, name: 'Edited version', status, has_runs: hasRuns, resubmit_mode: 'restart', steps: [] },
     },
     global: { renderStubDefaultSlot: true },
   })
 }
 
-describe('workflow version saves', () => {
+describe('workflow version saves with remark and restart options', () => {
   afterEach(() => saveWorkflow.mockClear())
 
-  it('creates a new version from the active workflow', async () => {
+  it('creates a new version from the active workflow with remark and selected contract restarts', async () => {
     const editor = mountEditor(4, 'active', true)
     const button = editor.findAll('button-stub').find(button => button.text().includes('Activate New Version'))
     await button?.trigger('click')
     expect(saveWorkflow).not.toHaveBeenCalled()
-    editor.getComponent(ConfirmationDialog).vm.$emit('confirm')
-    expect(saveWorkflow).toHaveBeenCalledWith(expect.objectContaining({ status: 'active', replace_active_workflow_id: 4 }), undefined)
+
+    editor.getComponent(ActivateWorkflowDialog).vm.$emit('confirm', {
+      edit_remark: 'Switched manager step to backup supervisor',
+      restart_scope: 'selected_contracts',
+      restart_contract_ids: [12, 15],
+    })
+    await Promise.resolve()
+
+    expect(saveWorkflow).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'active',
+        replace_active_workflow_id: 4,
+        edit_remark: 'Switched manager step to backup supervisor',
+        edit_auth_token: 'edit-tok-1',
+        restart_scope: 'selected_contracts',
+        restart_contract_ids: [12, 15],
+      }),
+      undefined,
+    )
     editor.unmount()
   })
 
-  it('activates the edited draft itself so it no longer appears as a draft', async () => {
+  it('activates the edited draft itself and requires remark on draft save', async () => {
     const editor = mountEditor(6, 'draft')
-    const button = editor.findAll('button-stub').find(button => button.text().includes('Activate New Version'))
-    await button?.trigger('click')
-    editor.getComponent(ConfirmationDialog).vm.$emit('confirm')
-    expect(saveWorkflow).toHaveBeenCalledWith(expect.objectContaining({ status: 'active', replace_active_workflow_id: 4 }), 6)
+
+    const draftBtn = editor.findAll('button-stub').find(button => button.text().includes('Save Draft'))
+    await draftBtn?.trigger('click')
+    expect(saveWorkflow).not.toHaveBeenCalled()
+    editor.getComponent(WorkflowRemarkDialog).vm.$emit('confirm', 'Refining draft step order')
+    await Promise.resolve()
+    expect(saveWorkflow).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'draft', edit_remark: 'Refining draft step order' }),
+      6,
+    )
+
+    saveWorkflow.mockClear()
+    const activateBtn = editor.findAll('button-stub').find(button => button.text().includes('Activate New Version'))
+    await activateBtn?.trigger('click')
+    editor.getComponent(ActivateWorkflowDialog).vm.$emit('confirm', {
+      edit_remark: 'Ready to go live',
+      restart_scope: 'none',
+      restart_contract_ids: [],
+    })
+    await Promise.resolve()
+    expect(saveWorkflow).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'active',
+        replace_active_workflow_id: 4,
+        edit_remark: 'Ready to go live',
+        restart_scope: 'none',
+      }),
+      6,
+    )
     editor.unmount()
   })
 })

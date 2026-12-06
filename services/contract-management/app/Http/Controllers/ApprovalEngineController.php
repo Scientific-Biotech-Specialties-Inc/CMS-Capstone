@@ -181,6 +181,46 @@ class ApprovalEngineController extends Controller
     }
 
     /**
+     * POST /contracts/{id}/approval-restart — Admin/Super Admin restarts a specific
+     * contract onto its contract type's active workflow from Step 1 with remark.
+     */
+    public function restart(Request $request, $id)
+    {
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'min:5', 'max:500'],
+        ]);
+
+        $contract = Contract::where('contract_code', $id)
+            ->orWhere('contract_id', is_numeric($id) ? (int) $id : 0)
+            ->firstOrFail();
+
+        $workflow = $this->engine->resolveActiveWorkflow((int) $contract->category_id);
+        if (!$workflow) {
+            return response()->json([
+                'message' => 'No active workflow is configured for this contract type.',
+            ], 422);
+        }
+
+        $instance = $this->engine->restartContractOnWorkflow(
+            $contract,
+            $workflow,
+            (int) $request->get('auth_id'),
+            trim($validated['reason']),
+            (string) $request->get('auth_role', '')
+        );
+
+        return response()->json([
+            'data' => [
+                'instance_id'    => $instance->id,
+                'run_number'     => $instance->run_number,
+                'status'         => $instance->status,
+                'workflow_id'    => $instance->workflow_id,
+                'restart_reason' => $instance->restart_reason,
+            ],
+        ]);
+    }
+
+    /**
      * Phase 7 (decision #13): role names owning the latest run's current
      * step, for the frontend nudge-button label. Prefers the LIVE current
      * name from the already-fetched describe data (a renamed role's stale
@@ -215,9 +255,10 @@ class ApprovalEngineController extends Controller
         $tasksByStep = $instance->tasks->groupBy('step_id');
 
         return [
-            'run_number' => $instance->run_number,
-            'status'     => $instance->status,
-            'current_step_id' => $instance->current_step_id,
+            'run_number'        => $instance->run_number,
+            'status'            => $instance->status,
+            'restart_reason'    => $instance->restart_reason,
+            'current_step_id'   => $instance->current_step_id,
             'draft_document_id' => $instance->draft_document_id,
             'groups'     => $steps->map(function ($step) use ($tasksByStep, $instance, $roleMeta, $userNames) {
                 $tasks = $tasksByStep->get($step->id, collect());
