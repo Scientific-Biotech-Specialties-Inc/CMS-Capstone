@@ -11,6 +11,7 @@ use App\Models\ContractVersionSnapshot;
 use App\Services\AuditLogService;
 use App\Services\AuthService;
 use App\Services\NotificationService;
+use App\Services\RealtimeEventPublisher;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\DB;
@@ -139,6 +140,7 @@ class ContractAmendmentController extends Controller
 
         return [
             'id'              => 'AMD-' . str_pad($amd->amendment_id, 3, '0', STR_PAD_LEFT),
+            'amendmentDbId'   => (int) $amd->amendment_id,
             'contractId'      => (string) $amd->contract_id,
             'businessPartner' => $amd->bp_name,
             'category'        => $amd->category,
@@ -153,6 +155,7 @@ class ContractAmendmentController extends Controller
             'reason'          => $amd->reason,
             'status'          => $amd->status,
             'requestDate'     => $amd->request_date?->toDateString(),
+            'createdAt'       => $amd->created_at?->toISOString(),
             'version'         => $amd->version,
             'createdBy'       => $amd->creator_name ?? ('User #' . $amd->created_by),
             'approvedBy'      => $amd->approved_by,
@@ -172,7 +175,10 @@ class ContractAmendmentController extends Controller
             $query->where('created_by', $userId);
         }
 
-        $amendments = $query->orderBy('amendment_id', 'desc')->get();
+        $sortDir = strtolower((string) $request->query('sort_dir', 'desc')) === 'asc' ? 'asc' : 'desc';
+        $amendments = $sortDir === 'asc'
+            ? $query->orderBy('created_at', 'asc')->orderBy('amendment_id', 'asc')->get()
+            : $query->orderByDesc('created_at')->orderByDesc('amendment_id')->get();
 
         // Fetch user details for creator names
         $userIds = $amendments->pluck('created_by')->filter()->unique()->toArray();
@@ -430,6 +436,8 @@ class ContractAmendmentController extends Controller
             }
         }
 
+        app(RealtimeEventPublisher::class)->publish('amendments', $isManagerRole ? 'approved' : 'created', $amd->amendment_id, $amd->contract_id, (int) $userId);
+
         return response()->json([
             'message' => $message,
             'data'    => $this->formatAmendment($amd)
@@ -489,6 +497,8 @@ class ContractAmendmentController extends Controller
             [],
             $request->get('auth_department')
         );
+
+        app(RealtimeEventPublisher::class)->publish('amendments', 'deleted', $idInt, $amd->contract_id, (int) $userId);
 
         return response()->json(['message' => 'Amendment request deleted successfully.']);
     }
@@ -671,6 +681,14 @@ class ContractAmendmentController extends Controller
             $u = $users[0];
             $amd->creator_name = trim(($u['first_name'] ?? '') . ' ' . ($u['last_name'] ?? ''));
         }
+
+        app(RealtimeEventPublisher::class)->publish(
+            'amendments',
+            strtolower((string) $amd->status),
+            $amd->amendment_id,
+            $amd->contract_id,
+            (int) $userId
+        );
 
         return response()->json([
             'message' => 'Amendment status updated successfully.',

@@ -2,25 +2,28 @@
 import { computed, onMounted, ref } from 'vue'
 import { AlertTriangle, Coins, Flame, Receipt, Search, TrendingUp } from 'lucide-vue-next'
 import { useAnalytics } from '@/composables/useAnalytics'
+import { onDomainSync } from '@/composables/useRealtimeSync'
+import SortOrderToggle from '@/components/shared/SortOrderToggle.vue'
+import {
+  EXECUTION_STATUS_HIERARCHY,
+  MARGIN_STATUS_HIERARCHY,
+  sortByCreatedAt,
+  type SortDirection,
+} from '@/utils/contractSort'
 import type { ContractMarginItem } from '@/types/analytics'
 
 const { contractMargins, loadingContractMargins, error, fetchContractMargins } = useAnalytics()
 const searchQuery = ref('')
+const marginStatusFilter = ref('')
+const executionStatusFilter = ref('')
+const sortDir = ref<SortDirection>('desc')
 
 onMounted(() => {
   fetchContractMargins()
 })
 
-const filteredContracts = computed<ContractMarginItem[]>(() => {
-  const list = contractMargins.value?.contracts ?? []
-  const q = searchQuery.value.trim().toLowerCase()
-  if (!q) return list
-  return list.filter(
-    c =>
-      (c.contractCode ?? '').toLowerCase().includes(q) ||
-      (c.clientName ?? '').toLowerCase().includes(q) ||
-      (c.category ?? '').toLowerCase().includes(q),
-  )
+onDomainSync(['contracts', 'execution', 'approvals'], () => {
+  void fetchContractMargins()
 })
 
 function formatCurrency(val: number | null): string {
@@ -40,6 +43,30 @@ function getMarginBadge(item: ContractMarginItem): { label: string; classes: str
   }
   return { label: 'Healthy', classes: 'bg-emerald-50 text-emerald-700 border-emerald-200' }
 }
+
+const filteredContracts = computed<ContractMarginItem[]>(() => {
+  const list = contractMargins.value?.contracts ?? []
+  const q = searchQuery.value.trim().toLowerCase()
+  const ms = marginStatusFilter.value
+  const es = executionStatusFilter.value
+
+  const matches = list.filter(c => {
+    const byQuery = !q
+      || (c.contractCode ?? '').toLowerCase().includes(q)
+      || (c.clientName ?? '').toLowerCase().includes(q)
+      || (c.category ?? '').toLowerCase().includes(q)
+    const byMargin = !ms || getMarginBadge(c).label === ms
+    const byExecution = !es || c.workflowStatus === es
+    return byQuery && byMargin && byExecution
+  })
+
+  return sortByCreatedAt(
+    matches,
+    sortDir.value,
+    c => c.createdAt ?? c.startDate,
+    c => c.contractId,
+  )
+})
 </script>
 
 <template>
@@ -105,19 +132,38 @@ function getMarginBadge(item: ContractMarginItem): { label: string; classes: str
 
       <!-- Table Card -->
       <div class="bg-white rounded-lg border border-black/8 shadow-xs overflow-hidden">
-        <div class="p-6 border-b border-black/8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div class="p-6 border-b border-black/8 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
           <div>
             <h2 class="text-base font-semibold text-black">Contract Burn Rate &amp; True Net Margin</h2>
             <p class="text-xs text-black/50 mt-0.5">Comparing Total Contract Value against SERMS travel, spare parts, and field service expenses.</p>
           </div>
-          <div class="relative w-full sm:w-64">
-            <Search class="w-4 h-4 text-black/40 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              v-model="searchQuery"
-              type="text"
-              placeholder="Search contract or client..."
-              class="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-black/15 focus:outline-none focus:border-brand-blue"
-            />
+          <div class="flex flex-wrap items-center gap-2.5">
+            <select
+              v-model="marginStatusFilter"
+              aria-label="Filter by margin status"
+              class="h-8 rounded-lg border border-black/12 bg-white px-2.5 text-xs text-black/75 focus:border-brand-blue focus:outline-none"
+            >
+              <option value="">All Margin Statuses</option>
+              <option v-for="s in MARGIN_STATUS_HIERARCHY" :key="s" :value="s">{{ s }}</option>
+            </select>
+            <select
+              v-model="executionStatusFilter"
+              aria-label="Filter by execution status"
+              class="h-8 rounded-lg border border-black/12 bg-white px-2.5 text-xs text-black/75 focus:border-brand-blue focus:outline-none"
+            >
+              <option value="">All Execution Stages</option>
+              <option v-for="stage in EXECUTION_STATUS_HIERARCHY" :key="stage" :value="stage">{{ stage }}</option>
+            </select>
+            <SortOrderToggle v-model="sortDir" />
+            <div class="relative w-full sm:w-56">
+              <Search class="w-4 h-4 text-black/40 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                v-model="searchQuery"
+                type="text"
+                placeholder="Search contract or client..."
+                class="w-full h-8 pl-9 pr-3 text-xs rounded-lg border border-black/15 focus:outline-none focus:border-brand-blue"
+              />
+            </div>
           </div>
         </div>
 
@@ -143,7 +189,10 @@ function getMarginBadge(item: ContractMarginItem): { label: string; classes: str
               <tr v-for="row in filteredContracts" :key="row.contractId" class="hover:bg-black/2 transition-colors">
                 <td class="py-3.5 px-6">
                   <p class="font-semibold text-black text-xs">{{ row.contractCode || `#${row.contractId}` }}</p>
-                  <p class="text-xs text-black/45">{{ row.category || 'Uncategorized' }}</p>
+                  <p class="text-xs text-black/45">
+                    {{ row.category || 'Uncategorized' }}
+                    <span v-if="row.workflowStatus" class="text-black/35"> · {{ row.workflowStatus }}</span>
+                  </p>
                 </td>
                 <td class="py-3.5 px-4 text-xs font-medium text-black/80">{{ row.clientName || '—' }}</td>
                 <td class="py-3.5 px-4 text-right text-xs font-medium text-black tabular-nums">

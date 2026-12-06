@@ -68,6 +68,8 @@ class ContractMarginService
                 'contract_code'        => $contract['contract_code'] ?? null,
                 'client_name'          => $contract['client_name'] ?? null,
                 'category'             => $contract['category'] ?? null,
+                'workflow_status'      => $contract['workflow_status'] ?? null,
+                'created_at'           => $contract['created_at'] ?? null,
                 'total_contract_value' => $contractValue,
                 'actual_expenses'      => round($actualExpenses, 2),
                 'expense_breakdown'    => $breakdown,

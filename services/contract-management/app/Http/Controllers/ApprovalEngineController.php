@@ -7,6 +7,7 @@ use App\Models\Contract;
 use App\Models\Workflow;
 use App\Services\ApprovalEngineService;
 use App\Services\AuthService;
+use App\Services\RealtimeEventPublisher;
 use App\Services\RoleProxyService;
 use Illuminate\Http\Request;
 
@@ -176,6 +177,13 @@ class ApprovalEngineController extends Controller
         }
 
         $task = $this->engine->decide($task, $actingUserId, $request->input('decision'), $request->input('comment'));
+        app(RealtimeEventPublisher::class)->publish(
+            'approvals',
+            $request->input('decision'),
+            $task->id,
+            $contract->contract_id,
+            $actingUserId
+        );
 
         return response()->json(['data' => $this->formatTask($task)]);
     }
@@ -207,6 +215,14 @@ class ApprovalEngineController extends Controller
             (int) $request->get('auth_id'),
             trim($validated['reason']),
             (string) $request->get('auth_role', '')
+        );
+
+        app(RealtimeEventPublisher::class)->publish(
+            'approvals',
+            'restarted',
+            $instance->id,
+            $contract->contract_id,
+            (int) $request->get('auth_id')
         );
 
         return response()->json([

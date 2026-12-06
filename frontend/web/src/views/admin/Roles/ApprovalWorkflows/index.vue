@@ -5,6 +5,7 @@ import { AlertCircle, Plus } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/composables/useToast'
 import { useWorkflowBuilder } from '@/composables/useWorkflowBuilder'
+import { onDomainSync } from '@/composables/useRealtimeSync'
 import type { ContractTypeWithWorkflow } from '@/types/workflow'
 import ContractTypeWorkflowRow from './ContractTypeWorkflowRow.vue'
 import WorkflowDraftList from './WorkflowDraftList.vue'
@@ -199,6 +200,9 @@ async function handleContractTypeCreated(created: ContractTypeWithWorkflow) {
 
 const refresh = fetchContractTypesWithWorkflows
 onMounted(refresh)
+onDomainSync(['workflows', 'approvals'], () => {
+  void refresh()
+})
 </script>
 
 <template>

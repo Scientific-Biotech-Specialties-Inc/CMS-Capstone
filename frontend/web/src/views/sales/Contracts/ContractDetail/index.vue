@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { useAuth } from '@/composables/useAuth'
 import { useToast } from '@/composables/useToast'
 import { useApiCache, resolveCreatorName } from '@/composables/useApiCache'
+import { onDomainSync } from '@/composables/useRealtimeSync'
 import { useHighRiskApproval } from '@/composables/useHighRiskApproval'
 import { useEmailPreferences } from '@/composables/useEmailPreferences'
 import { useCreateContractDraft } from '@/composables/useCreateContractDraft'
@@ -478,6 +479,21 @@ onMounted(async () => {
   if (contract.value && contract.value.approvalStatus === 'Rejected') {
     showRejectionModal.value = true
   }
+
+  onDomainSync(['contracts', 'approvals', 'execution', 'documents', 'amendments', 'risk_assessment'], async (evt) => {
+    const matchesCurrent =
+      evt.contractId === null
+      || String(evt.contractId) === String(id)
+      || (contract.value?.contractDbId !== undefined && String(evt.contractId) === String(contract.value.contractDbId))
+    if (!matchesCurrent && evt.action !== 'workflow_restarted') return
+    await refreshExecution()
+    if (contract.value) {
+      await Promise.all([
+        amendmentStore.fetchVersionHistory(contract.value.id, true),
+        aiRiskAssessmentVisible.value ? fetchGateState(contract.value.id) : Promise.resolve(),
+      ])
+    }
+  })
   if (returningFromEditor && draft.returnEditMode && contract.value) {
     startEdit()
     Object.assign(editForm, {

@@ -6,6 +6,7 @@ use App\Models\BusinessPartner;
 use App\Models\PartnerBranch;
 use App\Services\AuditLogService;
 use App\Services\DuplicateDetectionService;
+use App\Services\RealtimeEventPublisher;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 
@@ -54,8 +55,15 @@ class BusinessPartnerController extends Controller
 
         $perPage = max(1, min((int) $request->input('per_page', 15), 100));
 
-        // Newest first so a freshly created partner always lands on page 1.
-        return response()->json($query->orderByDesc('partner_id')->paginate($perPage));
+        $sortDir = strtolower((string) $request->query('sort_dir', 'desc')) === 'asc' ? 'asc' : 'desc';
+        if ($sortDir === 'asc') {
+            $query->orderBy('created_at', 'asc')->orderBy('partner_id', 'asc');
+        } else {
+            // Newest first so a freshly created partner always lands on page 1.
+            $query->orderByDesc('created_at')->orderByDesc('partner_id');
+        }
+
+        return response()->json($query->paginate($perPage));
     }
 
     /**
@@ -160,6 +168,8 @@ class BusinessPartnerController extends Controller
         } catch (\Exception $e) {
             \Illuminate\Support\Facades\Log::error("Failed to push business partner notification: " . $e->getMessage());
         }
+
+        app(RealtimeEventPublisher::class)->publish('vendors', 'created', $partner->partner_id, null, $userId ? (int) $userId : null);
 
         return response()->json([
             'data' => $partner,
@@ -273,6 +283,8 @@ class BusinessPartnerController extends Controller
             ];
         }
 
+        app(RealtimeEventPublisher::class)->publish('vendors', 'updated', $partner->partner_id, null, $userId ? (int) $userId : null);
+
         return response()->json([
             'data' => $partner,
             'warnings' => $warnings
@@ -302,6 +314,8 @@ class BusinessPartnerController extends Controller
         // Audit Log
         $userId = $request->get('auth_id');
         $this->auditLogService->log('deleted', 'BusinessPartner', $partnerId, $userId, $oldData, [], $request->get('auth_department'));
+
+        app(RealtimeEventPublisher::class)->publish('vendors', 'deleted', $partnerId, null, $userId ? (int) $userId : null);
 
         return response()->json(['message' => 'Business partner deleted successfully.']);
     }

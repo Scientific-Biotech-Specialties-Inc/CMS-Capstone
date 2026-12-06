@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { LayoutDashboard, Sparkles, TrendingUp } from 'lucide-vue-next'
 import { useAuth } from '@/composables/useAuth'
 import { useApiCache } from '@/composables/useApiCache'
+import { onDomainSync } from '@/composables/useRealtimeSync'
 import { useToast } from '@/composables/useToast'
 import { remainingDays } from '@/types/contract'
 import DashboardOverviewTab from './DashboardOverviewTab.vue'
@@ -127,6 +128,14 @@ watch(canViewPartners, (canView) => {
     fetchPartnersAndSuppliers()
   }
 }, { immediate: true })
+
+onDomainSync(['contracts', 'approvals', 'execution', 'amendments'], () => {
+  if (canViewContracts.value) void fetchDashboard(true, true).catch(() => {})
+})
+
+onDomainSync(['vendors'], () => {
+  if (canViewPartners.value) void fetchPartnersAndSuppliers()
+})
 </script>
 
 <template>

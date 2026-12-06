@@ -7,6 +7,7 @@ use App\Models\ContractCategory;
 use App\Models\WorkflowStep;
 use App\Services\ApprovalEngineService;
 use App\Services\AuthService;
+use App\Services\RealtimeEventPublisher;
 use App\Services\RoleProxyService;
 use App\Services\WorkflowService;
 use Illuminate\Http\Exceptions\HttpResponseException;
@@ -59,13 +60,14 @@ class WorkflowController extends Controller
             ],
         ])->validate();
 
-        return response()->json([
-            'data' => $this->workflowService->createContractType(
-                $validated['category_name'],
-                (int) $request->get('auth_id'),
-                (string) $request->get('auth_role', '')
-            ),
-        ], 201);
+        $created = $this->workflowService->createContractType(
+            $validated['category_name'],
+            (int) $request->get('auth_id'),
+            (string) $request->get('auth_role', '')
+        );
+        app(RealtimeEventPublisher::class)->publish('workflows', 'contract_type_created', $created->category_id ?? null, null, (int) $request->get('auth_id'));
+
+        return response()->json(['data' => $created], 201);
     }
 
     /**
@@ -97,6 +99,8 @@ class WorkflowController extends Controller
             trim($validated['reason']),
             (string) $request->get('auth_role', '')
         );
+
+        app(RealtimeEventPublisher::class)->publish('workflows', 'contract_type_deleted', $id, null, (int) $request->get('auth_id'));
 
         return response()->json($result);
     }
@@ -183,6 +187,11 @@ class WorkflowController extends Controller
         $workflow = $this->workflowService->saveWorkflow($validated, null, $actorId, $token, $sessionId, $actorRole);
         $restarted = (array) ($workflow->getAttribute('restarted_contracts') ?? []);
 
+        app(RealtimeEventPublisher::class)->publish('workflows', 'created', $workflow->id, null, $actorId);
+        if (!empty($restarted)) {
+            app(RealtimeEventPublisher::class)->publish('contracts', 'workflow_restarted', null, null, $actorId);
+        }
+
         return response()->json([
             'data' => $this->formatWorkflow($workflow),
             'meta' => [
@@ -216,6 +225,11 @@ class WorkflowController extends Controller
         $workflow = $this->workflowService->saveWorkflow($validated, (int) $id, $actorId, $token, $sessionId, $actorRole);
         $restarted = (array) ($workflow->getAttribute('restarted_contracts') ?? []);
 
+        app(RealtimeEventPublisher::class)->publish('workflows', 'updated', $workflow->id, null, $actorId);
+        if (!empty($restarted)) {
+            app(RealtimeEventPublisher::class)->publish('contracts', 'workflow_restarted', null, null, $actorId);
+        }
+
         return response()->json([
             'data' => $this->formatWorkflow($workflow),
             'meta' => [
@@ -245,6 +259,8 @@ class WorkflowController extends Controller
             $actorId
         );
 
+        app(RealtimeEventPublisher::class)->publish('workflows', 'duplicated', $workflow->id, null, $actorId);
+
         return response()->json(['data' => $this->formatWorkflow($workflow)], 201);
     }
 
@@ -264,6 +280,8 @@ class WorkflowController extends Controller
             trim($validated['reason']),
             (string) $request->get('auth_role', '')
         );
+
+        app(RealtimeEventPublisher::class)->publish('workflows', 'deleted', $id, null, (int) $request->get('auth_id'));
 
         return response()->json(['message' => 'Workflow deleted successfully.']);
     }

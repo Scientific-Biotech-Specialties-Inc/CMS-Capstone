@@ -9,7 +9,8 @@ import { useAuth } from '@/composables/useAuth'
 import SalesContractsTable  from './SalesContractsTable.vue'
 import { contractLifecycle, remainingDays } from '@/types/contract'
 import type { ContractWithDays, StatusFilter, FilterTab } from '@/types/contract'
-import { sortContractsForAll } from '@/utils/contractSort'
+import { sortContractsChronologically, type SortDirection } from '@/utils/contractSort'
+import { onDomainSync } from '@/composables/useRealtimeSync'
 import { computeContractStatDeltas } from '@/utils/statDelta'
 import ConfirmationDialog from '@/components/shared/ConfirmationDialog.vue'
 import StatDeltaPill from '@/components/shared/StatDeltaPill.vue'
@@ -25,15 +26,17 @@ const { state: cacheState, fetchContracts: fetchContractsCached, deleteContractF
 const contracts = computed(() => cacheState.contracts || [])
 const loading   = computed(() => cacheState.contractsLoading)
 
-const activeFilter   = ref<FilterTab>('all')
-const statusFilter   = ref<StatusFilter>('')
-const searchQuery    = ref('')
-const categoryFilter  = ref('')
-const regionFilter    = ref('')
-const startDateFilter = ref('')
-const endDateFilter   = ref('')
-const currentPage    = ref(1)
-const itemsPerPage   = 15
+const activeFilter          = ref<FilterTab>('all')
+const statusFilter          = ref<StatusFilter>('')
+const executionStatusFilter = ref('')
+const sortDir               = ref<SortDirection>('desc')
+const searchQuery           = ref('')
+const categoryFilter        = ref('')
+const regionFilter          = ref('')
+const startDateFilter       = ref('')
+const endDateFilter         = ref('')
+const currentPage           = ref(1)
+const itemsPerPage          = 15
 
 const withDays = computed(() =>
   contracts.value.map(c => ({ ...c, days: remainingDays(c.endDate) }))
@@ -66,6 +69,7 @@ const filtered = computed(() => {
   const cat = categoryFilter.value
   const reg = regionFilter.value
   const sf = statusFilter.value
+  const esf = executionStatusFilter.value
   const startD = startDateFilter.value
   const endD = endDateFilter.value
 
@@ -87,14 +91,15 @@ const filtered = computed(() => {
       : approvalStatuses.has(sf)
         ? c.approvalStatus === sf
         : c.workflowStatus === sf
+    const byExecutionStatus = !esf || c.workflowStatus === esf
 
     const byStartDate = !startD || (c.startDate && c.startDate >= startD)
     const byEndDate = !endD || (c.endDate && c.endDate <= endD)
 
-    return bySearch && byTab && byCategory && byRegion && byStatus && byStartDate && byEndDate
+    return bySearch && byTab && byCategory && byRegion && byStatus && byExecutionStatus && byStartDate && byEndDate
   })
 
-  return sortContractsForAll(list)
+  return sortContractsChronologically(list, sortDir.value)
 })
 
 const totalItems = computed(() => filtered.value.length)
@@ -115,7 +120,12 @@ async function fetchContracts() {
 
 onMounted(fetchContracts)
 
-watch([activeFilter, statusFilter, categoryFilter, regionFilter, startDateFilter, endDateFilter, searchQuery], () => {
+onDomainSync(['contracts', 'approvals', 'execution', 'documents', 'amendments'], () => {
+  if (!authState.user) return
+  void fetchContractsCached(authState.user?.id, true, undefined, true).catch(() => {})
+})
+
+watch([activeFilter, statusFilter, executionStatusFilter, sortDir, categoryFilter, regionFilter, startDateFilter, endDateFilter, searchQuery], () => {
   currentPage.value = 1
 })
 
@@ -258,6 +268,8 @@ async function executeApprove() {
       :total-items="totalItems"
       :active-filter="activeFilter"
       :status-filter="statusFilter"
+      :execution-status-filter="executionStatusFilter"
+      :sort-dir="sortDir"
       :category-filter="categoryFilter"
       :region-filter="regionFilter"
       :search-query="searchQuery"
@@ -270,6 +282,8 @@ async function executeApprove() {
       @delete="openDelete"
       @update:active-filter="activeFilter = $event"
       @update:status-filter="statusFilter = $event"
+      @update:execution-status-filter="executionStatusFilter = $event"
+      @update:sort-dir="sortDir = $event"
       @update:category-filter="categoryFilter = $event"
       @update:region-filter="regionFilter = $event"
       @update:search-query="searchQuery = $event"

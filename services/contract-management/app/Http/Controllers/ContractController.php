@@ -11,6 +11,7 @@ use App\Models\ApprovalInstance;
 use App\Models\WorkflowStepRole;
 use App\Services\AuditLogService;
 use App\Services\ApprovalEngineService;
+use App\Services\RealtimeEventPublisher;
 use App\Jobs\SyncContractToMeilisearch;
 use App\Jobs\RemoveContractFromMeilisearch;
 use Illuminate\Http\Request;
@@ -222,14 +223,24 @@ class ContractController extends Controller
             }
         }
 
+        if ($request->filled('approval_status')) {
+            $approvalFilter = $request->approval_status;
+            $query->whereHas('approvalStatus', fn ($sq) => $sq->where('status_name', $approvalFilter));
+        }
+
+        if ($request->filled('workflow_status')) {
+            $workflowFilter = $request->workflow_status;
+            $query->whereHas('workflowStatus', fn ($sq) => $sq->where('status_name', $workflowFilter));
+        }
+
         // Sales and Employee (incl. Sales & Marketing dept) see their own contracts + unassigned Draft handoffs
         $role = $request->get('auth_role');
         if (in_array($role, ['Sales', 'Employee'])) {
             $this->applySalesScope($query, $request);
         }
 
-        // Order: Draft first -> Pending/Approved -> Rejected last
-        $this->applyDefaultContractOrdering($query);
+        $sortDir = strtolower((string) $request->query('sort_dir', 'desc')) === 'asc' ? 'asc' : 'desc';
+        $this->applyDefaultContractOrdering($query, $sortDir);
 
         if ($request->has('paginate') && $request->paginate === 'true') {
             // Cap page size: existing clients send up to 100, so this is the
@@ -636,6 +647,7 @@ class ContractController extends Controller
         }
 
         $this->notifyPrsOfContractLink($contract);
+        app(RealtimeEventPublisher::class)->publish('contracts', 'created', $contract->contract_id, $contract->contract_id, $userId ? (int) $userId : null);
 
         return response()->json([
             'message' => 'Contract created successfully.',
@@ -923,6 +935,7 @@ class ContractController extends Controller
         $this->notifyExternalSubsystems($contract, 'contract.updated');
 
         SyncContractToMeilisearch::dispatch((int) $contract->getKey());
+        app(RealtimeEventPublisher::class)->publish('contracts', 'updated', $contract->contract_id, $contract->contract_id, $userId ? (int) $userId : null);
 
         return response()->json([
             'message' => 'Contract updated successfully.',
@@ -998,6 +1011,8 @@ class ContractController extends Controller
         $contract = Contract::with(['documents', 'category', 'approvalStatus', 'workflowStatus', 'region'])
             ->withExists('pendingApprovalInstances as has_pending_approval_workflow')
             ->findOrFail($contract->contract_id);
+
+        app(RealtimeEventPublisher::class)->publish('documents', 'draft_attached', $docIdStr, $contract->contract_id, $userId ? (int) $userId : null);
 
         return response()->json([
             'message' => 'Draft PDF attached.',
@@ -1099,6 +1114,8 @@ class ContractController extends Controller
             \Illuminate\Support\Facades\Log::warning('Meilisearch sync skipped after submit-draft: ' . $e->getMessage());
         }
 
+        app(RealtimeEventPublisher::class)->publish('contracts', 'submitted', $contract->contract_id, $contract->contract_id, $userId ? (int) $userId : null);
+
         return response()->json([
             'message' => 'Draft contract submitted for approval.',
             'data'    => $this->formatContract($contract),
@@ -1172,6 +1189,7 @@ class ContractController extends Controller
         );
 
         RemoveContractFromMeilisearch::dispatch((int) $contractId);
+        app(RealtimeEventPublisher::class)->publish('contracts', 'deleted', $contractId, $contractId, $userId ? (int) $userId : null);
 
         return response()->json(['message' => 'Contract deleted successfully.']);
     }
@@ -1279,11 +1297,8 @@ class ContractController extends Controller
             }
         }
 
-        $rejectedId = (int) (ContractApprovalStatus::where('status_name', 'Rejected')->value('approval_status_id') ?? 0);
-        $query->orderByRaw(
-            'CASE WHEN approval_status_id = ? THEN 1 ELSE 0 END ASC',
-            [$rejectedId]
-        )->orderByDesc('contract_id');
+        $sortDir = strtolower((string) $request->query('sort_dir', 'desc')) === 'asc' ? 'asc' : 'desc';
+        $this->applyDefaultContractOrdering($query, $sortDir);
 
         $contracts = $query->get();
 
@@ -1463,6 +1478,7 @@ class ContractController extends Controller
         $this->notifyExternalSubsystems($contract, 'contract.approved');
 
         SyncContractToMeilisearch::dispatch((int) $contract->getKey());
+        app(RealtimeEventPublisher::class)->publish('contracts', 'status_updated', $contract->contract_id, $contract->contract_id, $request->get('auth_id') ? (int) $request->get('auth_id') : null);
 
         return response()->json([
             'message' => 'Contract status updated.',
@@ -1608,6 +1624,14 @@ class ContractController extends Controller
             ]
         );
 
+        app(RealtimeEventPublisher::class)->publish(
+            'approvals',
+            'nudged',
+            $contract->contract_id,
+            $contract->contract_id,
+            $request->get('auth_id') ? (int) $request->get('auth_id') : null
+        );
+
         return response()->json([
             'message'     => $successMessage,
             'count'       => $contract->notify_manager_count,
@@ -1676,15 +1700,14 @@ class ContractController extends Controller
             && ($contract->created_by === null || in_array($contract->source_system, ['PRS', 'SERMS'], true));
     }
 
-    private function applyDefaultContractOrdering($query): void
+    private function applyDefaultContractOrdering($query, string $sortDir = 'desc'): void
     {
-        $draftId = (int) (ContractApprovalStatus::where('status_name', 'Draft')->value('approval_status_id') ?? 0);
-        $rejectedId = (int) (ContractApprovalStatus::where('status_name', 'Rejected')->value('approval_status_id') ?? 0);
+        if ($sortDir === 'asc') {
+            $query->orderBy('created_at', 'asc')->orderBy('contract_id', 'asc');
+            return;
+        }
 
-        $query->orderByRaw(
-            'CASE WHEN approval_status_id = ? THEN 0 WHEN approval_status_id = ? THEN 2 ELSE 1 END ASC',
-            [$draftId, $rejectedId]
-        )->orderByDesc('contract_id');
+        $query->orderBy('created_at', 'desc')->orderByDesc('contract_id');
     }
 
     private function externalDraftForbiddenResponse(Contract $contract, mixed $role): ?\Illuminate\Http\JsonResponse

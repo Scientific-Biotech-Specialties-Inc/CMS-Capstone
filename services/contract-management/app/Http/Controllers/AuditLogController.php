@@ -230,9 +230,12 @@ class AuditLogController extends Controller
             $merged = array_values($merged);
         }
 
-        // 5. Sort by performed_at descending
-        usort($merged, function ($a, $b) {
-            return strcmp($b['performed_at'], $a['performed_at']);
+        // 5. Sort by performed_at descending (default) or ascending when ?sort_dir=asc
+        $sortDir = strtolower((string) $request->query('sort_dir', 'desc')) === 'asc' ? 'asc' : 'desc';
+        usort($merged, function ($a, $b) use ($sortDir) {
+            return $sortDir === 'asc'
+                ? strcmp($a['performed_at'], $b['performed_at'])
+                : strcmp($b['performed_at'], $a['performed_at']);
         });
 
         // 6. Paginate in-memory

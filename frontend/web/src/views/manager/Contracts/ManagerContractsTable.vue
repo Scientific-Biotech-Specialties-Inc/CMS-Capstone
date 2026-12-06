@@ -17,12 +17,13 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue
 } from '@/components/ui/select'
 import TablePagination from '@/components/shared/TablePagination.vue'
+import SortOrderToggle from '@/components/shared/SortOrderToggle.vue'
 import { approvalStatusBadge, fmtDate, contractLifecycle, formatRemainingTime } from '@/types/contract'
 import ContractLifecycleBadge from '@/components/shared/ContractLifecycleBadge.vue'
 import ContractWorkflowStatusBadge from '@/components/shared/ContractWorkflowStatusBadge.vue'
 import SourceSystemBadge from '@/components/shared/SourceSystemBadge.vue'
 import type { ContractWithDays, StatusFilter, FilterTab } from '@/types/contract'
-import { contractGroup, CONTRACT_GROUPS, groupCounts } from '@/utils/contractSort'
+import { contractGroup, CONTRACT_GROUPS, groupCounts, APPROVAL_STATUS_HIERARCHY, EXECUTION_STATUS_HIERARCHY, type SortDirection } from '@/utils/contractSort'
 import type { ContractGroupKey } from '@/utils/contractSort'
 import { useRiskAssessment } from '@/composables/useRiskAssessment'
 import type { RiskLevel } from '@/types/riskAssessment'
@@ -42,6 +43,8 @@ const props = defineProps<{
   activeFilter:  FilterTab
   statusFilter:  StatusFilter
   statusOptions: { label: string; value: StatusFilter }[]
+  executionStatusFilter?: string
+  sortDir?:      SortDirection
   categoryFilter: string
   regionFilter:   string
   searchQuery:   string
@@ -73,7 +76,7 @@ const groupMetaByKey = computed(() =>
   Object.fromEntries(CONTRACT_GROUPS.map(g => [g.key, g])) as Record<ContractGroupKey, typeof CONTRACT_GROUPS[number]>
 )
 const counts = computed(() => groupCounts(props.filtered))
-const showGroupHeaders = computed(() => CONTRACT_GROUPS.filter(g => counts.value[g.key] > 0).length > 1)
+const showGroupHeaders = false
 
 function rowGroup(c: ContractWithDays): ContractGroupKey {
   return contractGroup(c)
@@ -89,14 +92,16 @@ const emit = defineEmits<{
   openDetail:              [c: ContractWithDays]
   approve:                 [id: string]
   delete:                  [id: string]
-  'update:activeFilter':   [v: FilterTab]
-  'update:statusFilter':   [v: StatusFilter]
-  'update:categoryFilter': [v: string]
-  'update:regionFilter':   [v: string]
-  'update:searchQuery':    [v: string]
-  'update:currentPage':    [v: number]
-  'update:startDateFilter': [v: string]
-  'update:endDateFilter':   [v: string]
+  'update:activeFilter':          [v: FilterTab]
+  'update:statusFilter':          [v: StatusFilter]
+  'update:executionStatusFilter': [v: string]
+  'update:sortDir':               [v: SortDirection]
+  'update:categoryFilter':        [v: string]
+  'update:regionFilter':          [v: string]
+  'update:searchQuery':           [v: string]
+  'update:currentPage':           [v: number]
+  'update:startDateFilter':       [v: string]
+  'update:endDateFilter':         [v: string]
 }>()
 
 const showFilterPopover = ref(false)
@@ -104,6 +109,7 @@ const showFilterPopover = ref(false)
 const draftCategory = ref(props.categoryFilter || '')
 const draftRegion = ref(props.regionFilter || '')
 const draftStatus = ref(props.statusFilter || '')
+const draftExecutionStatus = ref(props.executionStatusFilter || '')
 const draftStartDate = ref(props.startDateFilter || '')
 const draftEndDate = ref(props.endDateFilter || '')
 
@@ -112,6 +118,7 @@ watch(showFilterPopover, (open) => {
     draftCategory.value = props.categoryFilter || ''
     draftRegion.value = props.regionFilter || ''
     draftStatus.value = props.statusFilter || ''
+    draftExecutionStatus.value = props.executionStatusFilter || ''
     draftStartDate.value = props.startDateFilter || ''
     draftEndDate.value = props.endDateFilter || ''
   }
@@ -121,6 +128,7 @@ function applyFilters() {
   emit('update:categoryFilter', draftCategory.value)
   emit('update:regionFilter', draftRegion.value)
   emit('update:statusFilter', draftStatus.value as StatusFilter)
+  emit('update:executionStatusFilter', draftExecutionStatus.value)
   emit('update:startDateFilter', draftStartDate.value)
   emit('update:endDateFilter', draftEndDate.value)
   showFilterPopover.value = false
@@ -130,12 +138,14 @@ function clearAll() {
   draftCategory.value = ''
   draftRegion.value = ''
   draftStatus.value = ''
+  draftExecutionStatus.value = ''
   draftStartDate.value = ''
   draftEndDate.value = ''
 
   emit('update:categoryFilter', '')
   emit('update:regionFilter', '')
   emit('update:statusFilter', '')
+  emit('update:executionStatusFilter', '')
   emit('update:startDateFilter', '')
   emit('update:endDateFilter', '')
   showFilterPopover.value = false
@@ -151,7 +161,10 @@ const activeFilterChips = computed(() => {
   }
   if (props.statusFilter) {
     const label = props.statusOptions.find(o => o.value === props.statusFilter)?.label || props.statusFilter
-    chips.push({ key: 'status', label: `Status: ${label}` })
+    chips.push({ key: 'status', label: `Approval: ${label}` })
+  }
+  if (props.executionStatusFilter) {
+    chips.push({ key: 'executionStatus', label: `Execution: ${props.executionStatusFilter}` })
   }
   if (props.startDateFilter) {
     chips.push({ key: 'startDate', label: `From: ${props.startDateFilter}` })
@@ -166,18 +179,19 @@ function removeChip(key: string) {
   if (key === 'category') emit('update:categoryFilter', '')
   if (key === 'region') emit('update:regionFilter', '')
   if (key === 'status') emit('update:statusFilter', '')
+  if (key === 'executionStatus') emit('update:executionStatusFilter', '')
   if (key === 'startDate') emit('update:startDateFilter', '')
   if (key === 'endDate') emit('update:endDateFilter', '')
 }
 
 const filterTabs: { label: string; value: FilterTab }[] = [
-  { label: 'All',           value: 'all'      },
-  { label: 'Draft',         value: 'draft'    },
-  { label: 'Active',        value: 'active'   },
-  { label: 'Inactive',      value: 'inactive' },
+  { label: 'All',               value: 'all'               },
+  { label: 'Draft',             value: 'draft'             },
   { label: 'Pending Execution', value: 'pending_execution' },
-  { label: 'Expiring Soon', value: 'expiring' },
-  { label: 'Expired',       value: 'expired'  },
+  { label: 'Active',            value: 'active'            },
+  { label: 'Expiring Soon',     value: 'expiring'          },
+  { label: 'Expired',           value: 'expired'           },
+  { label: 'Inactive',          value: 'inactive'          },
 ]
 
 const palette = BRAND_PALETTE
@@ -265,16 +279,30 @@ const categories = [
               </Select>
             </div>
 
-            <!-- Status -->
+            <!-- Approval Status -->
             <div class="space-y-1">
-              <label class="text-[10px] font-semibold text-black/40 uppercase tracking-wider block">Status</label>
+              <label class="text-[10px] font-semibold text-black/40 uppercase tracking-wider block">Approval Status</label>
               <Select :model-value="draftStatus || '__all__'" @update:model-value="(v) => draftStatus = (v === '__all__' ? '' : (v as StatusFilter))">
                 <SelectTrigger class="w-full h-8 rounded-md border-black/10 bg-white text-xs text-black/70 focus:ring-brand-blue/15">
-                  <SelectValue placeholder="All Status" />
+                  <SelectValue placeholder="All Approval Statuses" />
                 </SelectTrigger>
                 <SelectContent class="bg-white border border-black/10 shadow-lg">
-                  <SelectItem value="__all__">All Status</SelectItem>
-                  <SelectItem v-for="opt in statusOptions.filter(o => o.value !== '')" :key="opt.value" :value="opt.value">{{ opt.label }}</SelectItem>
+                  <SelectItem value="__all__">All Approval Statuses</SelectItem>
+                  <SelectItem v-for="s in APPROVAL_STATUS_HIERARCHY" :key="s" :value="s">{{ s }}</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <!-- Execution Status (Workflow Hierarchy) -->
+            <div class="space-y-1">
+              <label class="text-[10px] font-semibold text-black/40 uppercase tracking-wider block">Execution Status</label>
+              <Select :model-value="draftExecutionStatus || '__all__'" @update:model-value="(v) => draftExecutionStatus = (v === '__all__' ? '' : (v as string))">
+                <SelectTrigger class="w-full h-8 rounded-md border-black/10 bg-white text-xs text-black/70 focus:ring-brand-blue/15">
+                  <SelectValue placeholder="All Execution Stages" />
+                </SelectTrigger>
+                <SelectContent class="bg-white border border-black/10 shadow-lg">
+                  <SelectItem value="__all__">All Execution Stages</SelectItem>
+                  <SelectItem v-for="stage in EXECUTION_STATUS_HIERARCHY" :key="stage" :value="stage">{{ stage }}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -311,14 +339,20 @@ const categories = [
         </Popover>
       </div>
 
-      <!-- Search query input -->
-      <div class="relative w-full lg:w-64">
-        <Search class="w-3.5 h-3.5 text-black/30 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-        <input :value="searchQuery"
-          @input="emit('update:searchQuery', ($event.target as HTMLInputElement).value.trim())"
-          type="text" placeholder="Search contracts..."
-          maxlength="100"
-          class="w-full h-9 rounded-lg border border-black/10 bg-white pl-8.5 pr-3 text-sm placeholder:text-black/25 focus:border-brand-blue focus:outline-none focus:ring-2 focus:ring-brand-blue/15 transition" />
+      <!-- Sort order + Search query input -->
+      <div class="flex items-center gap-2.5 flex-wrap">
+        <SortOrderToggle
+          :model-value="props.sortDir ?? 'desc'"
+          @update:model-value="emit('update:sortDir', $event)"
+        />
+        <div class="relative w-full lg:w-64">
+          <Search class="w-3.5 h-3.5 text-black/30 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input :value="searchQuery"
+            @input="emit('update:searchQuery', ($event.target as HTMLInputElement).value.trim())"
+            type="text" placeholder="Search contracts..."
+            maxlength="100"
+            class="w-full h-9 rounded-lg border border-black/10 bg-white pl-8.5 pr-3 text-sm placeholder:text-black/25 focus:border-brand-blue focus:outline-none focus:ring-2 focus:ring-brand-blue/15 transition" />
+        </div>
       </div>
     </div>
 

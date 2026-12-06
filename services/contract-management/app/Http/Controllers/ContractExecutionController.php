@@ -15,6 +15,7 @@ use App\Models\Document;
 use App\Policies\ContractExecutionPolicy;
 use App\Services\ApprovalEngineService;
 use App\Services\AuthService;
+use App\Services\RealtimeEventPublisher;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -102,6 +103,14 @@ final class ContractExecutionController extends Controller
                 'error' => $e->getMessage(),
             ]);
         }
+
+        app(RealtimeEventPublisher::class)->publish(
+            'execution',
+            (string) $event->action,
+            $event->getKey(),
+            $contract->getKey(),
+            $request->input('auth_id') ? (int) $request->input('auth_id') : null
+        );
 
         return response()->json(['data' => $this->event($event, $contract)]);
     }
