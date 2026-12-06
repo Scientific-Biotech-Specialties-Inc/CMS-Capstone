@@ -5,6 +5,7 @@ import { ArrowLeft, FileText, Download, ExternalLink, Loader2, Printer, Menu, Ch
 import { useApiCache } from '@/composables/useApiCache'
 import { useAuth } from '@/composables/useAuth'
 import { setBreadcrumbTitle } from '@/composables/useBreadcrumbs'
+import DocumentIntegrityBadge from '@/components/shared/DocumentIntegrityBadge.vue'
 import VuePdfEmbed from 'vue-pdf-embed'
 import mammoth from 'mammoth'
 import DOMPurify from 'dompurify'
@@ -283,6 +284,7 @@ function printFile() {
       </div>
       
       <div class="flex items-center gap-2" v-if="document">
+        <DocumentIntegrityBadge :document-id="docId" variant="pill" />
         <button @click="printFile" :disabled="!pdfBlobUrl"
           class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-black/8 hover:bg-black/2 text-xs font-semibold text-black/60 hover:text-black transition disabled:opacity-50 disabled:cursor-not-allowed">
           <Printer class="w-3.5 h-3.5" />

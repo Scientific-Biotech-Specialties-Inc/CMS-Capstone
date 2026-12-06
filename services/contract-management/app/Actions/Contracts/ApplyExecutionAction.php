@@ -11,6 +11,7 @@ use App\Models\ContractStatus;
 use App\Models\Document;
 use App\Policies\ContractExecutionPolicy;
 use App\Services\ApprovalEngineService;
+use App\Services\DocumentIntegrityService;
 use App\Services\MalwareScannerService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -32,6 +33,7 @@ final readonly class ApplyExecutionAction
         private ContractExecutionPolicy $policy,
         private ApprovalEngineService $approval,
         private MalwareScannerService $scanner,
+        private DocumentIntegrityService $integrity,
     ) {}
 
     public function handle(Contract $contract, Request $request, array $input): ContractExecutionEvent
@@ -114,20 +116,64 @@ final readonly class ApplyExecutionAction
                     $uuid = (string) Str::uuid();
                     $folder = $fileCategory === 'draft' ? 'contracts/documents' : "contracts/{$fileCategory}";
                     $path = "{$folder}/{$uuid}.pdf";
+                    $signedAt = now();
+                    $seal = $this->integrity->signFilePath($file->getRealPath(), [
+                        'uuid' => $uuid,
+                        'contract_id' => (int) $contract->getKey(),
+                        'doc_category' => $fileCategory,
+                        'signed_by' => $actor,
+                        'signed_by_name' => $input['signer_name'] ?? $request->get('auth_name'),
+                        'signed_by_email' => $request->get('auth_email'),
+                        'signed_by_role' => $request->get('auth_role'),
+                        'signed_at' => $signedAt->toISOString(),
+                    ]);
+                    $draftDoc = $this->currentDraft($contract);
+                    $draftSha256 = $draftDoc?->content_sha256
+                        ?? $this->integrity->hashStoredDocument($draftDoc);
+
                     abort_unless($disk->putFileAs($folder, $file, "{$uuid}.pdf"), 503, 'The PDF could not be stored.');
                     $document = Document::create([
                         'contract_id' => (int) $contract->getKey(), 'uuid' => $uuid,
                         'file_name' => $file->getClientOriginalName(), 'file_path' => $path,
                         'file_type' => 'pdf', 'file_size' => $file->getSize(),
-                        'uploaded_by' => $actor, 'uploaded_at' => now(), 'scan_status' => $scanStatus,
+                        'uploaded_by' => $actor, 'uploaded_at' => $signedAt, 'scan_status' => $scanStatus,
                         'doc_category' => $fileCategory, 'signature_method' => $input['method'] ?? null,
                         'replaces_document_id' => $fileCategory === 'notarized' ? $contract->signed_document_id : $contract->execution_draft_id,
+                        'content_sha256' => $seal['content_sha256'],
+                        'digital_signature' => $seal['digital_signature'],
+                        'signature_algorithm' => $seal['signature_algorithm'],
+                        'digital_signature_meta' => $seal['digital_signature_meta'],
                         'signature_evidence' => ($input['method'] ?? null) === 'e_signature' ? [
-                            'actor_id' => $actor, 'signer_name' => $input['signer_name'],
-                            'page' => (int) $input['signature_page'], 'x' => (float) $input['signature_x'], 'y' => (float) $input['signature_y'],
+                            'actor_id' => $actor,
+                            'signer_name' => $input['signer_name'],
+                            'signer_email' => $request->get('auth_email'),
+                            'signer_role' => $request->get('auth_role'),
+                            'page' => (int) $input['signature_page'],
+                            'x' => (float) $input['signature_x'],
+                            'y' => (float) $input['signature_y'],
                             'width' => isset($input['signature_width']) ? (float) $input['signature_width'] : 0.25,
-                            'signed_at' => now()->toISOString(), 'sha256' => hash_file('sha256', $file->getRealPath()),
-                        ] : null,
+                            'signed_at' => $signedAt->toISOString(),
+                            'sha256' => $seal['content_sha256'],
+                            'draft_document_id' => $contract->execution_draft_id,
+                            'draft_sha256' => $draftSha256,
+                            'consent_accepted' => true,
+                            'consent_text' => $input['consent_text'] ?? 'I confirm my intent to electronically sign this approved contract draft.',
+                            'legal_basis' => 'RA 8792 (Philippine Electronic Commerce Act)',
+                            'ip_address' => $request->ip(),
+                            'user_agent' => mb_substr((string) $request->userAgent(), 0, 300),
+                        ] : (in_array($fileCategory, ['signed', 'notarized'], true) ? [
+                            'actor_id' => $actor,
+                            'signer_name' => $request->get('auth_name'),
+                            'signer_email' => $request->get('auth_email'),
+                            'signer_role' => $request->get('auth_role'),
+                            'signed_at' => $signedAt->toISOString(),
+                            'sha256' => $seal['content_sha256'],
+                            'draft_document_id' => $contract->execution_draft_id,
+                            'draft_sha256' => $draftSha256,
+                            'legal_basis' => 'RA 8792 (Philippine Electronic Commerce Act)',
+                            'ip_address' => $request->ip(),
+                            'user_agent' => mb_substr((string) $request->userAgent(), 0, 300),
+                        ] : null),
                     ]);
                 }
 

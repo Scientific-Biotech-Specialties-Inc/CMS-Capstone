@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { FileText, GitBranch } from 'lucide-vue-next'
+import { ExternalLink, FileText, GitBranch } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import type { ExecutionAction, ExecutionEvent, ExecutionState } from '@/composables/useContractExecution'
 
@@ -23,6 +23,21 @@ const lastReturn = computed(() => {
 })
 const reviewerRoles = computed(() => new Intl.ListFormat(undefined, { type: 'disjunction' })
   .format(props.state?.pending?.reviewer_roles ?? []))
+
+const unsignedDocumentId = computed(() =>
+  props.state?.pending?.draft_document_id || props.state?.draft_document_id || null
+)
+
+const submittedDocumentId = computed(() => {
+  const docId = props.state?.pending?.review_document_id || props.state?.pending?.document_id || null
+  return docId && docId !== unsignedDocumentId.value ? docId : null
+})
+
+const submittedDocumentLabel = computed(() => {
+  const pending = props.state?.pending
+  if (pending?.document_category === 'notarized' || pending?.stage === 'Signed') return 'Notarized Version'
+  return 'Signed Version'
+})
 
 function documentUrl(documentId?: string | null) {
   if (!documentId) return ''
@@ -62,7 +77,30 @@ function eventLabel(event: ExecutionEvent) {
           <time :datetime="state.pending.created_at">{{ new Date(state.pending.created_at).toLocaleString() }}</time>
         </p>
         <p v-if="reviewerRoles" class="mt-2">Waiting for {{ reviewerRoles }} to confirm.</p>
-        <a v-if="state.pending?.document_id" :href="documentUrl(state.pending.document_id)" target="_blank" rel="noopener" class="mt-2 inline-flex items-center gap-2 font-semibold underline"><FileText class="size-4" /> Review submitted PDF</a>
+        <div v-if="submittedDocumentId || (unsignedDocumentId && (state.awaiting_confirmation || state.paused))" class="mt-3 flex flex-wrap gap-2">
+          <a
+            v-if="submittedDocumentId"
+            :href="documentUrl(submittedDocumentId)"
+            target="_blank"
+            rel="noopener"
+            class="inline-flex items-center gap-1.5 rounded-md border border-amber-300 bg-white px-2.5 py-1 text-xs font-semibold text-brand-navy hover:border-brand-blue transition-colors"
+          >
+            <FileText class="size-3.5" />
+            <span>{{ submittedDocumentLabel }}</span>
+            <ExternalLink class="size-3 opacity-70" />
+          </a>
+          <a
+            v-if="unsignedDocumentId"
+            :href="documentUrl(unsignedDocumentId)"
+            target="_blank"
+            rel="noopener"
+            class="inline-flex items-center gap-1.5 rounded-md border border-amber-300 bg-white px-2.5 py-1 text-xs font-semibold text-brand-navy hover:border-brand-blue transition-colors"
+          >
+            <FileText class="size-3.5" />
+            <span>Unsigned Version</span>
+            <ExternalLink class="size-3 opacity-70" />
+          </a>
+        </div>
       </div>
       <div class="mt-4 flex flex-wrap gap-2">
         <Button v-if="state.allowed.submit" class="bg-brand-navy text-white hover:bg-brand-dark" @click="$emit('executionAction', 'submit')">{{ submitLabel }}</Button>

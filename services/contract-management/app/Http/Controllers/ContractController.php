@@ -112,6 +112,9 @@ class ContractController extends Controller
             'source_reference_id'        => $contract->source_reference_id,
             'supporting_expense_summary' => $contract->supporting_expense_summary,
             'created_at'                 => $contract->created_at?->toISOString(),
+            'signed_document_id'         => $contract->signed_document_id,
+            'notarized_document_id'      => $contract->notarized_document_id,
+            'is_legally_binding'         => !empty($contract->signed_document_id),
             'documents'        => ($contract->relationLoaded('documents') ? $contract->documents : collect())
                 ->reject(fn ($d) => ($d->doc_category === 'signed' && (string) $d->getKey() !== $contract->signed_document_id)
                     || ($d->doc_category === 'notarized' && (string) $d->getKey() !== $contract->notarized_document_id))
@@ -128,6 +131,8 @@ class ContractController extends Controller
                 'is_primary' => (string) $d->getKey() === $contract->signed_document_id,
                 'signer_name' => (string) $d->getKey() === $contract->signed_document_id
                     ? ($d->signature_evidence['signer_name'] ?? null) : null,
+                'content_sha256' => $d->content_sha256,
+                'signature_algorithm' => $d->signature_algorithm,
             ])->values(),
         ];
     }
@@ -656,6 +661,12 @@ class ContractController extends Controller
             return response()->json(['message' => 'Contract not found.'], 404);
         }
 
+        if (!empty($contract->signed_document_id)) {
+            return response()->json([
+                'message' => 'Signed contracts are legally binding and cannot be edited directly. Submit a formal contract amendment instead.',
+            ], 409);
+        }
+
         // Authorization check if Sales / Employee editing another user's contract (allow unassigned Drafts)
         $role = $request->get('auth_role');
         $userId = $request->get('auth_id');
@@ -1098,6 +1109,12 @@ class ContractController extends Controller
 
         if (!$contract) {
             return response()->json(['message' => 'Contract not found.'], 404);
+        }
+
+        if (!empty($contract->signed_document_id)) {
+            return response()->json([
+                'message' => 'Signed contracts are legally binding and cannot be deleted.',
+            ], 409);
         }
 
         $userId = $request->get('auth_id');

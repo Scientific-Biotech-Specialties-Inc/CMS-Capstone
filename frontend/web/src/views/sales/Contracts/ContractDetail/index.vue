@@ -24,6 +24,7 @@ import VersionHistoryDrawer     from './VersionHistoryDrawer.vue'
 import ConfirmationDialog       from '@/components/shared/ConfirmationDialog.vue'
 import RejectionReasonModal     from './RejectionReasonModal.vue'
 import HighRiskApprovalModal    from '@/components/shared/HighRiskApprovalModal.vue'
+import DocumentIntegrityBadge   from '@/components/shared/DocumentIntegrityBadge.vue'
 import WorkflowTrackerModal     from '@/components/shared/ContractWorkflowTracker/WorkflowTrackerModal.vue'
 import ExecutionActionDialog    from './ExecutionActionDialog.vue'
 import type { WorkflowGroup, WorkflowProgress } from '@/types/contractWorkflow'
@@ -374,6 +375,13 @@ const {
 
 const activeExecutionAction = ref<ExecutionAction | null>(null)
 const currentExecution = computed(() => executionLoading.value || executionLoadError.value ? null : executionState.value)
+const signedDocumentId = computed(() => {
+  const docs = displayedContract.value?.docs ?? []
+  const notarized = docs.find(d => d.category === 'notarized')
+  if (notarized?.id) return notarized.id
+  const primarySigned = docs.find(d => d.isPrimary || d.category === 'signed')
+  return primarySigned?.id ?? null
+})
 
 const executionSubmitLabel = computed(() => {
   const stage = currentExecution.value?.stage
@@ -1186,6 +1194,12 @@ const activeSnapForDiff = computed(() => {
 
       <InternalApprovalActions v-if="!viewingSnapshotVersion && !isEditing && myTasks.length > 1" :tasks="myTasks"
         :save="(task, outcome, reason) => decide(id, task, outcome, reason)" @changed="refreshExecution" />
+
+      <DocumentIntegrityBadge
+        v-if="!viewingSnapshotVersion && !isEditing && signedDocumentId"
+        :document-id="signedDocumentId"
+        variant="banner"
+      />
 
       <ContractInfoSection
         v-if="displayedContract"
