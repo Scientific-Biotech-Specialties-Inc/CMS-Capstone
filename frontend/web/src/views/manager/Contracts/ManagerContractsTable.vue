@@ -224,13 +224,13 @@ const categories = [
     </div>
 
     <!-- Filters + search -->
-    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 px-6 py-4 border-b border-black/5 bg-black/[0.005]">
-      <div class="flex flex-wrap items-center gap-3">
+    <div class="flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-black/5 bg-black/[0.005]">
+      <div class="flex flex-wrap items-center gap-2.5 min-w-0">
         <!-- Tabs -->
-        <div class="flex items-center gap-0.5 bg-black/4 rounded-md p-1">
+        <div class="flex items-center gap-0.5 bg-black/4 rounded-md p-1 max-w-full overflow-x-auto">
           <button v-for="tab in filterTabs" :key="tab.value"
             @click="emit('update:activeFilter', tab.value)"
-            class="flex items-center gap-1.5 px-4 py-1.5 text-sm rounded transition-all font-medium"
+            class="flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm rounded transition-all font-medium whitespace-nowrap shrink-0"
             :class="activeFilter === tab.value
               ? 'bg-white text-black shadow-sm'
               : 'text-black/40 hover:text-black/60'">
@@ -241,7 +241,7 @@ const categories = [
         <!-- Filters Popover Trigger -->
         <Popover v-model:open="showFilterPopover">
           <PopoverTrigger as-child>
-            <Button variant="outline" class="h-9 gap-2 text-sm border-black/10 bg-white text-black/70 hover:text-black font-semibold">
+            <Button variant="outline" class="h-9 gap-2 text-sm border-black/10 bg-white text-black/70 hover:text-black font-semibold shrink-0">
               <Filter class="w-4 h-4 text-black/40" />
               Filters
             </Button>
@@ -340,12 +340,12 @@ const categories = [
       </div>
 
       <!-- Sort order + Search query input -->
-      <div class="flex items-center gap-2.5 flex-wrap">
+      <div class="flex flex-wrap sm:flex-nowrap items-center gap-2.5 w-full 2xl:w-auto justify-between sm:justify-end">
         <SortOrderToggle
           :model-value="props.sortDir ?? 'desc'"
           @update:model-value="emit('update:sortDir', $event)"
         />
-        <div class="relative w-full lg:w-64">
+        <div class="relative w-full sm:w-56 shrink-0">
           <Search class="w-3.5 h-3.5 text-black/30 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input :value="searchQuery"
             @input="emit('update:searchQuery', ($event.target as HTMLInputElement).value.trim())"
@@ -375,15 +375,15 @@ const categories = [
     <Table>
       <TableHeader class="bg-black/1.8">
         <TableRow class="border-b border-black/4 hover:bg-transparent">
-          <TableHead class="text-[11px] font-semibold text-black/40 uppercase tracking-wider py-3 pl-6 w-56">Contract</TableHead>
-          <TableHead class="text-[11px] font-semibold text-black/40 uppercase tracking-wider py-3">Category</TableHead>
-          <TableHead class="text-[11px] font-semibold text-black/40 uppercase tracking-wider py-3">Region</TableHead>
-          <TableHead class="text-[11px] font-semibold text-black/40 uppercase tracking-wider py-3">End Date</TableHead>
-          <TableHead class="text-[11px] font-semibold text-black/40 uppercase tracking-wider py-3">Remaining Time</TableHead>
-          <TableHead class="text-[11px] font-semibold text-black/40 uppercase tracking-wider py-3">Contract State</TableHead>
-          <TableHead class="text-[11px] font-semibold text-black/40 uppercase tracking-wider py-3">Status</TableHead>
-          <TableHead class="text-[11px] font-semibold text-black/40 uppercase tracking-wider py-3">Sales Rep</TableHead>
-          <TableHead class="w-12 py-3" />
+          <TableHead class="text-[11px] font-semibold text-black/40 uppercase tracking-wider py-3 pl-4 sm:pl-6 min-w-[170px]">Contract</TableHead>
+          <TableHead class="text-[11px] font-semibold text-black/40 uppercase tracking-wider py-3 whitespace-nowrap">Category</TableHead>
+          <TableHead class="text-[11px] font-semibold text-black/40 uppercase tracking-wider py-3 whitespace-nowrap">Region</TableHead>
+          <TableHead class="text-[11px] font-semibold text-black/40 uppercase tracking-wider py-3 whitespace-nowrap">End Date</TableHead>
+          <TableHead class="text-[11px] font-semibold text-black/40 uppercase tracking-wider py-3 whitespace-nowrap">Remaining Time</TableHead>
+          <TableHead class="text-[11px] font-semibold text-black/40 uppercase tracking-wider py-3 whitespace-nowrap">Contract State</TableHead>
+          <TableHead class="text-[11px] font-semibold text-black/40 uppercase tracking-wider py-3 whitespace-nowrap">Status</TableHead>
+          <TableHead class="text-[11px] font-semibold text-black/40 uppercase tracking-wider py-3 whitespace-nowrap">Sales Rep</TableHead>
+          <TableHead class="w-12 py-3 pr-4 sm:pr-6" />
         </TableRow>
       </TableHeader>
 
@@ -451,9 +451,9 @@ const categories = [
               @click="emit('openDetail', c)">
 
             <!-- Contract ID + Partner -->
-            <TableCell class="py-4 pl-6">
+            <TableCell class="py-4 pl-4 sm:pl-6">
               <div class="flex items-center gap-2">
-                <p class="text-sm font-medium text-black leading-snug truncate max-w-[220px]"
+                <p class="text-sm font-medium text-black leading-snug truncate max-w-[180px]"
                   :title="c.businessPartner">{{ c.businessPartner }}</p>
                 <Flag
                   v-if="aiRiskAssessmentVisible && riskLevels[c.id]?.status === 'completed' && riskLevels[c.id]?.riskLevel"
@@ -472,19 +472,19 @@ const categories = [
             </TableCell>
 
             <!-- Category -->
-            <TableCell class="py-4 text-sm text-black/60">{{ c.category }}</TableCell>
+            <TableCell class="py-4 text-sm text-black/60 whitespace-nowrap">{{ c.category }}</TableCell>
 
             <!-- Region -->
-            <TableCell class="py-4 text-sm text-black/60">{{ c.region }}</TableCell>
+            <TableCell class="py-4 text-sm text-black/60 whitespace-nowrap">{{ c.region }}</TableCell>
 
             <!-- End Date -->
-            <TableCell class="py-4">
+            <TableCell class="py-4 whitespace-nowrap">
               <p class="text-sm font-medium text-black">{{ fmtDate(c.endDate) }}</p>
               <p class="text-xs text-black/35 mt-0.5">from {{ fmtDate(c.startDate) }}</p>
             </TableCell>
 
             <!-- Remaining Time -->
-            <TableCell class="py-4 text-sm text-black/60">{{ formatRemainingTime(c.endDate) }}</TableCell>
+            <TableCell class="py-4 text-sm text-black/60 whitespace-nowrap">{{ formatRemainingTime(c.endDate) }}</TableCell>
 
             <!-- Contract State -->
             <TableCell class="py-4">
@@ -514,7 +514,7 @@ const categories = [
                   :style="{ backgroundColor: avatarColor(c.createdBy) }">
                   {{ initials(c.createdBy) }}
                 </div>
-                <span class="text-xs font-medium text-black/70 leading-snug">{{ c.createdBy }}</span>
+                <span class="text-xs font-medium text-black/70 leading-snug truncate max-w-[110px]" :title="c.createdBy">{{ c.createdBy }}</span>
               </div>
             </TableCell>
 

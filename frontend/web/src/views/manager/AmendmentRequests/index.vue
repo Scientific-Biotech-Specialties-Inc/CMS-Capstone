@@ -97,7 +97,7 @@ onDomainSync(['amendments', 'contracts'], () => {
 </script>
 
 <template>
-  <div class="p-8 space-y-6 font-poppins">
+  <div class="p-4 sm:p-6 lg:p-8 space-y-6 font-poppins">
     <!-- Header -->
     <div>
       <h1 class="text-xl font-semibold text-black">Amendment Requests</h1>
@@ -105,11 +105,11 @@ onDomainSync(['amendments', 'contracts'], () => {
     </div>
 
     <!-- Filter Tabs + Search -->
-    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white border border-black/8 rounded-lg p-4 shadow-sm">
-      <div class="flex items-center gap-0.5 bg-black/4 rounded-md p-1">
+    <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-4 bg-white border border-black/8 rounded-lg p-4 shadow-sm">
+      <div class="flex items-center gap-0.5 bg-black/4 rounded-md p-1 max-w-full overflow-x-auto">
         <button v-for="tab in (['all', 'pending', 'approved', 'rejected'] as const)" :key="tab"
           @click="handleFilterChange(tab)"
-          class="px-4 py-1.5 text-sm rounded capitalize transition-all font-medium"
+          class="px-3.5 py-1.5 text-xs sm:text-sm rounded capitalize transition-all font-medium whitespace-nowrap shrink-0"
           :class="activeFilter === tab
             ? 'bg-white text-black shadow-sm font-semibold'
             : 'text-black/40 hover:text-black/60'">
@@ -118,9 +118,9 @@ onDomainSync(['amendments', 'contracts'], () => {
       </div>
 
       <!-- Sort Order + Search Input -->
-      <div class="flex items-center gap-2.5 flex-wrap">
+      <div class="flex flex-wrap sm:flex-nowrap items-center gap-2.5 w-full xl:w-auto justify-between sm:justify-end">
         <SortOrderToggle v-model="sortDir" @update:model-value="currentPage = 1" />
-        <div class="relative w-full lg:w-64">
+        <div class="relative w-full sm:w-56 shrink-0">
           <Search class="w-3.5 h-3.5 text-black/30 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input 
             v-model="searchQuery"
