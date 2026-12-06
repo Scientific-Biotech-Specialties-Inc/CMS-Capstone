@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { provide, onMounted } from 'vue'
-import { Save } from 'lucide-vue-next'
+import { provide, onMounted, ref } from 'vue'
+import { Save, Bell, Database } from 'lucide-vue-next'
 import { useToast } from '@/composables/useToast'
-import NotificationsTab  from './NotificationsTab.vue'
+import NotificationsTab   from './NotificationsTab.vue'
+import DatabaseBackupTab  from './DatabaseBackupTab.vue'
 
 import { useSystemConfig } from '@/composables/useSystemConfig'
 
 const { success, error: errorToast } = useToast()
 
 const { cfg, loading, fetchConfig, saveConfig } = useSystemConfig()
+const activeTab = ref<'notifications' | 'backups'>('notifications')
 
 onMounted(async () => {
   await fetchConfig()
@@ -27,14 +29,15 @@ async function saveChanges() {
 </script>
 
 <template>
-  <div class="p-8 space-y-6">
+  <div class="p-8 space-y-6 font-poppins">
 
-    <div class="flex items-start justify-between">
+    <div class="flex flex-wrap items-start justify-between gap-4">
       <div>
         <h1 class="text-xl font-semibold text-black">System Configuration</h1>
-        <p class="text-sm text-black/40 mt-0.5">Manage system-wide settings, notifications, and access controls.</p>
+        <p class="text-sm font-montserrat text-black/45 mt-0.5">Manage system-wide notifications, automated database backups, and access controls.</p>
       </div>
       <button
+        v-if="activeTab === 'notifications'"
         @click="saveChanges"
         :disabled="loading"
         class="flex items-center gap-2 bg-brand-navy hover:bg-brand-dark text-white text-sm font-semibold px-4 py-2.5 rounded-lg transition-colors disabled:opacity-50"
@@ -44,7 +47,30 @@ async function saveChanges() {
       </button>
     </div>
 
-    <NotificationsTab />
+    <!-- Tab Switcher -->
+    <div class="inline-flex p-1 bg-black/5 rounded-xl border border-black/5 gap-1">
+      <button
+        type="button"
+        @click="activeTab = 'notifications'"
+        class="px-4 py-2 rounded-lg text-xs font-semibold transition-all flex items-center gap-2"
+        :class="activeTab === 'notifications' ? 'bg-white text-brand-navy shadow-sm' : 'text-black/50 hover:text-black'"
+      >
+        <Bell class="w-3.5 h-3.5" />
+        Notifications
+      </button>
+      <button
+        type="button"
+        @click="activeTab = 'backups'"
+        class="px-4 py-2 rounded-lg text-xs font-semibold transition-all flex items-center gap-2"
+        :class="activeTab === 'backups' ? 'bg-white text-brand-navy shadow-sm' : 'text-black/50 hover:text-black'"
+      >
+        <Database class="w-3.5 h-3.5" />
+        Database Backup
+      </button>
+    </div>
+
+    <NotificationsTab v-if="activeTab === 'notifications'" />
+    <DatabaseBackupTab v-else />
 
   </div>
 </template>
