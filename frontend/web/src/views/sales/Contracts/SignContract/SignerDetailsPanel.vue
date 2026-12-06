@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { AlertCircle, Loader2, Sparkles } from 'lucide-vue-next'
+import { AlertCircle, Loader2, ShieldCheck, Sparkles } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import SignatureInput from '../ContractDetail/SignatureInput.vue'
 
 defineProps<{
   signerName: string
+  signerEmail?: string
+  signerRole?: string
   signature: string | null
   signatureWidth: number
   consent: boolean
@@ -36,6 +38,10 @@ const sizePresets = [
     <!-- Header title -->
     <div class="shrink-0 border-b border-slate-100 pb-2">
       <h3 class="text-base font-bold text-slate-800">Signer Credentials</h3>
+      <p v-if="signerEmail || signerRole" class="mt-1 flex items-center gap-1.5 text-[11px] font-montserrat text-slate-500">
+        <ShieldCheck class="size-3.5 shrink-0 text-emerald-600" />
+        <span class="truncate">Verified session: {{ [signerEmail, signerRole].filter(Boolean).join(' · ') }}</span>
+      </p>
     </div>
 
     <div class="min-h-0 space-y-4 lg:-mx-2 lg:overflow-y-auto lg:px-2">
@@ -129,7 +135,12 @@ const sizePresets = [
             class="mt-0.5 size-4 accent-brand-navy rounded cursor-pointer"
             @change="$emit('update:consent', ($event.target as HTMLInputElement).checked)"
           />
-          <span>I confirm my intent to sign this approved draft at the position shown. <span class="text-red-500">*</span></span>
+          <span>
+            I confirm my intent to sign this approved draft at the position shown. <span class="text-red-500">*</span>
+            <span class="mt-0.5 block font-montserrat text-[11px] text-slate-500">
+              Legally binding under RA 8792 (Philippine E-Commerce Act). Once signed, this contract is sealed with SHA-256/HMAC-SHA256 and locked against direct edits.
+            </span>
+          </span>
         </label>
         <p v-if="attemptedSubmit && !consent" class="text-xs text-red-600 flex items-center gap-1 pl-6">
           <AlertCircle class="w-3.5 h-3.5" /> Consent confirmation is required.
