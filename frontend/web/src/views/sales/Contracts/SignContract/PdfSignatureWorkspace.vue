@@ -82,10 +82,10 @@ watch(() => props.includeNameBelowSignature, async () => {
 watch(zoom, () => { nextTick(syncFrameWidth) })
 
 function clampAndEmit(x: number, y: number, width: number) {
-  if (!frame.value || !overlay.value || !ready.value || props.disabled) return
+  if (!frame.value || !ready.value || props.disabled) return
   const bounds = frame.value.getBoundingClientRect()
-  const sigRect = overlay.value.getBoundingClientRect()
-  const heightRatio = sigRect.height > 0 ? sigRect.height / bounds.height : 0.08
+  const sigRect = overlay.value?.getBoundingClientRect()
+  const heightRatio = sigRect && bounds.height > 0 && sigRect.height > 0 ? sigRect.height / bounds.height : 0.08
 
   const clampedX = Math.max(0, Math.min(x, 1 - width))
   const clampedY = Math.max(0, Math.min(y, 1 - heightRatio))
@@ -94,12 +94,16 @@ function clampAndEmit(x: number, y: number, width: number) {
 }
 
 function placeAtPointer(event: MouseEvent) {
-  if (props.readonlyPreview || !props.signature || !frame.value || !overlay.value || props.disabled) return
+  if (props.readonlyPreview || !props.signature || !frame.value || props.disabled) return
   const bounds = frame.value.getBoundingClientRect()
   const sigWidth = bounds.width * props.signatureWidth
-  const targetX = (event.clientX - bounds.left - sigWidth / 2) / bounds.width
-  const targetY = (event.clientY - bounds.top - 20) / bounds.height
+  const targetX = bounds.width > 0 ? (event.clientX - bounds.left - sigWidth / 2) / bounds.width : position.value.x
+  const targetY = bounds.height > 0 ? (event.clientY - bounds.top - 20) / bounds.height : position.value.y
   clampAndEmit(targetX, targetY, props.signatureWidth)
+}
+
+function placeOnCurrentPage() {
+  clampAndEmit(position.value.x, position.value.y, props.signatureWidth)
 }
 
 function dragStart(event: PointerEvent) {
@@ -137,13 +141,13 @@ function startResize(event: PointerEvent) {
     <!-- Top toolbar: Page switcher, zoom, placement indicator -->
     <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
       <div class="flex items-center gap-2">
-        <Button type="button" variant="outline" size="sm" :disabled="disabled || page <= 1" @click="page--">
+        <Button type="button" variant="outline" size="sm" data-testid="prev-page-btn" :disabled="disabled || page <= 1" @click="page--">
           <ChevronLeft class="size-4" />
         </Button>
         <span class="text-xs font-semibold text-slate-700 min-w-24 text-center">
           Page {{ page }} of {{ pageCount || '…' }}
         </span>
-        <Button type="button" variant="outline" size="sm" :disabled="disabled || page >= pageCount" @click="page++">
+        <Button type="button" variant="outline" size="sm" data-testid="next-page-btn" :disabled="disabled || page >= pageCount" @click="page++">
           <ChevronRight class="size-4" />
         </Button>
       </div>
@@ -151,6 +155,16 @@ function startResize(event: PointerEvent) {
       <!-- Placement badge -->
       <div class="flex items-center gap-2">
         <template v-if="!readonlyPreview">
+          <button
+            v-if="signature && (!placement || placement.page !== page) && ready"
+            type="button"
+            data-testid="place-on-current-page-btn"
+            :disabled="disabled"
+            class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-brand-navy text-white hover:bg-brand-dark transition-colors cursor-pointer"
+            @click="placeOnCurrentPage"
+          >
+            {{ placement ? `Move here (Page ${page})` : `Place on Page ${page}` }}
+          </button>
           <span v-if="placement" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
             <CheckCircle2 class="size-3.5" /> Placed on Page {{ placement.page }}
           </span>
@@ -197,19 +211,23 @@ function startResize(event: PointerEvent) {
           @rendering-failed="failure = true"
         />
 
-        <!-- Placed Signature Box (Interactive) -->
+        <!-- Placed Signature Box (Interactive & travels across all pages) -->
         <button
-          v-if="!readonlyPreview && ready && signature && (!placement || placement.page === page)"
+          v-if="!readonlyPreview && ready && signature"
           ref="overlay"
           type="button"
+          data-testid="signature-overlay-box"
           :disabled="disabled"
-          class="absolute touch-none cursor-move rounded border-2 border-brand-blue bg-brand-blue/15 shadow-lg group focus-visible:outline-2 focus-visible:outline-brand-navy min-w-0"
+          class="absolute touch-none cursor-move rounded border-2 shadow-lg group focus-visible:outline-2 focus-visible:outline-brand-navy min-w-0"
+          :class="placement && placement.page !== page
+            ? 'border-dashed border-brand-blue/80 bg-brand-blue/10 opacity-85 hover:opacity-100'
+            : 'border-brand-blue bg-brand-blue/15'"
           :style="{
             left: `${position.x * 100}%`,
             top: `${position.y * 100}%`,
             width: `${signatureWidth * 100}%`
           }"
-          @click.stop
+          @click.stop="placeOnCurrentPage"
           @pointerdown="dragStart"
           @pointermove="onPointerMove"
           @lostpointercapture="drag = null"
@@ -233,7 +251,7 @@ function startResize(event: PointerEvent) {
             </p>
           </div>
           <span class="absolute -top-5 left-0 px-1.5 py-0.5 bg-brand-navy text-[10px] text-white font-mono rounded opacity-90 whitespace-nowrap">
-            {{ Math.round(signatureWidth * 100) }}% size
+            {{ placement && placement.page !== page ? `Click/drag to move to p.${page}` : `${Math.round(signatureWidth * 100)}% size` }}
           </span>
           <!-- Corner Resize Handle (Bottom-Right) -->
           <span

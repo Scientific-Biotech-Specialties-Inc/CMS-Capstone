@@ -300,6 +300,49 @@ final class ContractExecutionTest extends TestCase
             ->assertJsonPath('data.state', 'pending');
     }
 
+    public function test_approval_progress_marks_signed_completed_immediately_after_confirming_for_signing(): void
+    {
+        Bus::fake([SyncContractToMeilisearch::class]);
+        $submission = $this->stageAction('owner', 'submit', 'SBSI Review')->assertOk()->json('data.id');
+        $this->stageAction('manager', 'confirm', 'SBSI Review', ['submission_id' => $submission])->assertOk();
+
+        $this->ownerPermissions = [ContractExecutionPolicy::BYPASS];
+        $this->stageAction('owner', 'submit', 'Client Review')->assertOk();
+
+        $this->ownerPermissions = [];
+        $signing = $this->stageAction('owner', 'submit', 'For Signing', [
+            'method' => 'scanned_upload',
+            'file' => $this->pdf(),
+        ])->assertOk()->json('data');
+
+        $this->stageAction('manager', 'confirm', 'For Signing', ['submission_id' => $signing['id']])->assertOk();
+
+        $progress = $this->withHeaders(['Authorization' => 'Bearer owner', 'Accept' => 'application/json'])
+            ->getJson('/api/contracts/'.$this->contract->getKey().'/approval-progress')
+            ->assertOk()
+            ->json('data.execution_stages');
+
+        $byStage = collect($progress)->keyBy('stage');
+        $this->assertSame('completed', $byStage['For Signing']['status']);
+        $this->assertSame('completed', $byStage['Signed']['status']);
+        $this->assertFalse($byStage['Signed']['is_current']);
+        $this->assertSame([], $byStage['Signed']['reviewer_roles']);
+        $this->assertSame('pending', $byStage['Notarized PDF']['status']);
+
+        // Submitting a Notarized PDF activates the Notarized PDF node (not Signed)
+        $this->stageAction('owner', 'submit', 'Signed', ['file' => $this->pdf()])->assertOk();
+
+        $progressAfterNotarizeSubmit = $this->withHeaders(['Authorization' => 'Bearer owner', 'Accept' => 'application/json'])
+            ->getJson('/api/contracts/'.$this->contract->getKey().'/approval-progress')
+            ->assertOk()
+            ->json('data.execution_stages');
+
+        $byStageAfter = collect($progressAfterNotarizeSubmit)->keyBy('stage');
+        $this->assertSame('completed', $byStageAfter['Signed']['status']);
+        $this->assertSame('active', $byStageAfter['Notarized PDF']['status']);
+        $this->assertTrue($byStageAfter['Notarized PDF']['is_current']);
+    }
+
     private function stageAction(string $token, string $action, string $stage, array $payload = []): TestResponse
     {
         return $this->withHeaders(['Authorization' => "Bearer {$token}", 'Accept' => 'application/json'])
