@@ -7,6 +7,7 @@ import { useToast } from '@/composables/useToast'
 import { useVendorService } from '@/composables/useVendorService'
 import { setBreadcrumbTitle } from '@/composables/useBreadcrumbs'
 import ConfirmationDialog from '@/components/shared/ConfirmationDialog.vue'
+import { handleTinInput, onTinKeydown } from '@/lib/validation'
 import type { AddPartnerForm, TabKey } from '@/types/partner'
 
 const router = useRouter()
@@ -34,12 +35,12 @@ const isSaving = ref(false)
 const showSaveConfirm = ref(false)
 
 const form = reactive<AddPartnerForm>({
-  name: '', industry: '', region: '', status: 'Active',
+  name: '', industry: '', region: '', classTier: 'Class C', status: 'Active',
   contactPerson: '', email: '', phone: '', address: '', tinNumber: '',
 })
 
 const touched = reactive({
-  name: false, industry: false, region: false,
+  name: false, industry: false, region: false, classTier: false,
   contactPerson: false, email: false, phone: false, address: false, tinNumber: false,
 })
 
@@ -64,6 +65,7 @@ onMounted(async () => {
       form.name = partner.name
       form.industry = partner.industry
       form.region = partner.region ?? ''
+      form.classTier = partner.classTier ?? 'Class C'
       form.status = partner.status
       form.contactPerson = partner.contactPerson
       form.email = partner.email
@@ -105,7 +107,7 @@ function err(field: keyof typeof touched, extra = true) {
 function handleSubmit() {
   Object.keys(touched).forEach(k => ((touched as Record<string, boolean>)[k] = true))
   
-  if (!form.name || form.name.trim().length < 2 || !form.industry || !form.region || !form.contactPerson || !emailValid.value || !phoneValid.value || !form.address || (activeTab.value === 'suppliers' && !tinValid.value)) {
+  if (!form.name || form.name.trim().length < 2 || !form.industry || !form.region || (activeTab.value === 'partners' && !form.classTier) || !form.contactPerson || !emailValid.value || !phoneValid.value || !form.address.trim() || (activeTab.value === 'suppliers' && !tinValid.value)) {
     return
   }
 
@@ -240,6 +242,19 @@ async function confirmSubmit() {
               </select>
             </div>
 
+            <div v-if="activeTab === 'partners'" class="flex flex-col gap-1.5">
+              <label class="text-xs font-semibold text-black/55 uppercase tracking-wide">Class Tier <span class="text-red-500">*</span></label>
+              <select v-model="form.classTier" @blur="touched.classTier = true"
+                class="h-9 rounded-md border px-3 text-sm bg-white focus:outline-none focus:ring-2 transition"
+                :class="[!form.classTier ? 'text-black/30' : 'text-black', touched.classTier && !form.classTier ? 'border-red-400 focus:border-red-400 focus:ring-red-400/15' : 'border-black/12 focus:border-brand-blue focus:ring-brand-blue/15']">
+                <option value="" disabled>Select class tier</option>
+                <option value="Class A">Class A</option>
+                <option value="Class B">Class B</option>
+                <option value="Class C">Class C</option>
+              </select>
+              <p v-if="touched.classTier && !form.classTier" class="text-xs text-red-500">Class tier is required.</p>
+            </div>
+
           </div>
         </div>
 
@@ -290,7 +305,7 @@ async function confirmSubmit() {
           <h2 class="text-xs font-semibold text-black/40 uppercase tracking-widest mb-4">Additional Information</h2>
           <div class="flex flex-col gap-1.5">
             <label class="text-xs font-semibold text-black/55 uppercase tracking-wide">TIN Number <span class="text-red-500">*</span></label>
-            <input v-model="form.tinNumber" @blur="touched.tinNumber = true" type="text" placeholder="000-000-000-000" maxlength="100"
+            <input :value="form.tinNumber" @keydown="onTinKeydown" @input="handleTinInput($event, v => form.tinNumber = v)" @blur="touched.tinNumber = true" type="text" inputmode="numeric" placeholder="000-000-000-000" maxlength="18"
               class="w-full h-9 rounded-md border bg-white px-3 text-sm placeholder:text-black/25 focus:outline-none focus:ring-2 transition"
               :class="err('tinNumber', !tinValid)" />
             <p v-if="touched.tinNumber && !form.tinNumber" class="text-xs text-red-500">TIN Number is required.</p>

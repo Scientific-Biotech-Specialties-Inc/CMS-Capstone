@@ -10,6 +10,8 @@ final readonly class UploadDocumentPayload
 {
     public function __construct(
         public UploadedFile $file,
-        public ?int $contractId
+        public ?int $contractId,
+        public ?string $editorHtml = null,
+        public ?string $replacesDocumentId = null,
     ) {}
 }

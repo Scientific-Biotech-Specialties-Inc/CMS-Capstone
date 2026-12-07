@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watchEffect } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   Building2, Truck, ArrowLeft, Pencil, Trash2,
@@ -10,17 +10,20 @@ import { useToast } from '@/composables/useToast'
 import { useVendorService } from '@/composables/useVendorService'
 import { usePartners } from '@/composables/usePartners'
 import { useAuth } from '@/composables/useAuth'
+import { useNotifications } from '@/composables/useNotifications'
 import { setBreadcrumbTitle } from '@/composables/useBreadcrumbs'
 import PartnerLinkedContracts from '@/views/admin/Partners/PartnerLinkedContracts.vue'
+import PartnerReimbursementHistory from '@/views/admin/Partners/PartnerReimbursementHistory.vue'
 import DeleteConfirmDialog from '@/views/admin/Partners/DeleteConfirmDialog.vue'
-import type { Partner, TabKey } from '@/types/partner'
+import type { Partner, TabKey, VendorReimbursement, VendorReimbursementMeta } from '@/types/partner'
 
 const route  = useRoute()
 const router = useRouter()
-const { success, error } = useToast()
+const { success, warning, error } = useToast()
 const { fetchPartnerById, fetchSupplierById } = useVendorService()
-const { fetchVendorContracts, detachContract, deletePartner } = usePartners()
+const { fetchVendorContracts, fetchVendorReimbursements, detachContract, deletePartner } = usePartners()
 const { hasPermission } = useAuth()
+const { reimbursementSyncSeq } = useNotifications()
 
 const rawCode = route.params.code as string
 const code = rawCode ? rawCode.replace(/^(BP-)+/i, 'BP-').replace(/^(SP-)+/i, 'SP-') : ''
@@ -33,6 +36,15 @@ const activeTab = computed<TabKey>(() => type === 'bp' ? 'partners' : 'suppliers
 
 const partner   = ref<Partner | null>(null)
 const loading   = ref(true)
+const reimbursements = ref<VendorReimbursement[]>([])
+const reimbursementsLoading = ref(false)
+const reimbursementsRefreshing = ref(false)
+const reimbursementsMeta = ref<VendorReimbursementMeta>({
+  sermsConnected: true,
+  count: 0,
+  totalAmount: 0,
+  syncedAt: null,
+})
 
 watchEffect(() => {
   if (partner.value?.name) {
@@ -77,6 +89,7 @@ async function loadPartner() {
       const dbId = Number(partner.value.db_id || partner.value.id)
       const contracts = await fetchVendorContracts(activeTab.value, dbId)
       partner.value.linkedContracts = contracts
+      void loadReimbursements(dbId)
     }
   } catch {
     partner.value = null
@@ -84,6 +97,62 @@ async function loadPartner() {
     loading.value = false
   }
 }
+
+async function loadReimbursements(vendorId: number | string, mode: 'initial' | 'manual' | 'silent' = 'initial') {
+  if (mode === 'silent' && (reimbursementsLoading.value || reimbursementsRefreshing.value || reimbursementsSilentInFlight)) {
+    return
+  }
+  if (mode === 'manual') {
+    reimbursementsRefreshing.value = true
+  } else if (mode === 'initial') {
+    reimbursementsLoading.value = true
+  } else {
+    reimbursementsSilentInFlight = true
+  }
+  try {
+    const res = await fetchVendorReimbursements(activeTab.value, vendorId)
+    reimbursements.value = res.items
+    reimbursementsMeta.value = res.meta
+    if (mode === 'manual') {
+      if (res.meta.sermsConnected) {
+        success('Reimbursements synced', `Loaded ${res.items.length} SERMS reimbursement record(s).`)
+      } else {
+        warning('SERMS unreachable', 'Showing stored reimbursement records saved in CMS.')
+      }
+    }
+  } catch {
+    if (mode === 'manual') {
+      error('Sync failed', 'Could not fetch reimbursement history from SERMS.')
+    }
+  } finally {
+    if (mode === 'initial') reimbursementsLoading.value = false
+    if (mode === 'manual') reimbursementsRefreshing.value = false
+    if (mode === 'silent') reimbursementsSilentInFlight = false
+  }
+}
+
+let reimbursementsSilentInFlight = false
+const REIMBURSEMENT_POLL_MS = 20_000
+let reimbursementPollTimer: ReturnType<typeof setInterval> | null = null
+
+function refreshReimbursementsSilently() {
+  if (!partner.value) return
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+  const dbId = Number(partner.value.db_id || partner.value.id)
+  if (dbId > 0) {
+    void loadReimbursements(dbId, 'silent')
+  }
+}
+
+function handleRefreshReimbursements() {
+  if (!partner.value) return
+  const dbId = Number(partner.value.db_id || partner.value.id)
+  void loadReimbursements(dbId, 'manual')
+}
+
+watch(reimbursementSyncSeq, () => {
+  refreshReimbursementsSilently()
+})
 
 function handleCreateContractForPartner() {
   if (!partner.value) return
@@ -96,7 +165,23 @@ function handleOpenContract(contractId: string) {
   router.push(`${prefix}/contracts/${contractId}`)
 }
 
-onMounted(loadPartner)
+onMounted(() => {
+  void loadPartner()
+  reimbursementPollTimer = setInterval(refreshReimbursementsSilently, REIMBURSEMENT_POLL_MS)
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', refreshReimbursementsSilently)
+  }
+})
+
+onUnmounted(() => {
+  if (reimbursementPollTimer) {
+    clearInterval(reimbursementPollTimer)
+    reimbursementPollTimer = null
+  }
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', refreshReimbursementsSilently)
+  }
+})
 
 // ── Edit ─────────────────────────────────────────────────────────────────────
 
@@ -234,6 +319,9 @@ const statusClass = computed(() => {
             <p class="text-sm text-black/45 mt-0.5 truncate" :title="partner.industry || '—'">{{ partner.industry || '—' }}</p>
             <div class="flex items-center gap-2 mt-2">
               <span class="text-xs font-mono text-black/30 bg-black/4 px-2 py-0.5 rounded">{{ displayId }}</span>
+              <span v-if="type === 'bp'" class="text-xs font-semibold px-2.5 py-0.5 rounded-full border bg-[#EFF6FF] text-[#252578] border-[#2E85D8]/25">
+                {{ partner.classTier || 'Class C' }}
+              </span>
             </div>
           </div>
           <span class="text-sm font-semibold px-3 py-1 rounded-full border shrink-0" :class="statusClass">
@@ -331,6 +419,20 @@ const statusClass = computed(() => {
           :can-manage="isAdmin"
           @detach="handleDetachContract"
           @open-contract="handleOpenContract"
+        />
+      </div>
+
+      <!-- Related Reimbursement History (SERMS) -->
+      <div class="bg-white rounded-xl border border-black/8 shadow-sm p-6">
+        <PartnerReimbursementHistory
+          :items="reimbursements"
+          :loading="reimbursementsLoading"
+          :refreshing="reimbursementsRefreshing"
+          :serms-connected="reimbursementsMeta.sermsConnected"
+          :total-amount="reimbursementsMeta.totalAmount"
+          :synced-at="reimbursementsMeta.syncedAt"
+          :vendor-type="activeTab"
+          @refresh="handleRefreshReimbursements"
         />
       </div>
 

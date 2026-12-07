@@ -4,8 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Models\ApprovalTask;
 use App\Models\Contract;
+use App\Models\Workflow;
 use App\Services\ApprovalEngineService;
 use App\Services\AuthService;
+use App\Services\RealtimeEventPublisher;
 use App\Services\RoleProxyService;
 use Illuminate\Http\Request;
 
@@ -34,7 +36,29 @@ class ApprovalEngineController extends Controller
      */
     public function progress(Request $request, $id)
     {
-        $contract = Contract::where('contract_code', $id)->orWhere('contract_id', $id)->firstOrFail();
+        $contract = Contract::with(['approvalStatus', 'workflowStatus'])
+            ->where('contract_code', $id)->orWhere('contract_id', $id)->firstOrFail();
+
+        $role = $request->get('auth_role');
+        $permissions = (array) $request->get('auth_permissions', []);
+        if (
+            in_array($role, ['Sales', 'Employee'], true)
+            && !in_array('cms.contracts.approve', $permissions, true)
+            && $contract->created_by !== null
+            && (int) $contract->created_by !== (int) $request->get('auth_id')
+        ) {
+            return response()->json(['message' => 'Forbidden.'], 403);
+        }
+
+        // Creator display for the tracker's synthetic "Contract created"
+        // node. Resolved in batch style.
+        $creatorName = null;
+        if ($contract->created_by) {
+            foreach ($this->authService->getUsersBatch([(int) $contract->created_by]) as $u) {
+                $full = trim(($u['first_name'] ?? '') . ' ' . ($u['last_name'] ?? ''));
+                $creatorName = $full !== '' ? $full : ($u['email'] ?? null);
+            }
+        }
 
         $instances = \App\Models\ApprovalInstance::with(['tasks', 'workflow.steps.workflowStepRoles'])
             ->where('contract_id', $contract->contract_id)
@@ -42,7 +66,19 @@ class ApprovalEngineController extends Controller
             ->get();
 
         if ($instances->isEmpty()) {
-            return response()->json(['data' => ['engine' => false, 'runs' => []]]);
+            return response()->json([
+                'data' => [
+                    'engine' => false,
+                    'contract_id' => $contract->contract_code ?? (string) $contract->contract_id,
+                    'contract_created_at' => $contract->created_at?->toIso8601String(),
+                    'contract_created_by' => $creatorName,
+                    'my_tasks' => [],
+                    'current_step_roles' => $contract->approvalStatus?->status_name === 'Pending' ? ['Manager'] : [],
+                    'runs' => [],
+                    'legacy_run' => $this->synthesizeLegacyRun($contract, $creatorName),
+                    'execution_stages' => $this->buildExecutionStages($contract, null),
+                ],
+            ]);
         }
 
         // Phase 6 live-data wiring: enrich every task once per response so
@@ -60,8 +96,11 @@ class ApprovalEngineController extends Controller
         }
 
         $delegateIds = $instances->flatMap(fn ($i) => $i->tasks)
-            ->filter(fn ($t) => $t->acted_via_delegation && $t->acted_by_user_id)
-            ->map(fn ($t) => (int) $t->acted_by_user_id)
+            ->flatMap(fn ($t) => array_filter([
+                $t->acted_via_delegation ? $t->acted_by_user_id : null,
+                $t->assigned_override_user_id,
+            ]))
+            ->map(fn ($id) => (int) $id)
             ->unique()->values()->all();
         $userNames = [];
         if (!empty($delegateIds)) {
@@ -74,16 +113,16 @@ class ApprovalEngineController extends Controller
             }
         }
 
-        // Creator display for the tracker's synthetic "Contract created"
-        // node (Phase 6 mocks always start with one; the engine itself
-        // only stores workflow steps). Resolved in the same batch style.
-        $creatorName = null;
-        if ($contract->created_by) {
-            foreach ($this->authService->getUsersBatch([(int) $contract->created_by]) as $u) {
-                $full = trim(($u['first_name'] ?? '') . ' ' . ($u['last_name'] ?? ''));
-                $creatorName = $full !== '' ? $full : ($u['email'] ?? null);
-            }
+        $latest = $instances->last();
+        if ($latest && $this->engine->reconcileOnHoldTasks($latest) > 0) {
+            $latest->load('tasks');
         }
+        $actor = (int) $request->get('auth_id');
+        $mayAct = $latest->isInProgress() && (!config('services.features.enforce_sod') || (int) $contract->created_by !== $actor);
+        $myTasks = $mayAct ? $latest->tasks
+            ->filter(fn (ApprovalTask $task) => (int) $task->step_id === (int) $latest->current_step_id && $this->engine->canActOn($task, $actor))
+            ->map(fn (ApprovalTask $task) => ['id' => $task->id, 'role_name' => $roleMeta[$task->auth_role_id]['current_name'] ?? $task->auth_role_id])
+            ->values() : [];
 
         return response()->json([
             'data' => [
@@ -91,11 +130,13 @@ class ApprovalEngineController extends Controller
                 'contract_id' => $contract->contract_code ?? (string) $contract->contract_id,
                 'contract_created_at' => $contract->created_at?->toIso8601String(),
                 'contract_created_by' => $creatorName,
+                'my_tasks' => $myTasks,
                 // Phase 7: the roles owning the latest run's current step,
                 // so the frontend can label the nudge button without
                 // deriving it from tracker nodes. [] when no run is active.
                 'current_step_roles' => $this->resolveCurrentStepRoleNames($instances->last(), $roleMeta),
                 'runs' => $instances->map(fn ($instance) => $this->formatRun($instance, $roleMeta, $userNames))->values(),
+                'execution_stages' => $this->buildExecutionStages($contract, $instances->last()?->workflow),
             ],
         ]);
     }
@@ -123,9 +164,76 @@ class ApprovalEngineController extends Controller
 
         $actingUserId = (int) $request->get('auth_id');
 
+        // Separation of Duties: a contract creator cannot approve or reject
+        // their own contract when enforce_sod is active.
+        if (
+            config('services.features.enforce_sod')
+            && $contract->created_by !== null
+            && (int) $contract->created_by === $actingUserId
+        ) {
+            return response()->json([
+                'message' => 'You cannot approve or reject a contract you created.',
+            ], 403);
+        }
+
         $task = $this->engine->decide($task, $actingUserId, $request->input('decision'), $request->input('comment'));
+        app(RealtimeEventPublisher::class)->publish(
+            'approvals',
+            $request->input('decision'),
+            $task->id,
+            $contract->contract_id,
+            $actingUserId
+        );
 
         return response()->json(['data' => $this->formatTask($task)]);
+    }
+
+    /**
+     * POST /contracts/{id}/approval-restart — Admin/Super Admin restarts a specific
+     * contract onto its contract type's active workflow from Step 1 with remark.
+     */
+    public function restart(Request $request, $id)
+    {
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'min:5', 'max:500'],
+        ]);
+
+        $contract = Contract::where('contract_code', $id)
+            ->orWhere('contract_id', is_numeric($id) ? (int) $id : 0)
+            ->firstOrFail();
+
+        $workflow = $this->engine->resolveActiveWorkflow((int) $contract->category_id);
+        if (!$workflow) {
+            return response()->json([
+                'message' => 'No active workflow is configured for this contract type.',
+            ], 422);
+        }
+
+        $instance = $this->engine->restartContractOnWorkflow(
+            $contract,
+            $workflow,
+            (int) $request->get('auth_id'),
+            trim($validated['reason']),
+            (string) $request->get('auth_role', '')
+        );
+
+        app(RealtimeEventPublisher::class)->publish(
+            'approvals',
+            'restarted',
+            $instance->id,
+            $contract->contract_id,
+            (int) $request->get('auth_id')
+        );
+
+        return response()->json([
+            'data' => [
+                'instance_id'    => $instance->id,
+                'run_number'     => $instance->run_number,
+                'status'         => $instance->status,
+                'workflow_id'    => $instance->workflow_id,
+                'restart_reason' => $instance->restart_reason,
+            ],
+        ]);
     }
 
     /**
@@ -163,9 +271,11 @@ class ApprovalEngineController extends Controller
         $tasksByStep = $instance->tasks->groupBy('step_id');
 
         return [
-            'run_number' => $instance->run_number,
-            'status'     => $instance->status,
-            'current_step_id' => $instance->current_step_id,
+            'run_number'        => $instance->run_number,
+            'status'            => $instance->status,
+            'restart_reason'    => $instance->restart_reason,
+            'current_step_id'   => $instance->current_step_id,
+            'draft_document_id' => $instance->draft_document_id,
             'groups'     => $steps->map(function ($step) use ($tasksByStep, $instance, $roleMeta, $userNames) {
                 $tasks = $tasksByStep->get($step->id, collect());
                 return [
@@ -237,19 +347,190 @@ class ApprovalEngineController extends Controller
             && in_array($task->status, ['pending', 'on_hold'], true);
 
         return [
-            'id'                   => $task->id,
-            'step_id'              => $task->step_id,
-            'auth_role_id'         => $task->auth_role_id,
-            'role_name'            => $stepRole?->role_name_snapshot,
-            'role_deleted'         => $deleted,
-            'role_renamed_from'    => $renamedFrom,
-            'delegate_name'        => $delegateName,
-            'is_current'           => (bool) $isCurrent,
-            'status'               => $task->status,
-            'acted_by_user_id'     => $task->acted_by_user_id,
-            'acted_via_delegation' => $task->acted_via_delegation,
-            'acted_at'             => $task->acted_at?->toIso8601String(),
-            'comment'              => $task->comment,
+            'id'                        => $task->id,
+            'step_id'                   => $task->step_id,
+            'auth_role_id'              => $task->auth_role_id,
+            'role_name'                 => $stepRole?->role_name_snapshot,
+            'role_deleted'              => $deleted,
+            'role_renamed_from'         => $renamedFrom,
+            'delegate_name'             => $delegateName,
+            'assigned_override_user_id' => $task->assigned_override_user_id,
+            'assigned_override_name'    => $task->assigned_override_user_id ? ($userNames[(int) $task->assigned_override_user_id] ?? null) : null,
+            'override_reason'           => $task->override_reason,
+            'escalated_at'              => $task->escalated_at?->toIso8601String(),
+            'escalation_reason'         => $task->escalation_reason,
+            'is_current'                => (bool) $isCurrent,
+            'status'                    => $task->status,
+            'acted_by_user_id'          => $task->acted_by_user_id,
+            'acted_via_delegation'      => $task->acted_via_delegation,
+            'acted_at'                  => $task->acted_at?->toIso8601String(),
+            'comment'                   => $task->comment,
         ];
+    }
+
+    private function synthesizeLegacyRun(Contract $contract, ?string $creatorName): array
+    {
+        $statusName = $contract->approvalStatus?->status_name ?? 'Pending';
+        $nodeStatus = match ($statusName) {
+            'Approved' => 'completed',
+            'Rejected' => 'rejected',
+            default => 'active',
+        };
+
+        return [
+            'run_number' => 1,
+            'status' => $nodeStatus === 'completed' ? 'approved' : ($nodeStatus === 'rejected' ? 'revisions_required' : 'in_progress'),
+            'current_step_id' => 1,
+            'draft_document_id' => $contract->execution_draft_id,
+            'groups' => [
+                [
+                    'step_id' => 1,
+                    'mode' => 'sequential',
+                    'roles' => [
+                        [
+                            'auth_role_id' => 0,
+                            'role_name' => 'Manager',
+                            'role_deleted' => false,
+                            'role_renamed_from' => null,
+                        ],
+                    ],
+                    'tasks' => [
+                        [
+                            'id' => 1,
+                            'step_id' => 1,
+                            'auth_role_id' => 0,
+                            'role_name' => 'Manager',
+                            'role_deleted' => false,
+                            'role_renamed_from' => null,
+                            'delegate_name' => null,
+                            'is_current' => $nodeStatus === 'active',
+                            'status' => $nodeStatus,
+                            'acted_by_user_id' => null,
+                            'acted_via_delegation' => false,
+                            'acted_at' => $nodeStatus !== 'active' ? ($contract->internal_approved_at?->toIso8601String() ?? $contract->updated_at?->toIso8601String()) : null,
+                            'comment' => $contract->rejection_reason,
+                        ],
+                    ],
+                ],
+            ],
+        ];
+    }
+
+    private function buildExecutionStages(Contract $contract, ?Workflow $workflow): array
+    {
+        $stages = ['SBSI Review', 'Client Review', 'For Signing', 'Signed', 'Notarized PDF'];
+        $isApproved = $contract->approvalStatus?->status_name === 'Approved';
+        $currentWorkflowStage = $contract->workflowStatus?->status_name;
+        $events = $contract->executionEvents()->orderBy('id')->get();
+        $pendingEvent = $events->where('state', 'pending')->first();
+        $latestEventByStage = $events->groupBy('stage')->map(fn ($evts) => $evts->last());
+        $configuredReviewers = $workflow?->execution_reviewers ?? [];
+
+        $currIdx = -1;
+        if ($isApproved) {
+            $found = array_search($currentWorkflowStage, $stages, true);
+            $currIdx = $found !== false ? $found : 0;
+            if ($currentWorkflowStage === 'Notarized PDF' || $contract->notarized_document_id) {
+                $currIdx = 4;
+            }
+        }
+
+        $isSigned = $isApproved && (
+            in_array($currentWorkflowStage, ['Signed', 'Notarized PDF'], true)
+            || !empty($contract->signed_document_id)
+        );
+        $isNotarized = $isApproved && (
+            $currentWorkflowStage === 'Notarized PDF'
+            || !empty($contract->notarized_document_id)
+        );
+        $signingEvt = $latestEventByStage->get('For Signing');
+        $notarizationEvt = $latestEventByStage->get('Signed');
+
+        $result = [];
+        foreach ($stages as $i => $stageName) {
+            $revConfig = $configuredReviewers[$stageName] ?? [];
+            $reviewerNames = !empty($revConfig)
+                ? array_column($revConfig, 'role_name')
+                : ($stageName === 'For Signing' ? ['Manager', 'CEO'] : ['Manager']);
+
+            $latestEvt = $latestEventByStage->get($stageName);
+            $actedAt = $latestEvt?->decided_at?->toIso8601String() ?? $latestEvt?->created_at?->toIso8601String();
+            $docId = $latestEvt?->document_id;
+            $isCurrent = false;
+
+            if (!$isApproved) {
+                $status = 'pending';
+                $subText = 'Execution starts after approval';
+            } elseif ($stageName === 'Signed' && $isSigned) {
+                // Once For Signing is confirmed and the contract is Signed, the Signed step is completed (Done), not waiting on Manager approval.
+                $status = 'completed';
+                $isCurrent = false;
+                $reviewerNames = [];
+                $actedAt = $signingEvt?->decided_at?->toIso8601String()
+                    ?? $signingEvt?->created_at?->toIso8601String()
+                    ?? $actedAt;
+                $subText = $signingEvt?->reason ? 'Confirmed · ' . $signingEvt->reason : 'Signed & confirmed';
+                $docId = $contract->signed_document_id ?: $signingEvt?->document_id;
+            } elseif ($stageName === 'Notarized PDF') {
+                if ($isNotarized) {
+                    $status = 'completed';
+                    $isCurrent = false;
+                    $actedAt = $notarizationEvt?->decided_at?->toIso8601String()
+                        ?? $notarizationEvt?->created_at?->toIso8601String()
+                        ?? $actedAt;
+                    $subText = $notarizationEvt?->reason ? 'Confirmed · ' . $notarizationEvt->reason : 'Confirmed';
+                    $docId = $contract->notarized_document_id ?: $notarizationEvt?->document_id;
+                } elseif ($currIdx >= 3 && $pendingEvent && $pendingEvent->stage === 'Signed') {
+                    // Notarized PDF submitted while contract is Signed (stored under stage='Signed' by ApplyExecutionAction)
+                    $status = 'active';
+                    $isCurrent = true;
+                    $actedAt = $pendingEvent->created_at?->toIso8601String();
+                    $subText = 'Submitted · Awaiting confirmation';
+                    $docId = $pendingEvent->document_id;
+                } elseif ($currIdx >= 3 && $notarizationEvt && $notarizationEvt->state === 'returned') {
+                    $status = 'on_hold';
+                    $isCurrent = true;
+                    $actedAt = $notarizationEvt->decided_at?->toIso8601String() ?? $notarizationEvt->created_at?->toIso8601String();
+                    $subText = 'Returned' . ($notarizationEvt->reason ? ' · ' . $notarizationEvt->reason : '');
+                } else {
+                    $status = 'pending';
+                    $isCurrent = false;
+                    $subText = 'Optional post-signing step';
+                }
+            } elseif ($isNotarized || ($i < $currIdx)) {
+                $status = 'completed';
+                $subText = $latestEvt?->reason ? 'Confirmed · ' . $latestEvt->reason : 'Confirmed';
+            } elseif ($i === $currIdx) {
+                $isCurrent = true;
+                if ($contract->revision_paused_at) {
+                    $status = 'on_hold';
+                    $subText = 'Revision requested';
+                } elseif ($pendingEvent && $pendingEvent->stage === $stageName) {
+                    $status = 'active';
+                    $subText = 'Submitted · Awaiting confirmation';
+                } elseif ($latestEvt && $latestEvt->state === 'returned') {
+                    $status = 'on_hold';
+                    $subText = 'Returned' . ($latestEvt->reason ? ' · ' . $latestEvt->reason : '');
+                } else {
+                    $status = 'active';
+                    $subText = $stageName === 'For Signing' ? 'Awaiting signed document' : 'In progress';
+                }
+            } else {
+                $status = 'pending';
+                $subText = 'Pending';
+            }
+
+            $result[] = [
+                'stage' => $stageName,
+                'status' => $status,
+                'is_current' => $isCurrent,
+                'acted_at' => $actedAt,
+                'reviewer_roles' => $reviewerNames,
+                'sub_text' => $subText,
+                'document_id' => $docId,
+            ];
+        }
+
+        return $result;
     }
 }

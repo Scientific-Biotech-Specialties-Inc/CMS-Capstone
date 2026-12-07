@@ -28,22 +28,34 @@ class InternalMetricsController extends Controller
 
         $avgRiskScore = RiskAssessmentResult::whereNotNull('risk_score')->avg('risk_score');
 
-        $mostCitedClauses = RiskAssessmentFinding::selectRaw('playbook_clause_id, count(*) as count')
-            ->whereNotNull('playbook_clause_id')
-            ->groupBy('playbook_clause_id')
+        $mostCitedClauses = RiskAssessmentFinding::query()
+            ->leftJoin('playbook_clauses', 'risk_assessment_findings.playbook_clause_id', '=', 'playbook_clauses.id')
+            ->whereNotNull('risk_assessment_findings.playbook_clause_id')
+            ->selectRaw('risk_assessment_findings.playbook_clause_id, playbook_clauses.clause_code, playbook_clauses.title, playbook_clauses.category, count(*) as count')
+            ->groupBy(
+                'risk_assessment_findings.playbook_clause_id',
+                'playbook_clauses.clause_code',
+                'playbook_clauses.title',
+                'playbook_clauses.category'
+            )
             ->orderByDesc('count')
             ->limit(5)
             ->get();
 
+        $findingsBySeverity = RiskAssessmentFinding::selectRaw('severity, count(*) as count')
+            ->groupBy('severity')
+            ->pluck('count', 'severity');
+
         return response()->json([
-            'contracts_scanned'       => $totalScanned,
-            'scans_completed'         => $completed,
-            'scans_failed'            => $failed,
-            'by_risk_level'           => $byRiskLevel,
-            'avg_risk_score'          => $avgRiskScore !== null ? round((float) $avgRiskScore, 2) : null,
+            'contracts_scanned'           => $totalScanned,
+            'scans_completed'             => $completed,
+            'scans_failed'                => $failed,
+            'by_risk_level'               => $byRiskLevel,
+            'findings_by_severity'        => $findingsBySeverity,
+            'avg_risk_score'              => $avgRiskScore !== null ? round((float) $avgRiskScore, 2) : null,
             'most_cited_playbook_clauses' => $mostCitedClauses,
-            'vendor_suggestions_total'    => VendorSuggestionCandidate::count(),
-            'vendor_suggestions_accepted' => VendorSuggestionCandidate::where('decision', 'accepted')->count(),
+            'vendor_suggestions_total'     => VendorSuggestionCandidate::count(),
+            'vendor_suggestions_accepted'  => VendorSuggestionCandidate::where('decision', 'accepted')->count(),
             'vendor_suggestions_dismissed' => VendorSuggestionCandidate::where('decision', 'dismissed')->count(),
         ]);
     }

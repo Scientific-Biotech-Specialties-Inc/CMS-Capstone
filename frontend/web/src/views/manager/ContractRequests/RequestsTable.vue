@@ -10,6 +10,9 @@ import {
   DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import TablePagination from '@/components/shared/TablePagination.vue'
+import SortOrderToggle from '@/components/shared/SortOrderToggle.vue'
+import SourceSystemBadge from '@/components/shared/SourceSystemBadge.vue'
+import type { SortDirection } from '@/utils/contractSort'
 import { requestStatusBadge, fmtReqDate } from '@/types/contractRequest'
 import type { ContractRequest, RequestFilterTab } from '@/types/contractRequest'
 
@@ -17,6 +20,7 @@ const props = defineProps<{
   paginated:    ContractRequest[]
   filtered:     ContractRequest[]
   activeFilter: RequestFilterTab
+  sortDir?:     SortDirection
   searchQuery:  string
   currentPage:  number
   itemsPerPage: number
@@ -28,15 +32,16 @@ const emit = defineEmits<{
   approve:               [id: string]
   reject:                [id: string]
   'update:activeFilter': [v: RequestFilterTab]
+  'update:sortDir':      [v: SortDirection]
   'update:searchQuery':  [v: string]
   'update:currentPage':  [v: number]
 }>()
 
 const filterTabs: { label: string; value: RequestFilterTab }[] = [
-  { label: 'All',      value: 'all'      },
-  { label: 'Pending',  value: 'pending'  },
-  { label: 'Approved', value: 'approved' },
-  { label: 'Rejected', value: 'rejected' },
+  { label: 'All',          value: 'all'       },
+  { label: 'Pending',      value: 'pending'   },
+  { label: 'Under Review', value: 'reviewing' },
+  { label: 'Rejected',     value: 'rejected'  },
 ]
 
 const palette = BRAND_PALETTE
@@ -61,23 +66,29 @@ function avatarColor(name: string) {
     </div>
 
     <!-- Filters + search -->
-    <div class="flex items-center justify-between px-6 py-3 border-b border-black/5 gap-4">
-      <div class="flex items-center gap-0.5 bg-black/4 rounded-md p-1 flex-wrap">
+    <div class="flex flex-col xl:flex-row xl:items-center justify-between px-4 sm:px-6 py-3 border-b border-black/5 gap-3">
+      <div class="flex items-center gap-0.5 bg-black/4 rounded-md p-1 max-w-full overflow-x-auto">
         <button v-for="tab in filterTabs" :key="tab.value"
           @click="emit('update:activeFilter', tab.value)"
-          class="px-4 py-1.5 text-sm rounded transition-all font-medium"
+          class="px-3.5 py-1.5 text-xs sm:text-sm rounded transition-all font-medium whitespace-nowrap shrink-0"
           :class="activeFilter === tab.value
             ? 'bg-white text-black shadow-sm'
             : 'text-black/40 hover:text-black/60'">
           {{ tab.label }}
         </button>
       </div>
-      <div class="relative w-56 shrink-0">
-        <Search class="w-3.5 h-3.5 text-black/30 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-        <input :value="searchQuery"
-          @input="emit('update:searchQuery', ($event.target as HTMLInputElement).value.trim())"
-          type="text" placeholder="Search requests..."
-          class="w-full h-9 rounded-lg border border-black/10 bg-white pl-8.5 pr-3 text-sm placeholder:text-black/25 focus:border-brand-blue focus:outline-none focus:ring-2 focus:ring-brand-blue/15 transition" />
+      <div class="flex flex-wrap sm:flex-nowrap items-center gap-2.5 w-full xl:w-auto justify-between sm:justify-end">
+        <SortOrderToggle
+          :model-value="props.sortDir ?? 'desc'"
+          @update:model-value="emit('update:sortDir', $event)"
+        />
+        <div class="relative w-full sm:w-56 shrink-0">
+          <Search class="w-3.5 h-3.5 text-black/30 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input :value="searchQuery"
+            @input="emit('update:searchQuery', ($event.target as HTMLInputElement).value.trim())"
+            type="text" placeholder="Search requests..."
+            class="w-full h-9 rounded-lg border border-black/10 bg-white pl-8.5 pr-3 text-sm placeholder:text-black/25 focus:border-brand-blue focus:outline-none focus:ring-2 focus:ring-brand-blue/15 transition" />
+        </div>
       </div>
     </div>
 
@@ -146,7 +157,13 @@ function avatarColor(name: string) {
             @click="emit('openDetail', r)">
 
             <TableCell class="py-4 pl-6">
-              <p class="text-sm font-medium text-black leading-snug">{{ r.businessPartner }}</p>
+              <div class="flex items-center gap-2 flex-wrap">
+                <p class="text-sm font-medium text-black leading-snug">{{ r.businessPartner }}</p>
+                <SourceSystemBadge
+                  :source-system="r.sourceSystem"
+                  :source-reference-id="r.sourceReferenceId"
+                />
+              </div>
             </TableCell>
 
             <TableCell class="py-4 text-sm text-black/60">{{ r.category }}</TableCell>
@@ -191,14 +208,22 @@ function avatarColor(name: string) {
                   </DropdownMenuItem>
                   <template v-if="r.status === 'Pending' || r.status === 'Under Review'">
                     <DropdownMenuSeparator />
-                    <DropdownMenuItem @click="emit('approve', r.id)"
-                      class="gap-2.5 text-sm cursor-pointer text-emerald-600 focus:text-emerald-600 focus:bg-emerald-50">
-                      <CheckCircle class="w-3.5 h-3.5" /> Approve
+                    <DropdownMenuItem v-if="r.hasPendingApprovalWorkflow" as-child>
+                      <RouterLink :to="{ name: `${$route.path.split('/')[1]}-contracts-detail`, params: { id: r.contractId ?? r.contractDbId ?? r.id.replace(/^REQ-/, '') } }"
+                        class="gap-2.5 text-sm cursor-pointer">
+                        <Eye class="w-3.5 h-3.5 text-black/40" /> Review Approval
+                      </RouterLink>
                     </DropdownMenuItem>
-                    <DropdownMenuItem @click="emit('reject', r.id)"
-                      class="gap-2.5 text-sm cursor-pointer text-red-600 focus:text-red-600 focus:bg-red-50">
-                      <XCircle class="w-3.5 h-3.5" /> Reject
-                    </DropdownMenuItem>
+                    <template v-else-if="r.hasPendingApprovalWorkflow === false">
+                      <DropdownMenuItem @click="emit('approve', r.id)"
+                        class="gap-2.5 text-sm cursor-pointer text-emerald-600 focus:text-emerald-600 focus:bg-emerald-50">
+                        <CheckCircle class="w-3.5 h-3.5" /> Approve
+                      </DropdownMenuItem>
+                      <DropdownMenuItem @click="emit('reject', r.id)"
+                        class="gap-2.5 text-sm cursor-pointer text-red-600 focus:text-red-600 focus:bg-red-50">
+                        <XCircle class="w-3.5 h-3.5" /> Reject
+                      </DropdownMenuItem>
+                    </template>
                   </template>
                 </DropdownMenuContent>
               </DropdownMenu>

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\AggregatedMetric;
 use App\Models\DiagnosticInsight;
 use App\Models\PredictiveInsight;
+use App\Services\ContractMarginService;
 use App\Services\DescriptiveAggregationService;
 use App\Services\DiagnosticAnalysisService;
 use App\Services\PredictiveAnalysisService;
@@ -22,6 +23,7 @@ class AnalyticsController extends Controller
         protected DescriptiveAggregationService $descriptive,
         protected DiagnosticAnalysisService $diagnostic,
         protected PredictiveAnalysisService $predictive,
+        protected ContractMarginService $contractMargins,
     ) {
     }
 
@@ -102,6 +104,7 @@ class AnalyticsController extends Controller
                 'predicted_series'      => $p->predicted_series ?? [],
                 'confidence'            => $p->confidence,
                 'ai_narrative'          => $p->ai_narrative,
+                'metadata'              => $p->metadata ?? null,
                 'generated_at'          => $p->generated_at->toISOString(),
             ]);
 
@@ -131,10 +134,25 @@ class AnalyticsController extends Controller
         ]);
     }
 
+    /**
+     * GET /analytics/contract-margins — SERMS contract-tied expenses,
+     * burn rate, and True Net Contract Margin (Admin/Manager only).
+     */
+    public function contractMargins(Request $request)
+    {
+        if ($denied = $this->denyIfNotAuthorized($request)) {
+            return $denied;
+        }
+
+        return response()->json([
+            'data' => $this->contractMargins->compute(),
+        ]);
+    }
+
     private function denyIfNotAuthorized(Request $request): ?\Illuminate\Http\JsonResponse
     {
         $role = $request->get('auth_role');
-        if (!in_array($role, ['Admin', 'Manager'], true)) {
+        if (!in_array($role, ['Admin', 'Manager', 'CEO'], true)) {
             return response()->json(['message' => 'Forbidden.'], 403);
         }
         return null;

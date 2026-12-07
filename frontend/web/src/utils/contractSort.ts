@@ -1,19 +1,48 @@
 import type { ContractWithDays } from '@/types/contract'
 
+export type SortDirection = 'desc' | 'asc'
+
 /**
- * Section grouping + ordering for the contract lists.
- *
- * The "All" list is split into explicit, labelled sections so the ordering
- * reads intentionally instead of as a jumble:
- *
- *   Pending Approval -> Expiring Soon -> Active -> Expired -> Rejected
- *
- * Only `Approved` contracts participate in the lifecycle sections
- * (expiring/active/expired); `Pending` and `Rejected` are approval states and
- * get their own sections. This also fixes the old quirk where `Pending`
- * contracts were urgency-sorted alongside approved ones.
+ * Canonical workflow & approval status hierarchies across all modules.
+ * Execution stages strictly progress from SBSI Review -> Notarized PDF.
  */
+export const APPROVAL_STATUS_HIERARCHY = [
+  'Draft',
+  'Pending',
+  'Approved',
+  'Rejected',
+] as const
+
+export const EXECUTION_STATUS_HIERARCHY = [
+  'SBSI Review',
+  'Client Review',
+  'For Signing',
+  'Signed',
+  'Notarized PDF',
+] as const
+
+export const REQUEST_STATUS_HIERARCHY = [
+  'Pending',
+  'Under Review',
+  'Approved',
+  'Rejected',
+] as const
+
+export const AMENDMENT_STATUS_HIERARCHY = [
+  'Pending',
+  'Approved',
+  'Rejected',
+] as const
+
+export const MARGIN_STATUS_HIERARCHY = [
+  'Healthy',
+  'Watch',
+  'Over Budget',
+  'No Value Set',
+] as const
+
 export type ContractGroupKey =
+  | 'draft'
   | 'pending'
   | 'expiring'
   | 'active'
@@ -28,29 +57,22 @@ export interface ContractGroupMeta {
 }
 
 export const CONTRACT_GROUPS: ContractGroupMeta[] = [
-  { key: 'pending',  label: 'Pending Approval', hex: '#F59E0B' }, // Warning / Pending
-  { key: 'expiring', label: 'Expiring Soon',    hex: '#F59E0B' }, // Warning / Pending
-  { key: 'active',   label: 'Active',           hex: '#10B981' }, // Success / Approved
-  { key: 'expired',  label: 'Expired',          hex: '#EF4444' }, // Error
-  { key: 'rejected', label: 'Rejected',         hex: '#EF4444' }, // Error
+  { key: 'draft',    label: 'Draft',            hex: '#2E85D8' },
+  { key: 'pending',  label: 'Pending Approval', hex: '#F59E0B' },
+  { key: 'expiring', label: 'Expiring Soon',    hex: '#F59E0B' },
+  { key: 'active',   label: 'Active',           hex: '#10B981' },
+  { key: 'expired',  label: 'Expired',          hex: '#EF4444' },
+  { key: 'rejected', label: 'Rejected',         hex: '#EF4444' },
 ]
-
-const GROUP_ORDER: Record<ContractGroupKey, number> = {
-  pending: 0,
-  expiring: 1,
-  active: 2,
-  expired: 3,
-  rejected: 4,
-}
 
 const EXPIRING_THRESHOLD_DAYS = 30
 
-/** Missing/invalid `end_date` yields NaN days — treat as "still in force". */
 function normaliseDays(days: number): number {
   return Number.isFinite(days) ? days : Number.POSITIVE_INFINITY
 }
 
 export function contractGroup(c: ContractWithDays): ContractGroupKey {
+  if (c.approvalStatus === 'Draft') return 'draft'
   if (c.approvalStatus === 'Rejected') return 'rejected'
   if (c.approvalStatus === 'Pending') return 'pending'
 
@@ -62,39 +84,76 @@ export function contractGroup(c: ContractWithDays): ContractGroupKey {
 
 export function groupCounts(list: ContractWithDays[]): Record<ContractGroupKey, number> {
   const counts: Record<ContractGroupKey, number> = {
-    pending: 0, expiring: 0, active: 0, expired: 0, rejected: 0,
+    draft: 0, pending: 0, expiring: 0, active: 0, expired: 0, rejected: 0,
   }
   for (const c of list) counts[contractGroup(c)]++
   return counts
 }
 
-/** Newest first, using the numeric DB id (the display id may be a code). */
-function newestFirst(a: ContractWithDays, b: ContractWithDays): number {
-  return (b.contractDbId ?? 0) - (a.contractDbId ?? 0)
+function toTimestamp(iso: string | null | undefined): number | null {
+  if (!iso) return null
+  const ms = Date.parse(iso)
+  return Number.isFinite(ms) ? ms : null
 }
 
 /**
- * Sort a filtered contract list into its sections. Stable and non-mutating.
+ * Chronological sort by creation timestamp with numeric ID tie-breaker.
+ * Default (`dir = 'desc'`) places newly created records first.
  */
-export function sortContractsForAll<T extends ContractWithDays>(list: T[]): T[] {
-  return [...list].sort((a, b) => {
-    const group = contractGroup(a)
-    const orderDiff = GROUP_ORDER[group] - GROUP_ORDER[contractGroup(b)]
-    if (orderDiff !== 0) return orderDiff
+export function sortByCreatedAt<T>(
+  items: readonly T[],
+  dir: SortDirection = 'desc',
+  getCreatedAt: (item: T) => string | null | undefined,
+  getNumericId?: (item: T) => number | undefined,
+): T[] {
+  const factor = dir === 'asc' ? 1 : -1
+  return [...items].sort((a, b) => {
+    const tA = toTimestamp(getCreatedAt(a))
+    const tB = toTimestamp(getCreatedAt(b))
 
-    switch (group) {
-      // Awaiting action / terminal: newest first.
-      case 'pending':
-      case 'rejected':
-        return newestFirst(a, b)
-      // Most recently expired first (closest to 0).
-      case 'expired':
-        return normaliseDays(b.days) - normaliseDays(a.days)
-      // Lifecycle: most urgent first (fewest days remaining).
-      case 'expiring':
-      case 'active':
-      default:
-        return normaliseDays(a.days) - normaliseDays(b.days)
+    if (tA !== null && tB !== null && tA !== tB) {
+      return (tA - tB) * factor
     }
+    if (tA !== null && tB === null) return -1 * factor
+    if (tA === null && tB !== null) return 1 * factor
+
+    if (getNumericId) {
+      const idA = getNumericId(a) ?? 0
+      const idB = getNumericId(b) ?? 0
+      if (idA !== idB) return (idA - idB) * factor
+    }
+
+    return 0
   })
+}
+
+function numericContractKey(c: Pick<ContractWithDays, 'contractDbId' | 'id'>): number {
+  if (typeof c.contractDbId === 'number' && Number.isFinite(c.contractDbId)) {
+    return c.contractDbId
+  }
+  const parsed = Number(String(c.id).replace(/\D+/g, ''))
+  return Number.isFinite(parsed) ? parsed : 0
+}
+
+/**
+ * Sort contracts newly created first by default (`dir = 'desc'`), or oldest first (`dir = 'asc'`).
+ */
+export function sortContractsChronologically<T extends ContractWithDays>(
+  list: readonly T[],
+  dir: SortDirection = 'desc',
+): T[] {
+  return sortByCreatedAt(
+    list,
+    dir,
+    c => c.createdAt ?? c.startDate,
+    c => numericContractKey(c),
+  )
+}
+
+/** Backward-compatible alias keeping newly-created-first default ordering. */
+export function sortContractsForAll<T extends ContractWithDays>(
+  list: readonly T[],
+  dir: SortDirection = 'desc',
+): T[] {
+  return sortContractsChronologically(list, dir)
 }

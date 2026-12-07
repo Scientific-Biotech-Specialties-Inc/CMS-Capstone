@@ -1,19 +1,22 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { LayoutDashboard, Sparkles, TrendingUp } from 'lucide-vue-next'
+import { Coins, LayoutDashboard, Sparkles, TrendingUp } from 'lucide-vue-next'
 import { useAuth } from '@/composables/useAuth'
 import { useApiCache } from '@/composables/useApiCache'
+import { onDomainSync } from '@/composables/useRealtimeSync'
 import { useToast } from '@/composables/useToast'
 import { remainingDays } from '@/types/contract'
 import DashboardOverviewTab from './DashboardOverviewTab.vue'
+import CeoOverviewTab from './CeoOverviewTab.vue'
 import DiagnosticInsightsTab from '@/components/dashboard/insights/DiagnosticInsightsTab.vue'
 import PredictiveInsightsTab from '@/components/dashboard/insights/PredictiveInsightsTab.vue'
+import ContractMarginsTab from '@/components/dashboard/insights/ContractMarginsTab.vue'
 
 type Role   = 'Admin' | 'Manager' | 'Sales'
 type Status = 'Active' | 'Inactive'
 
 interface DashUser {
-  id: string; name: string; email: string; role: Role; status: Status
+  id: string; name: string; email: string; role: Role; status: Status; createdAt?: string | null
 }
 
 interface PartnerItem {
@@ -44,13 +47,16 @@ const formattedTime = computed(() =>
   now.value.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 )
 
-const { state: authState, hasPermission } = useAuth()
+const { state: authState, role, hasPermission } = useAuth()
 const userFirstName = computed(() => (authState.user as any)?.profile?.first_name || authState.user?.first_name || 'Admin')
+const canViewUsers = computed(() => ['Admin', 'Super Admin'].includes(role.value || ''))
+const canViewAuditLogs = computed(() => ['Admin', 'Super Admin'].includes(role.value || '') || hasPermission('cms.audit.view') || hasPermission('view-audit-logs'))
 
 // ── Tabs ─────────────────────────────────────────────────────────────
-type Tab = 'overview' | 'diagnostic' | 'predictive'
+type Tab = 'overview' | 'diagnostic' | 'predictive' | 'margins'
 const activeTab = ref<Tab>('overview')
 const canUseAiInsights = computed(() => hasPermission('cms.ai.risk_assessment'))
+const isCeo = computed(() => (role.value || '').toUpperCase() === 'CEO')
 
 // ── Real Data & Fetching ───────────────────────────────────────────
 const loading = ref(true)
@@ -101,49 +107,56 @@ function normalizeRole(roleName: string): Role {
   return 'Sales'
 }
 
-async function fetchAdminDashboard() {
-  loading.value = true
-  const authApiUrl = import.meta.env.VITE_AUTH_API_URL || 'http://localhost:8000/api'
-  const contractApiUrl = import.meta.env.VITE_CONTRACT_API_URL || 'http://localhost:8002/api'
-  const vendorApiUrl = import.meta.env.VITE_VENDOR_API_URL || 'http://localhost:8001/api'
+async function fetchAdminDashboard(silent = false) {
+  if (!silent) {
+    loading.value = true
+  }
+  const authApiUrl = import.meta.env.VITE_AUTH_API_URL || '/api'
+  const contractApiUrl = import.meta.env.VITE_CONTRACT_API_URL || '/api/contract'
+  const vendorApiUrl = import.meta.env.VITE_VENDOR_API_URL || '/api/vendor'
   const token = authState.token
 
   try {
     // 1. Fetch contracts through API cache
-    await fetchDashboard()
+    await fetchDashboard(silent, silent)
 
-    // 2. Fetch users list
-    const usersRes = await fetch(`${authApiUrl}/admin/users?per_page=100`, {
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'X-Session-ID': localStorage.getItem('session_id') || '',
-        'Accept': 'application/json'
-      }
-    })
-    if (usersRes.ok) {
-      const data = await usersRes.json()
-      if (data.data) {
-        users.value = data.data.map((u: any) => ({
-          id: u.id.toString(),
-          name: `${u.profile?.first_name || ''} ${u.profile?.last_name || ''}`.trim() || u.email,
-          email: u.email,
-          role: normalizeRole(u.profile?.role?.name || 'Unknown'),
-          status: (u.is_active ? 'Active' : 'Inactive') as Status,
-        }))
+    // 2. Fetch users list (Admin / Super Admin only; CEO does not hold user-management permission)
+    if (canViewUsers.value) {
+      const usersRes = await fetch(`${authApiUrl}/admin/users?per_page=100`, {
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'X-Session-ID': localStorage.getItem('session_id') || '',
+          'Accept': 'application/json'
+        }
+      })
+      if (usersRes.ok) {
+        const data = await usersRes.json()
+        if (data.data) {
+          users.value = data.data.map((u: any) => ({
+            id: u.id.toString(),
+            name: `${u.profile?.first_name || ''} ${u.profile?.last_name || ''}`.trim() || u.email,
+            email: u.email,
+            role: normalizeRole(u.profile?.role?.name || 'Unknown'),
+            status: (u.is_active ? 'Active' : 'Inactive') as Status,
+            createdAt: u.created_at ?? null,
+          }))
+        }
       }
     }
 
-    // 3. Fetch audit logs (latest 5)
-    const logsRes = await fetch(`${contractApiUrl}/audit-logs?per_page=5`, {
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Accept': 'application/json'
-      }
-    })
-    if (logsRes.ok) {
-      const data = await logsRes.json()
-      if (data.data) {
-        rawAuditLogs.value = data.data
+    // 3. Fetch audit logs (latest 5, only when permitted)
+    if (canViewAuditLogs.value) {
+      const logsRes = await fetch(`${contractApiUrl}/audit-logs?per_page=5`, {
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Accept': 'application/json'
+        }
+      })
+      if (logsRes.ok) {
+        const data = await logsRes.json()
+        if (data.data) {
+          rawAuditLogs.value = data.data
+        }
       }
     }
 
@@ -203,13 +216,17 @@ async function fetchAdminDashboard() {
 onMounted(() => {
   fetchAdminDashboard()
 })
+
+onDomainSync(['contracts', 'approvals', 'execution', 'amendments', 'vendors', 'users'], () => {
+  void fetchAdminDashboard(true)
+})
 </script>
 
 <template>
-  <div class="p-8 space-y-6">
+  <div class="p-4 sm:p-6 lg:p-8 space-y-6">
 
     <!-- Header -->
-    <div class="flex items-center justify-between">
+    <div class="flex items-center justify-between flex-wrap gap-3">
       <div>
         <p class="text-xs font-semibold text-black/35 uppercase tracking-widest mb-0.5">Admin Portal</p>
         <h1 class="text-xl font-semibold text-black">{{ greeting }}, {{ userFirstName }}.</h1>
@@ -222,10 +239,10 @@ onMounted(() => {
     </div>
 
     <!-- Tabs -->
-    <div class="flex items-center gap-1 bg-black/4 rounded-xl p-1 w-fit border border-black/5">
+    <div class="flex items-center gap-1 bg-black/4 rounded-xl p-1 max-w-full overflow-x-auto w-fit border border-black/5">
       <button
         @click="activeTab = 'overview'"
-        class="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-lg transition-all"
+        class="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-lg transition-all whitespace-nowrap shrink-0"
         :class="activeTab === 'overview' ? 'bg-white text-black shadow-xs' : 'text-black/50 hover:text-black'"
       >
         <LayoutDashboard class="w-4 h-4 text-brand-navy" />
@@ -234,7 +251,7 @@ onMounted(() => {
       <button
         v-if="canUseAiInsights"
         @click="activeTab = 'diagnostic'"
-        class="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-lg transition-all"
+        class="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-lg transition-all whitespace-nowrap shrink-0"
         :class="activeTab === 'diagnostic' ? 'bg-white text-black shadow-xs' : 'text-black/50 hover:text-black'"
       >
         <Sparkles class="w-4 h-4 text-brand-blue" />
@@ -243,11 +260,19 @@ onMounted(() => {
       <button
         v-if="canUseAiInsights"
         @click="activeTab = 'predictive'"
-        class="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-lg transition-all"
+        class="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-lg transition-all whitespace-nowrap shrink-0"
         :class="activeTab === 'predictive' ? 'bg-white text-black shadow-xs' : 'text-black/50 hover:text-black'"
       >
         <TrendingUp class="w-4 h-4 text-brand-navy" />
         Predictive
+      </button>
+      <button
+        @click="activeTab = 'margins'"
+        class="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-lg transition-all whitespace-nowrap shrink-0"
+        :class="activeTab === 'margins' ? 'bg-white text-black shadow-xs' : 'text-black/50 hover:text-black'"
+      >
+        <Coins class="w-4 h-4 text-brand-blue" />
+        Contract Margins
       </button>
     </div>
 
@@ -272,6 +297,12 @@ onMounted(() => {
     </div>
 
     <!-- Overview tab -->
+    <CeoOverviewTab
+      v-else-if="activeTab === 'overview' && isCeo"
+      :contracts="withDays"
+      :users="users"
+      :partners="partners"
+    />
     <DashboardOverviewTab
       v-else-if="activeTab === 'overview'"
       :contracts="withDays"
@@ -283,6 +314,7 @@ onMounted(() => {
     <!-- Diagnostic / Predictive tabs (AI-permission gated) -->
     <DiagnosticInsightsTab v-else-if="activeTab === 'diagnostic' && canUseAiInsights" />
     <PredictiveInsightsTab v-else-if="activeTab === 'predictive' && canUseAiInsights" />
+    <ContractMarginsTab v-else-if="activeTab === 'margins'" />
 
   </div>
 </template>

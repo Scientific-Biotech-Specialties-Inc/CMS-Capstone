@@ -26,7 +26,7 @@ class AuditLogController extends Controller
                 'Accept' => 'application/json',
                 'Authorization' => 'Bearer ' . $token,
                 'X-Internal-Service' => 'contract-management',
-            ])->timeout(3)->get(env('AUTH_SERVICE_URL', 'http://auth-service:8000/api') . '/admin/users', [
+            ])->timeout(3)->get(\App\Services\AuthService::resolveAuthBaseUrl() . '/admin/users', [
                 'per_page' => 100
             ]);
 
@@ -137,6 +137,10 @@ class AuditLogController extends Controller
                 $action = 'User Updated';
             } elseif ($log->action === 'email_preferences_updated') {
                 $action = 'Settings Changed';
+            } elseif ($log->action === 'playbook_clause_updated') {
+                $action = 'Playbook Clause Updated';
+            } elseif ($log->action === 'playbook_clause_created') {
+                $action = 'Playbook Clause Created';
             }
 
             $description = '';
@@ -173,6 +177,12 @@ class AuditLogController extends Controller
                 $description = "Updated profile details for {$email}";
             } elseif ($log->action === 'email_preferences_updated') {
                 $description = "Updated email notification preferences";
+            } elseif ($log->action === 'playbook_clause_updated' || $log->action === 'playbook_clause_created') {
+                $code = $new_data['clause_code'] ?? $old_data['clause_code'] ?? "#{$log->entity_id}";
+                $title = $new_data['title'] ?? $old_data['title'] ?? '';
+                $remark = $new_data['remark'] ?? '';
+                $verb = $log->action === 'playbook_clause_created' ? 'Created' : 'Updated';
+                $description = trim("{$verb} playbook clause {$code}" . ($title !== '' ? " ({$title})" : '') . ($remark !== '' ? " — Remark: \"{$remark}\"" : ''));
             } elseif ($log->action === 'permission_denied') {
                 $reqPerm = $new_data['required_permission'] ?? 'N/A';
                 $description = "Access Denied: Lacks '{$reqPerm}' permission";
@@ -189,6 +199,8 @@ class AuditLogController extends Controller
                 ? ($log->performed_at instanceof Carbon ? $log->performed_at->toIso8601String() : Carbon::parse($log->performed_at)->toIso8601String())
                 : now()->toIso8601String();
 
+            unset($old_data['ip_address'], $new_data['ip_address']);
+
             $merged[] = [
                 'id' => 'cms-' . $log->audit_id,
                 'source' => 'cms',
@@ -199,15 +211,15 @@ class AuditLogController extends Controller
                 'action' => $action,
                 'entity_type' => $log->entity_type,
                 'description' => $description,
-                'old_data' => $log->old_data,
-                'new_data' => $log->new_data,
+                'old_data' => !empty($old_data) ? $old_data : null,
+                'new_data' => !empty($new_data) ? $new_data : null,
                 'performed_at' => $performedAtStr,
             ];
         }
 
         // Search filter on merged logs
         if ($request->has('search') && !empty($request->search)) {
-            $search = strtolower($request->search);
+            $search = strtolower(mb_substr((string) $request->search, 0, 255));
             $merged = array_filter($merged, function ($item) use ($search) {
                 return str_contains(strtolower($item['user_name'] ?? ''), $search) ||
                        str_contains(strtolower($item['user_email'] ?? ''), $search) ||
@@ -218,14 +230,17 @@ class AuditLogController extends Controller
             $merged = array_values($merged);
         }
 
-        // 5. Sort by performed_at descending
-        usort($merged, function ($a, $b) {
-            return strcmp($b['performed_at'], $a['performed_at']);
+        // 5. Sort by performed_at descending (default) or ascending when ?sort_dir=asc
+        $sortDir = strtolower((string) $request->query('sort_dir', 'desc')) === 'asc' ? 'asc' : 'desc';
+        usort($merged, function ($a, $b) use ($sortDir) {
+            return $sortDir === 'asc'
+                ? strcmp($a['performed_at'], $b['performed_at'])
+                : strcmp($b['performed_at'], $a['performed_at']);
         });
 
         // 6. Paginate in-memory
-        $page = (int) $request->input('page', 1);
-        $perPage = (int) $request->input('per_page', 20);
+        $page = max(1, (int) $request->input('page', 1));
+        $perPage = max(1, min((int) $request->input('per_page', 20), 100));
         $total = count($merged);
 
         $offset = ($page - 1) * $perPage;

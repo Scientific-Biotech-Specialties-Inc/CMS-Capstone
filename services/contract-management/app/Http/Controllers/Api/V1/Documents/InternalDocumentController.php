@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api\V1\Documents;
 
 use App\Http\Controllers\Controller;
 use App\Models\Document;
+use App\Services\MalwareScannerService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 
@@ -18,6 +19,10 @@ use Illuminate\Support\Facades\Storage;
  */
 final class InternalDocumentController extends Controller
 {
+    public function __construct(
+        private readonly MalwareScannerService $scanner,
+    ) {}
+
     /**
      * GET /internal/contracts/{contractId}/documents
      */
@@ -33,15 +38,21 @@ final class InternalDocumentController extends Controller
             return response()->json(['data' => []]);
         }
 
+        $allowedStatuses = ['clean', 'unavailable', 'skipped'];
+        if (!$this->scanner->isAvailable()) {
+            $allowedStatuses[] = 'pending';
+        }
+
         $documents = Document::where('contract_id', $numericId)
-            ->whereIn('scan_status', ['clean', 'unavailable'])
-            ->get(['_id', 'file_name', 'file_type']);
+            ->whereIn('scan_status', $allowedStatuses)
+            ->get(['_id', 'file_name', 'file_type', 'file_path']);
 
         return response()->json([
             'data' => $documents->map(fn ($d) => [
-                'document_id' => (string) $d->getKey(),
-                'file_name'   => $d->file_name,
-                'file_type'   => $d->file_type,
+                'document_id'    => (string) $d->getKey(),
+                'file_name'      => $d->file_name,
+                'file_type'      => $d->file_type,
+                'file_available' => $d->hasFileOnDisk(),
             ])->values(),
         ]);
     }
@@ -56,12 +67,14 @@ final class InternalDocumentController extends Controller
             return response()->json(['message' => 'Document not found.'], 404);
         }
 
-        // file_path is encrypted in the DB; reconstruct the path from the uuid
-        // which is stored plaintext and matches the actual filename on disk.
-        $disk = 'public';
-        $path = "contracts/documents/{$document->uuid}.{$document->file_type}";
+        if ($blocked = DownloadController::scanGateError($document, $this->scanner)) {
+            return $blocked;
+        }
 
-        if (!Storage::disk($disk)->exists($path)) {
+        $disk = config('filesystems.default', 'local');
+        $path = $document->file_path;
+
+        if (!$path || !Storage::disk($disk)->exists($path)) {
             return response()->json(['message' => 'File not found on storage disk.'], 404);
         }
 
@@ -78,11 +91,19 @@ final class InternalDocumentController extends Controller
             return response()->json(['message' => 'Document not found.'], 404);
         }
 
+        $contractCreatedBy = null;
+        if ($document->contract_id !== null) {
+            $contractCreatedBy = \App\Models\Contract::where('contract_id', $document->contract_id)->value('created_by');
+        }
+
         return response()->json([
             'data' => [
-                'document_id' => (string) $document->getKey(),
-                'file_name'   => $document->file_name,
-                'file_type'   => $document->file_type,
+                'document_id'         => (string) $document->getKey(),
+                'file_name'           => $document->file_name,
+                'file_type'           => $document->file_type,
+                'contract_id'         => $document->contract_id,
+                'uploaded_by'         => $document->uploaded_by,
+                'contract_created_by' => $contractCreatedBy,
             ],
         ]);
     }

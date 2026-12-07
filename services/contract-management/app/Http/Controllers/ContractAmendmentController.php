@@ -11,6 +11,7 @@ use App\Models\ContractVersionSnapshot;
 use App\Services\AuditLogService;
 use App\Services\AuthService;
 use App\Services\NotificationService;
+use App\Services\RealtimeEventPublisher;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\DB;
@@ -49,6 +50,80 @@ class ContractAmendmentController extends Controller
         return null;
     }
 
+    /**
+     * Determine whether a contract has already been signed or notarized.
+     */
+    private function isContractSigned(Contract $contract): bool
+    {
+        $contract->loadMissing(['workflowStatus', 'documents']);
+        $workflowName = $contract->workflowStatus?->status_name ?? null;
+
+        if (!empty($contract->signed_document_id) || !empty($contract->notarized_document_id) || in_array($workflowName, ['Signed', 'Notarized PDF'], true)) {
+            return true;
+        }
+
+        return $contract->documents->contains(
+            fn ($doc) => in_array($doc->doc_category, ['signed', 'notarized'], true)
+        );
+    }
+
+    /**
+     * Append-only document reconciliation for approved amendments.
+     * Existing contract documents (especially signed/notarized/drafts) are NEVER unlinked.
+     * If the contract is not yet signed and a newly linked PDF replaces an existing unsigned
+     * draft/document, promote it to the current execution draft while keeping the old draft in history.
+     */
+    private function reconcileAmendmentDocuments(Contract $contract, array $amendmentDocIds): void
+    {
+        $docIds = array_values(array_unique(array_filter(array_map('strval', $amendmentDocIds))));
+        if (empty($docIds)) {
+            return;
+        }
+
+        $linkableDocs = \App\Models\Document::whereIn('_id', $docIds)
+            ->where(function ($q) use ($contract) {
+                $q->whereNull('contract_id')
+                  ->orWhere('contract_id', $contract->contract_id);
+            })
+            ->get();
+
+        if ($linkableDocs->isEmpty()) {
+            return;
+        }
+
+        $linkableDocIds = $linkableDocs->map(fn ($doc) => (string) $doc->getKey())->all();
+        \App\Models\Document::whereIn('_id', $linkableDocIds)
+            ->update(['contract_id' => $contract->contract_id]);
+
+        // Only allow promoting a replacement draft while the contract is still unsigned
+        if ($this->isContractSigned($contract)) {
+            return;
+        }
+
+        $replacementCandidate = $linkableDocs
+            ->filter(fn ($doc) => !empty($doc->replaces_document_id) && strtolower((string) $doc->file_type) === 'pdf')
+            ->last();
+
+        if (!$replacementCandidate) {
+            return;
+        }
+
+        $replacedDoc = \App\Models\Document::find($replacementCandidate->replaces_document_id);
+        if ($replacedDoc && in_array($replacedDoc->doc_category, ['signed', 'notarized'], true)) {
+            return;
+        }
+
+        // Ensure the superseded draft keeps doc_category='draft' so it moves into Previous Drafts
+        if ($replacedDoc && empty($replacedDoc->doc_category)) {
+            $replacedDoc->update(['doc_category' => 'draft']);
+        }
+
+        $replacementCandidate->update(['doc_category' => 'draft']);
+        $contract->update([
+            'execution_draft_id' => (string) $replacementCandidate->getKey(),
+        ]);
+    }
+
     private function formatAmendment(ContractAmendment $amd): array
     {
         $docs = [];
@@ -65,10 +140,12 @@ class ContractAmendmentController extends Controller
 
         return [
             'id'              => 'AMD-' . str_pad($amd->amendment_id, 3, '0', STR_PAD_LEFT),
+            'amendmentDbId'   => (int) $amd->amendment_id,
             'contractId'      => (string) $amd->contract_id,
             'businessPartner' => $amd->bp_name,
             'category'        => $amd->category,
             'itemCode'        => $amd->item_code,
+            'productSnapshot' => $amd->product_snapshot,
             'description'     => $amd->description,
             'serialNo'        => $amd->serial_number,
             'sbuNumber'       => $amd->sbu_number,
@@ -78,6 +155,7 @@ class ContractAmendmentController extends Controller
             'reason'          => $amd->reason,
             'status'          => $amd->status,
             'requestDate'     => $amd->request_date?->toDateString(),
+            'createdAt'       => $amd->created_at?->toISOString(),
             'version'         => $amd->version,
             'createdBy'       => $amd->creator_name ?? ('User #' . $amd->created_by),
             'approvedBy'      => $amd->approved_by,
@@ -97,7 +175,10 @@ class ContractAmendmentController extends Controller
             $query->where('created_by', $userId);
         }
 
-        $amendments = $query->orderBy('amendment_id', 'desc')->get();
+        $sortDir = strtolower((string) $request->query('sort_dir', 'desc')) === 'asc' ? 'asc' : 'desc';
+        $amendments = $sortDir === 'asc'
+            ? $query->orderBy('created_at', 'asc')->orderBy('amendment_id', 'asc')->get()
+            : $query->orderByDesc('created_at')->orderByDesc('amendment_id')->get();
 
         // Fetch user details for creator names
         $userIds = $amendments->pluck('created_by')->filter()->unique()->toArray();
@@ -159,6 +240,21 @@ class ContractAmendmentController extends Controller
         $userId = $request->get('auth_id');
         $role   = $request->get('auth_role');
 
+        $targetContract = Contract::with(['workflowStatus', 'documents'])->findOrFail($incoming['contract_id']);
+        if (in_array($role, ['Sales', 'Employee'], true) && (int) $targetContract->created_by !== (int) $userId) {
+            return response()->json(['message' => 'Forbidden.'], 403);
+        }
+
+        // Fully lock amendments once the contract is signed or notarized
+        if ($this->isContractSigned($targetContract)) {
+            return response()->json([
+                'message' => 'Amendments are locked because this contract is already signed.',
+                'errors'  => [
+                    'contract_id' => ['Amendments are locked because this contract is already signed.'],
+                ],
+            ], 422);
+        }
+
         // Extract document IDs (frontend maps docs as objects with IDs)
         $docIds = [];
         if (!empty($data['docs'])) {
@@ -169,6 +265,18 @@ class ContractAmendmentController extends Controller
                     $docIds[] = $d;
                 }
             }
+        }
+
+        // Only allow documents that are unassigned or already linked to this contract
+        if (!empty($docIds)) {
+            $docIds = \App\Models\Document::whereIn('_id', $docIds)
+                ->where(function ($q) use ($incoming) {
+                    $q->whereNull('contract_id')
+                      ->orWhere('contract_id', $incoming['contract_id']);
+                })
+                ->get()
+                ->map(fn ($doc) => (string) $doc->getKey())
+                ->all();
         }
 
         // Calculate next version
@@ -199,6 +307,7 @@ class ContractAmendmentController extends Controller
             'bp_name'          => $incoming['bp_name'],
             'category'         => $incoming['category'],
             'item_code'        => $incoming['item_code'],
+            'product_snapshot' => $targetContract->product_snapshot,
             'description'      => $incoming['description'],
             'serial_number'    => $incoming['serial_number'],
             'sbu_number'       => $incoming['sbu_number'],
@@ -227,7 +336,7 @@ class ContractAmendmentController extends Controller
 
         // ── Auto-approval for Manager/Admin ───────────────────────────────────
         if ($isManagerRole) {
-            $contract = Contract::with(['category', 'region', 'documents'])->findOrFail($amd->contract_id);
+            $contract = Contract::with(['category', 'region', 'documents', 'workflowStatus'])->findOrFail($amd->contract_id);
 
             // 1. Snapshot the current contract state BEFORE applying changes
             $docsMap = $contract->documents->map(fn ($d) => [
@@ -244,6 +353,7 @@ class ContractAmendmentController extends Controller
                 'bp_name'       => $contract->bp_name,
                 'category'      => $contract->category?->category_name ?? '',
                 'item_code'     => $contract->item_code,
+                'product_snapshot' => $contract->product_snapshot,
                 'description'   => $contract->description,
                 'serial_number' => $contract->serial_number,
                 'sbu_number'    => $contract->sbu_number,
@@ -276,24 +386,8 @@ class ContractAmendmentController extends Controller
                 'end_date'      => $amd->end_date,
             ]);
 
-            // 4. Reconcile document mappings:
-            //    - Collect which IDs are currently on the contract
-            //    - Unlink any that were removed in this amendment
-            //    - Link any kept or newly added documents
-            $existingDocIds = $contract->documents
-                ->map(fn ($d) => (string)($d->document_id ?? $d->_id))
-                ->toArray();
-            $amendmentDocIds = array_map('strval', $amd->document_ids ?? []);
-
-            $removedDocIds = array_diff($existingDocIds, $amendmentDocIds);
-            if (!empty($removedDocIds)) {
-                \App\Models\Document::whereIn('_id', array_values($removedDocIds))
-                    ->update(['contract_id' => null]);
-            }
-            if (!empty($amendmentDocIds)) {
-                \App\Models\Document::whereIn('_id', $amendmentDocIds)
-                    ->update(['contract_id' => $contract->contract_id]);
-            }
+            // 4. Append-only document reconciliation (existing docs are never unlinked)
+            $this->reconcileAmendmentDocuments($contract, $amd->document_ids ?? []);
 
             // Audit Log – approval
             $this->auditLogService->log(
@@ -325,6 +419,8 @@ class ContractAmendmentController extends Controller
                 \Illuminate\Support\Facades\Log::error('Amendment submitted notification failed: ' . $e->getMessage());
             }
         }
+
+        app(RealtimeEventPublisher::class)->publish('amendments', $isManagerRole ? 'approved' : 'created', $amd->amendment_id, $amd->contract_id, (int) $userId);
 
         return response()->json([
             'message' => $message,
@@ -386,6 +482,8 @@ class ContractAmendmentController extends Controller
             $request->get('auth_department')
         );
 
+        app(RealtimeEventPublisher::class)->publish('amendments', 'deleted', $idInt, $amd->contract_id, (int) $userId);
+
         return response()->json(['message' => 'Amendment request deleted successfully.']);
     }
 
@@ -394,6 +492,17 @@ class ContractAmendmentController extends Controller
         $idInt = (int) str_replace('AMD-', '', $id);
         $amd = ContractAmendment::findOrFail($idInt);
 
+        $userId = $request->get('auth_id');
+
+        // Separation of duties: the person who requested an amendment cannot
+        // also approve or reject it. Combined with permission:cms.contracts.approve
+        // on the route, this is the four-eyes rule for amendments.
+        if ($amd->created_by !== null && (int) $amd->created_by === (int) $userId) {
+            return response()->json([
+                'message' => 'You cannot review your own amendment request.',
+            ], 403);
+        }
+
         $request->validate([
             'status' => 'required|string|in:Approved,Rejected',
             'rejection_reason' => 'required_if:status,Rejected|nullable|string',
@@ -401,7 +510,6 @@ class ContractAmendmentController extends Controller
 
         $status = $request->status;
         $rejectionReason = $request->rejection_reason;
-        $userId = $request->get('auth_id');
         
         $authUser = $request->get('auth_user') ?? [];
         $managerName = trim(($authUser['first_name'] ?? '') . ' ' . ($authUser['last_name'] ?? ''));
@@ -421,7 +529,13 @@ class ContractAmendmentController extends Controller
         }
 
         if ($status === 'Approved') {
-            $contract = Contract::with(['category', 'region', 'documents'])->findOrFail($amd->contract_id);
+            $contract = Contract::with(['category', 'region', 'documents', 'workflowStatus'])->findOrFail($amd->contract_id);
+
+            if ($this->isContractSigned($contract)) {
+                return response()->json([
+                    'message' => 'Cannot approve an amendment because this contract is already signed and locked.',
+                ], 422);
+            }
 
             // Fetch user detail for snapshot amended_by
             $users = $this->authService->getUsersBatch([$amd->created_by]);
@@ -446,6 +560,7 @@ class ContractAmendmentController extends Controller
                 'bp_name'       => $contract->bp_name,
                 'category'      => $contract->category?->category_name ?? '',
                 'item_code'     => $contract->item_code,
+                'product_snapshot' => $contract->product_snapshot,
                 'description'   => $contract->description,
                 'serial_number' => $contract->serial_number,
                 'sbu_number'    => $contract->sbu_number,
@@ -478,24 +593,8 @@ class ContractAmendmentController extends Controller
                 'end_date'      => $amd->end_date,
             ]);
 
-            // 4. Reconcile document mappings:
-            //    - Collect which IDs are currently on the contract
-            //    - Unlink any that were removed in this amendment
-            //    - Link any kept or newly added documents
-            $existingDocIds = $contract->documents
-                ->map(fn ($d) => (string)($d->document_id ?? $d->_id))
-                ->toArray();
-            $amendmentDocIds = array_map('strval', $amd->document_ids ?? []);
-
-            $removedDocIds = array_diff($existingDocIds, $amendmentDocIds);
-            if (!empty($removedDocIds)) {
-                \App\Models\Document::whereIn('_id', array_values($removedDocIds))
-                    ->update(['contract_id' => null]);
-            }
-            if (!empty($amendmentDocIds)) {
-                \App\Models\Document::whereIn('_id', $amendmentDocIds)
-                    ->update(['contract_id' => $contract->contract_id]);
-            }
+            // 4. Append-only document reconciliation (existing docs are never unlinked)
+            $this->reconcileAmendmentDocuments($contract, $amd->document_ids ?? []);
 
             // 5. Update Amendment status
             $amd->update([
@@ -560,6 +659,14 @@ class ContractAmendmentController extends Controller
             $amd->creator_name = trim(($u['first_name'] ?? '') . ' ' . ($u['last_name'] ?? ''));
         }
 
+        app(RealtimeEventPublisher::class)->publish(
+            'amendments',
+            strtolower((string) $amd->status),
+            $amd->amendment_id,
+            $amd->contract_id,
+            (int) $userId
+        );
+
         return response()->json([
             'message' => 'Amendment status updated successfully.',
             'data'    => $this->formatAmendment($amd),
@@ -571,6 +678,15 @@ class ContractAmendmentController extends Controller
         $contract = \App\Models\Contract::where('contract_code', $contractId)
             ->orWhere('contract_id', $contractId)
             ->first();
+
+        if ($contract) {
+            $role = $request->get('auth_role');
+            $userId = $request->get('auth_id');
+            if (in_array($role, ['Sales', 'Employee'], true) && (int) $contract->created_by !== (int) $userId) {
+                return response()->json(['message' => 'Forbidden.'], 403);
+            }
+        }
+
         $numericId = $contract ? $contract->contract_id : $contractId;
 
         $snapshots = ContractVersionSnapshot::where('contract_id', $numericId)
@@ -583,6 +699,7 @@ class ContractAmendmentController extends Controller
                 'businessPartner' => $s->bp_name,
                 'category'        => $s->category,
                 'itemCode'        => $s->item_code,
+                'productSnapshot' => $s->product_snapshot,
                 'description'     => $s->description,
                 'serialNo'        => $s->serial_number,
                 'sbuNumber'       => $s->sbu_number,

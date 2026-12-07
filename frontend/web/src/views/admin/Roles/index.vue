@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { Shield, Users, UserCheck, Save, Loader2, AlertCircle, KeyRound, Workflow as WorkflowIcon } from 'lucide-vue-next'
 import { useToast } from '@/composables/useToast'
 import { useRolePermissions, UI_CATEGORIES } from '@/composables/useRolePermissions'
@@ -14,7 +15,13 @@ import ConfirmationDialog from '@/components/shared/ConfirmationDialog.vue'
 // matrix stays exactly as-is, and the new Workflow Builder is added
 // alongside it, not in place of it.
 type AdminRolesTab = 'permissions' | 'workflows'
-const activeTab = ref<AdminRolesTab>('permissions')
+const route = useRoute()
+const router = useRouter()
+const activeTab = computed<AdminRolesTab>(() => route.query.tab === 'workflows' ? 'workflows' : 'permissions')
+
+function selectTab(tab: AdminRolesTab) {
+  router.replace({ query: { ...route.query, tab: tab === 'workflows' ? tab : undefined } })
+}
 
 const { success, error: toastError } = useToast()
 
@@ -22,12 +29,13 @@ const {
   roles,
   allPermissions,
   rolePermissionIds,
+  dirtyRoleIds,
   isLoading,
   error,
   init,
   togglePermission,
   toggleCategory,
-  saveRolePermissions,
+  saveDirtyRoles,
   getActivePermIds,
 } = useRolePermissions()
 
@@ -65,23 +73,31 @@ const enabledCounts = computed(() => {
 })
 
 // ── Save ──────────────────────────────────────────────────────────────
+const dirtyRoles = computed(() => roles.value.filter(r => dirtyRoleIds.value.has(r.id)))
+const hasUnsavedChanges = computed(() => dirtyRoles.value.length > 0)
+const editedRoleNames = computed(() => dirtyRoles.value.map(r => r.name).join(', '))
+
 const isSaving = ref(false)
 const showSaveConfirm = ref(false)
 
 function saveChanges() {
-  if (!activeRole.value || isLocked.value) return
+  if (!hasUnsavedChanges.value) return
   showSaveConfirm.value = true
 }
 
 async function confirmSave() {
-  if (!activeRole.value || isLocked.value) return
+  if (!hasUnsavedChanges.value) return
+  const targetNames = dirtyRoles.value.map(r => r.name)
   isSaving.value = true
   showSaveConfirm.value = false
   try {
-    await saveRolePermissions(activeRole.value.id)
-    success('Permissions saved', `${activeRole.value.name} role permissions have been updated.`)
+    await saveDirtyRoles()
+    const summary = targetNames.length === 1
+      ? `${targetNames[0]} role permissions have been updated.`
+      : `Updated permissions for ${targetNames.join(', ')}.`
+    success('Permissions saved', summary)
   } catch (e: any) {
-    toastError?.('Save failed', e.message ?? 'Could not update permissions.')
+    toastError?.('Save failed', e.message ?? 'Could not update some permissions.')
   } finally {
     isSaving.value = false
   }
@@ -137,26 +153,26 @@ onMounted(async () => {
       <button
         v-if="activeTab === 'permissions'"
         @click="saveChanges"
-        :disabled="isSaving || isLocked || isLoading"
+        :disabled="isSaving || isLoading || !hasUnsavedChanges"
         class="flex items-center gap-2 bg-brand-navy hover:bg-brand-dark disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold px-4 py-2.5 rounded-lg transition-colors"
       >
         <Loader2 v-if="isSaving" class="w-4 h-4 animate-spin" />
         <Save v-else class="w-4 h-4" />
-        {{ isSaving ? 'Saving…' : 'Save Changes' }}
+        {{ isSaving ? 'Saving…' : dirtyRoles.length > 1 ? `Save Changes (${dirtyRoles.length})` : 'Save Changes' }}
       </button>
     </div>
 
     <!-- Tabs -->
     <div class="flex items-center gap-1 bg-black/4 rounded-xl p-1 w-fit border border-black/5">
       <button
-        @click="activeTab = 'permissions'"
+        @click="selectTab('permissions')"
         class="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-lg transition-all"
         :class="activeTab === 'permissions' ? 'bg-white text-black shadow-xs' : 'text-black/50 hover:text-black'"
       >
         <KeyRound class="w-4 h-4 text-brand-navy" /> Permissions
       </button>
       <button
-        @click="activeTab = 'workflows'"
+        @click="selectTab('workflows')"
         class="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-lg transition-all"
         :class="activeTab === 'workflows' ? 'bg-white text-black shadow-xs' : 'text-black/50 hover:text-black'"
       >
@@ -189,6 +205,7 @@ onMounted(async () => {
           :roles="roles"
           :role-meta-fn="roleMeta"
           :enabled-counts="enabledCounts"
+          :dirty-role-ids="dirtyRoleIds"
           :active-role="activeRole"
           @update:active-role="activeRole = $event"
         />
@@ -212,7 +229,7 @@ onMounted(async () => {
     <ConfirmationDialog
       v-model:open="showSaveConfirm"
       title="Confirm Changes"
-      :description="`Are you sure you want to save the changes to the permissions for the ${activeRole?.name} role?`"
+      :description="`Are you sure you want to save permission changes for ${editedRoleNames}?`"
       confirm-label="Save"
       variant="default"
       :loading="isSaving"

@@ -28,6 +28,7 @@ class GeminiClient
         $this->fallbackModel       = (string) env('GEMINI_MODEL_FALLBACK', 'gemini-2.5-flash');
         $this->embeddingModel      = (string) env('GEMINI_EMBEDDING_MODEL', 'gemini-embedding-001');
         $this->embeddingDimensions = (int) env('GEMINI_EMBEDDING_DIMENSIONS', 1536);
+        $this->baseUrl             = rtrim((string) (env('GEMINI_BASE_URL') ?: 'https://generativelanguage.googleapis.com/v1beta'), '/');
     }
 
     /**
@@ -56,7 +57,7 @@ class GeminiClient
      */
     protected function callGenerateWithRetry(string $model, string $systemInstruction, string $userPrompt, array $responseSchema): ?array
     {
-        $delays = [2, 5]; // seconds between retries — short since 429/503 are usually transient
+        $delays = app()->environment('testing') ? [0] : [2, 5]; // in testing, avoid sleeping and extra retries
         foreach ($delays as $i => $delay) {
             [$result, $shouldRetry] = $this->callGenerateRaw($model, $systemInstruction, $userPrompt, $responseSchema);
             if ($result !== null) {

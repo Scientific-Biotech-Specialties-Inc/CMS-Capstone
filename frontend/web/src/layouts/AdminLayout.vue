@@ -43,7 +43,7 @@ const route  = useRoute();
 const router = useRouter();
 const { user: authUser, role, hasPermission, refreshPermissions, logout } = useAuth();
 
-const { notifications, unreadCount, fetchNotifications, markAllRead, markRead } = useNotifications();
+const { notifications, unreadCount, startNotificationStream, stopNotificationStream, markAllRead, markRead } = useNotifications();
 
 const recentNotifs = computed(() =>
   notifications.value.filter(n => !n.isArchived).slice(0, 10)
@@ -54,16 +54,18 @@ const isNotifOpen = ref(false);
 function openNotification(n: Notification) {
   if (!n.isRead) markRead(n.id);
   isNotifOpen.value = false;
+  if (n.notifType?.startsWith('execution_confirmation_') && n.contractId) {
+    router.push({ name: 'admin-contracts-detail', params: { id: n.contractId }, query: { execution: '1' } });
+    return;
+  }
   router.push('/admin/notifications');
 }
 
-let pollTimer: ReturnType<typeof setInterval> | null = null;
 onMounted(async () => {
   await refreshPermissions();
-  fetchNotifications();
-  pollTimer = setInterval(fetchNotifications, 5000);
+  startNotificationStream();
 });
-onUnmounted(() => { if (pollTimer) clearInterval(pollTimer); });
+onUnmounted(() => { stopNotificationStream(); });
 
 const contractPaths = ["/admin/contracts"];
 const contractsOpen = ref(contractPaths.some(p => route.path.startsWith(p)));
@@ -85,6 +87,7 @@ const navGroups = computed(() => {
       items: [
         { title: "Dashboard", url: "/admin/dashboard", icon: LayoutDashboard, show: true },
         { title: "Contracts", url: "/admin/contracts", icon: FileText, show: hasPermission('cms.contracts.view') },
+        { title: "Contract Requests", url: "/admin/contract-requests", icon: FileText, show: hasPermission('cms.contracts.approve') },
       ],
     },
     {
@@ -123,6 +126,8 @@ const user = computed(() => {
   const initials = `${firstName[0] ?? "A"}${lastName[0] ?? "U"}`.toUpperCase();
   return { name, role: currentRole, email, initials };
 });
+
+
 
 // ── Calendar in Header ──
 

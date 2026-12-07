@@ -44,6 +44,7 @@ export interface WorkflowProgress {
   contractId: string
   currentRun: number
   runs: WorkflowRun[] // at least one when status === 'ready'; latest last
+  executionGroups?: WorkflowGroup[]
 }
 
 // ── Live-data API shapes (Phase 6 wiring, Phase 5 backend) ──────────────
@@ -59,6 +60,11 @@ export interface ApiApprovalTask {
   role_deleted: boolean
   role_renamed_from: string | null
   delegate_name: string | null
+  assigned_override_user_id?: number | null
+  assigned_override_name?: string | null
+  override_reason?: string | null
+  escalated_at?: string | null
+  escalation_reason?: string | null
   is_current: boolean
   // Backend task statuses: pending/approved/rejected/canceled/on_hold.
   // 'approved' maps to the tracker's 'completed' in mapProgressResponse.
@@ -86,8 +92,19 @@ export interface ApiApprovalGroup {
 export interface ApiApprovalRun {
   run_number: number
   status: string
+  restart_reason?: string | null
   current_step_id: number | null
   groups: ApiApprovalGroup[]
+}
+
+export interface ApiExecutionStage {
+  stage: string
+  status: NodeStatus
+  is_current: boolean
+  acted_at: string | null
+  reviewer_roles: string[]
+  sub_text: string | null
+  document_id: string | null
 }
 
 export interface ApprovalProgressResponse {
@@ -96,6 +113,8 @@ export interface ApprovalProgressResponse {
   contract_created_at?: string | null
   contract_created_by?: string | null
   runs: ApiApprovalRun[]
+  legacy_run?: ApiApprovalRun
+  execution_stages?: ApiExecutionStage[]
 }
 
 /**
@@ -113,7 +132,11 @@ export interface ApprovalProgressResponse {
  *   contract_created_* so the track matches the Phase 6 mock rhythm.
  */
 export function mapProgressResponse(contractId: string, json: ApprovalProgressResponse): WorkflowProgress {
-  const runs: WorkflowRun[] = json.runs.map((run) => {
+  const rawRuns = json.runs && json.runs.length > 0
+    ? json.runs
+    : (json.legacy_run ? [json.legacy_run] : [])
+
+  const runs: WorkflowRun[] = rawRuns.map((run) => {
     // Groups render from materialized tasks; steps with no tasks yet
     // (future steps — tasks are created only when the run reaches them)
     // render as pending/locked from the step definitions. A group with
@@ -133,12 +156,23 @@ export function mapProgressResponse(contractId: string, json: ApprovalProgressRe
           status = t.is_current ? 'active' : 'pending'
         }
         const title = t.role_name ?? `Role #${t.auth_role_id}`
+        const coverageNotes: string[] = []
+        if (t.assigned_override_name) {
+          coverageNotes.push(`Backup assigned: ${t.assigned_override_name}`)
+        }
+        if (t.override_reason && t.override_reason !== t.comment) {
+          coverageNotes.push(t.override_reason)
+        }
+        if (t.escalated_at && t.status !== 'approved' && t.status !== 'rejected') {
+          coverageNotes.push(`Escalated${t.escalation_reason ? `: ${t.escalation_reason}` : ''}`)
+        }
+        const combinedSubText = [t.comment, ...coverageNotes].filter(Boolean).join(' · ') || null
         return {
           id: `task-${t.id}`,
           title,
           status,
           actedAt: t.acted_at,
-          subText: t.comment,
+          subText: combinedSubText,
           delegation: t.acted_via_delegation && t.delegate_name
             ? { delegateName: t.delegate_name, onBehalfOfRole: title }
             : null,
@@ -181,10 +215,33 @@ export function mapProgressResponse(contractId: string, json: ApprovalProgressRe
     return { runNumber: run.run_number, groups }
   })
 
+  const executionGroups: WorkflowGroup[] = (json.execution_stages ?? []).map((stage, idx) => {
+    const reviewerText = stage.reviewer_roles?.length ? `Reviewers: ${stage.reviewer_roles.join(', ')}` : ''
+    const subText = stage.sub_text
+      ? (reviewerText ? `${stage.sub_text} · ${reviewerText}` : stage.sub_text)
+      : reviewerText || null
+
+    return {
+      id: `execution-stage-${idx}-${stage.stage}`,
+      mode: 'sequential',
+      nodes: [{
+        id: `execution-node-${stage.stage}`,
+        title: stage.stage,
+        status: stage.status,
+        actedAt: stage.acted_at,
+        subText,
+        delegation: null,
+        roleDeleted: false,
+        roleRenamedFrom: null,
+      }],
+    }
+  })
+
   return {
     contractId,
     currentRun: runs.length ? runs[runs.length - 1].runNumber : 0,
     runs,
+    executionGroups: executionGroups.length > 0 ? executionGroups : undefined,
   }
 }
 

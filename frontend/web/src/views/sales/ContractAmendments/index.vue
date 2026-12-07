@@ -4,6 +4,9 @@ import { useRouter } from 'vue-router'
 import { Search, MoreHorizontal, Eye } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { useAmendmentStore } from '@/composables/useAmendmentStore'
+import { onDomainSync } from '@/composables/useRealtimeSync'
+import SortOrderToggle from '@/components/shared/SortOrderToggle.vue'
+import { sortByCreatedAt, type SortDirection } from '@/utils/contractSort'
 import type { ContractAmendment } from '@/types/contractAmendment'
 import { amendmentStatusBadge } from '@/types/contractAmendment'
 import TablePagination from '@/components/shared/TablePagination.vue'
@@ -18,6 +21,7 @@ const amendmentStore = useAmendmentStore()
 const router = useRouter()
 
 const activeFilter = ref<'all' | 'pending' | 'approved' | 'rejected'>('all')
+const sortDir      = ref<SortDirection>('desc')
 const searchQuery  = ref('')
 const currentPage  = ref(1)
 const itemsPerPage = 10
@@ -26,9 +30,13 @@ onMounted(() => {
   amendmentStore.fetchAmendments(true)
 })
 
+onDomainSync(['amendments', 'contracts'], () => {
+  void amendmentStore.fetchAmendments(true)
+})
+
 const filtered = computed(() => {
   const q = searchQuery.value.toLowerCase().trim()
-  return amendmentStore.amendments.value.filter(a => {
+  const list = amendmentStore.amendments.value.filter(a => {
     const bySearch = !q
       || a.id.toLowerCase().includes(q)
       || a.contractId.toLowerCase().includes(q)
@@ -43,6 +51,12 @@ const filtered = computed(() => {
       
     return bySearch && byFilter
   })
+  return sortByCreatedAt(
+    list,
+    sortDir.value,
+    a => a.createdAt ?? a.requestDate,
+    a => a.amendmentDbId ?? Number(String(a.id).replace(/\D+/g, '')),
+  )
 })
 
 const paginated = computed(() => {
@@ -66,7 +80,7 @@ function fmtDate(iso: string): string {
 </script>
 
 <template>
-  <div class="p-8 space-y-6 font-poppins">
+  <div class="p-4 sm:p-6 lg:p-8 space-y-6 font-poppins">
     <!-- Header -->
     <div>
       <h1 class="text-xl font-semibold text-black">My Amendments</h1>
@@ -74,11 +88,11 @@ function fmtDate(iso: string): string {
     </div>
 
     <!-- Filter Tabs + Search -->
-    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white border border-black/8 rounded-lg p-4 shadow-sm">
-      <div class="flex items-center gap-0.5 bg-black/4 rounded-md p-1">
+    <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-4 bg-white border border-black/8 rounded-lg p-4 shadow-sm">
+      <div class="flex items-center gap-0.5 bg-black/4 rounded-md p-1 max-w-full overflow-x-auto">
         <button v-for="tab in (['all', 'pending', 'approved', 'rejected'] as const)" :key="tab"
           @click="handleFilterChange(tab)"
-          class="px-4 py-1.5 text-sm rounded capitalize transition-all font-medium"
+          class="px-3.5 py-1.5 text-xs sm:text-sm rounded capitalize transition-all font-medium whitespace-nowrap shrink-0"
           :class="activeFilter === tab
             ? 'bg-white text-black shadow-sm font-semibold'
             : 'text-black/40 hover:text-black/60'">
@@ -86,15 +100,18 @@ function fmtDate(iso: string): string {
         </button>
       </div>
 
-      <!-- Search Input -->
-      <div class="relative w-full lg:w-64">
-        <Search class="w-3.5 h-3.5 text-black/30 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-        <input 
-          v-model="searchQuery"
-          type="text" 
-          placeholder="Search amendments..."
-          class="w-full h-9 rounded-lg border border-black/10 bg-white pl-8.5 pr-3 text-sm placeholder:text-black/25 focus:border-brand-blue focus:outline-none focus:ring-2 focus:ring-brand-blue/15 transition" 
-        />
+      <!-- Sort Order + Search Input -->
+      <div class="flex flex-wrap sm:flex-nowrap items-center gap-2.5 w-full xl:w-auto justify-between sm:justify-end">
+        <SortOrderToggle v-model="sortDir" @update:model-value="currentPage = 1" />
+        <div class="relative w-full sm:w-56 shrink-0">
+          <Search class="w-3.5 h-3.5 text-black/30 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input 
+            v-model="searchQuery"
+            type="text" 
+            placeholder="Search amendments..."
+            class="w-full h-9 rounded-lg border border-black/10 bg-white pl-8.5 pr-3 text-sm placeholder:text-black/25 focus:border-brand-blue focus:outline-none focus:ring-2 focus:ring-brand-blue/15 transition" 
+          />
+        </div>
       </div>
     </div>
 

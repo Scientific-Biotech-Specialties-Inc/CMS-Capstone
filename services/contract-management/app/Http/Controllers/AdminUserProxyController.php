@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Services\AuthService;
 use App\Services\AuditLogService;
+use App\Services\RealtimeEventPublisher;
 use Illuminate\Http\Request;
 
 class AdminUserProxyController extends Controller
@@ -78,6 +79,14 @@ class AdminUserProxyController extends Controller
                 null // Skip department filter (IT Admin or creator department log override)
             );
         }
+
+        app(RealtimeEventPublisher::class)->publish(
+            'users',
+            'created',
+            $result['user']['id'] ?? null,
+            null,
+            $request->get('auth_id') ? (int) $request->get('auth_id') : null
+        );
 
         return response()->json($result, 201);
     }

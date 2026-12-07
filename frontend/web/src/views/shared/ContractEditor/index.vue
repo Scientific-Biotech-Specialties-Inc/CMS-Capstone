@@ -11,20 +11,28 @@ import {
 } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/composables/useToast'
+import { useAuth } from '@/composables/useAuth'
+import { useApiCache } from '@/composables/useApiCache'
 import { useCreateContractDraft, type HeaderFooterConfig } from '@/composables/useCreateContractDraft'
+import { useAmendmentDraft } from '@/composables/useAmendmentDraft'
 import { useQuillEditor } from '@/composables/useQuillEditor'
 import { useContractGenerator } from '@/composables/useContractGenerator'
 import { useDocumentUpload } from '@/composables/useDocumentUpload'
 import type { UploadedDoc } from '@/types/contract'
 import { jsPDF } from 'jspdf'
+import { renderPageElementsToPdf } from '@/utils/contractPdfExporter'
 import type { PageMargins, MarginPreset } from '@/types/contract-margins'
 import { MARGIN_PRESETS } from '@/types/contract-margins'
 import EditorToolbar from './EditorToolbar.vue'
 import QuillCanvas from './QuillCanvas.vue'
+import ConfirmationDialog from '@/components/shared/ConfirmationDialog.vue'
 
 const router = useRouter()
 const { success, error: toastError } = useToast()
-const { draft, setGeneratedDoc, attachDoc } = useCreateContractDraft()
+const { state: authState } = useAuth()
+const { invalidateContracts } = useApiCache()
+const { draft, setGeneratedDoc, attachDoc, clearDraft } = useCreateContractDraft()
+const { attachAmendmentDoc } = useAmendmentDraft()
 const { isGenerating, generate } = useContractGenerator()
 const { uploadFile } = useDocumentUpload()
 const {
@@ -48,6 +56,17 @@ const {
 const docTitle = ref('Contract Agreement')
 const zoomLevel = ref(1)
 const isAttaching = ref(false)
+const showRegenerateConfirm = ref(false)
+const showSignatoryBar = ref(false)
+
+function handleRegenerateClick() {
+  showRegenerateConfirm.value = true
+}
+
+async function confirmRegenerate() {
+  showRegenerateConfirm.value = false
+  await runContractGeneration(true)
+}
 const isPreparing = ref(true)
 const isEditingHeaderFooter = ref(false)
 
@@ -248,6 +267,14 @@ async function createPdfBlob(): Promise<Blob> {
     format,
   })
 
+  pdf.setProperties({
+    title: docTitle.value || 'Contract Document',
+    subject: 'SBSI Contract Management System Generated Document',
+    author: [authState.user?.first_name, authState.user?.last_name].filter(Boolean).join(' ') || 'SBSI CMS User',
+    keywords: `SBSI-CMS, Generated-Document, CreatedAt:${new Date().toISOString()}`,
+    creator: 'SBSI Contract Management System',
+  })
+
   const pageWidth = isLandscape
     ? (format === 'a4' ? 842 : format === 'legal' ? 1008 : 792)
     : (format === 'a4' ? 595 : format === 'legal' ? 612 : 612)
@@ -298,123 +325,24 @@ async function createPdfBlob(): Promise<Blob> {
     pdf.setLineWidth(0.5)
     pdf.line(marginX, headerLineY, pageWidth - marginX, headerLineY)
 
-    // 2. Draw Page Content
+    // 2. Draw Page Content via dynamic wrapping + formal signature space renderer
     const pageHtml = pages.value[i].html || '<p></p>'
     const doc = parser.parseFromString(pageHtml, 'text/html')
     const elements = Array.from(doc.body.children)
 
-    let currentY = topContentY
-
-    for (const el of elements) {
-      if (currentY > maxContentY) break
-      const tag = el.tagName.toLowerCase()
-
-      if (tag === 'h1') {
-        const text = el.textContent?.trim() || ''
-        pdf.setFont('helvetica', 'bold')
-        pdf.setFontSize(13)
-        pdf.setTextColor(17, 24, 39)
-        pdf.text(text, pageWidth / 2, currentY, { align: 'center' })
-        currentY += 18
-      } else if (tag === 'h2') {
-        const text = el.textContent?.trim() || ''
-        currentY += 4
-        pdf.setFont('helvetica', 'bold')
-        pdf.setFontSize(10)
-        pdf.setTextColor(30, 41, 59)
-        pdf.text(text, marginX, currentY)
-        currentY += 4
-        pdf.setDrawColor(226, 232, 240)
-        pdf.line(marginX, currentY, marginX + 160, currentY)
-        currentY += 12
-      } else if (tag === 'h3') {
-        const text = el.textContent?.trim() || ''
-        pdf.setFont('helvetica', 'bold')
-        pdf.setFontSize(9.5)
-        pdf.setTextColor(30, 41, 59)
-        pdf.text(text, marginX, currentY)
-        currentY += 13
-      } else if (tag === 'hr') {
-        pdf.setDrawColor(226, 232, 240)
-        pdf.line(marginX, currentY, pageWidth - marginX, currentY)
-        currentY += 10
-      } else if (tag === 'table') {
-        const rows = Array.from(el.querySelectorAll('tr'))
-        for (const row of rows) {
-          if (currentY > maxContentY) break
-          const cells = Array.from(row.querySelectorAll('td, th'))
-          if (cells.length === 2) {
-            const col1Text = cells[0].textContent?.trim() || ''
-            const col2Text = cells[1].textContent?.trim() || ''
-            const col1Width = contentWidth * 0.45
-
-            pdf.setFont('helvetica', 'bold')
-            pdf.setFontSize(8.5)
-            pdf.setTextColor(30, 41, 59)
-            pdf.text(col1Text, marginX + 4, currentY + 11)
-
-            pdf.setFont('helvetica', 'normal')
-            pdf.setFontSize(8.5)
-            pdf.text(col2Text, marginX + col1Width + 4, currentY + 11)
-
-            pdf.setDrawColor(226, 232, 240)
-            pdf.rect(marginX, currentY, contentWidth, 16)
-            pdf.line(marginX + col1Width, currentY, marginX + col1Width, currentY + 16)
-            currentY += 16
-          } else {
-            const cellText = cells.map(c => c.textContent?.trim()).join('  |  ')
-            pdf.setFont('helvetica', 'normal')
-            pdf.setFontSize(8.5)
-            pdf.setTextColor(30, 41, 59)
-            pdf.text(cellText, marginX + 4, currentY + 11)
-            pdf.setDrawColor(226, 232, 240)
-            pdf.rect(marginX, currentY, contentWidth, 16)
-            currentY += 16
-          }
-        }
-        currentY += 8
-      } else if (tag === 'ol' || tag === 'ul') {
-        const items = Array.from(el.querySelectorAll('li'))
-        let itemIndex = 1
-        for (const li of items) {
-          if (currentY > maxContentY) break
-          const bullet = tag === 'ol' ? `${itemIndex}. ` : '• '
-          const text = li.textContent?.trim() || ''
-          const lines = pdf.splitTextToSize(bullet + text, contentWidth - 12)
-          pdf.setFont('helvetica', 'normal')
-          pdf.setFontSize(9)
-          pdf.setTextColor(30, 41, 59)
-          for (const line of lines) {
-            if (currentY > maxContentY) break
-            pdf.text(line, marginX + 8, currentY)
-            currentY += 12
-          }
-          itemIndex++
-          currentY += 2
-        }
-        currentY += 4
-      } else {
-        // Standard paragraph or div
-        const text = el.textContent?.trim() || ''
-        if (text) {
-          const isCentered = (el as HTMLElement).style?.textAlign === 'center'
-          const lines = pdf.splitTextToSize(text, contentWidth)
-          pdf.setFont('helvetica', 'normal')
-          pdf.setFontSize(9)
-          pdf.setTextColor(30, 41, 59)
-          for (const line of lines) {
-            if (currentY > maxContentY) break
-            if (isCentered) {
-              pdf.text(line, pageWidth / 2, currentY, { align: 'center' })
-            } else {
-              pdf.text(line, marginX, currentY)
-            }
-            currentY += 12.5
-          }
-          currentY += 4
-        }
-      }
-    }
+    renderPageElementsToPdf(
+      {
+        pdf,
+        pageWidth,
+        pageHeight,
+        marginX,
+        topContentY,
+        maxContentY,
+        contentWidth,
+        drawChromeForPage: () => {},
+      },
+      elements,
+    )
 
     // 3. Draw Footer
     pdf.setDrawColor(226, 232, 240)
@@ -461,33 +389,98 @@ async function handleAttachToContract() {
       type: 'pdf',
       previewUrl: URL.createObjectURL(blob),
       uploadStatus: 'uploading',
+      replacesDocumentId: draft.replacesDocumentId ?? null,
+      replacesDocumentName: draft.replacesDocumentName ?? null,
+      hasEditorHtml: true,
     }
 
     try {
-      await uploadFile(newDoc, (patch) => {
-        Object.assign(newDoc, patch)
-      })
+      await uploadFile(
+        newDoc,
+        (patch) => {
+          Object.assign(newDoc, patch)
+        },
+        {
+          editorHtml: html,
+          replacesDocumentId: draft.amendmentMode ? draft.replacesDocumentId : null,
+        },
+      )
     } catch (uploadErr) {
       console.warn('Backend document upload skipped or failed, persisting locally in draft:', uploadErr)
     }
 
-    // If upload was completed, keep backend ID. If still pending or offline, mark success locally but retain file for pre-submit upload fallback
-    if (!newDoc.id) {
+    const targetContractId = draft.targetContractId
+    const returnPath = draft.returnPath
+    const returnEditMode = draft.returnEditMode
+    const isAmendmentMode = Boolean(draft.amendmentMode)
+
+    if (isAmendmentMode && targetContractId) {
+      if (!newDoc.id) {
+        toastError('Upload Failed', newDoc.errorMessage || 'Could not upload the revised PDF for this amendment.')
+        return
+      }
       newDoc.uploadStatus = 'success'
+      attachAmendmentDoc(targetContractId, newDoc)
+      clearDraft()
+      success('Document Attached to Amendment', 'Your revised document has been added to the amendment draft.')
+
+      document.body.style.pointerEvents = 'auto'
+      document.body.style.overflow = ''
+
+      router.push(returnPath || `/${draft.role || 'sales'}/contracts/${targetContractId}/amend`)
+      return
     }
 
-    attachDoc(newDoc)
-    setGeneratedDoc({
-      title: docTitle.value,
-      html,
-    })
+    if (targetContractId) {
+      if (!newDoc.id) {
+        toastError('Upload Failed', newDoc.errorMessage || 'Could not upload the generated PDF to the draft.')
+        return
+      }
+      const apiBase = import.meta.env.VITE_CONTRACT_API_URL as string
+      const attachRes = await fetch(`${apiBase}/contracts/${targetContractId}/draft-document`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'Authorization': `Bearer ${authState.token}`,
+        },
+        body: JSON.stringify({ document_id: newDoc.id }),
+      })
+      if (!attachRes.ok) {
+        const attachData = await attachRes.json().catch(() => ({}))
+        toastError('Attachment Error', attachData.message || 'Could not attach the generated PDF to the contract draft.')
+        return
+      }
+      newDoc.uploadStatus = 'success'
+      newDoc.category = 'draft'
+      newDoc.isCurrentDraft = true
+      attachDoc(newDoc)
+      setGeneratedDoc({
+        title: docTitle.value,
+        html,
+      })
+      invalidateContracts()
+      if (!returnEditMode) {
+        clearDraft()
+      }
+    } else {
+      // Create Contract flow (not yet persisted to backend): keep locally in draft until submit.
+      if (!newDoc.id) {
+        newDoc.uploadStatus = 'success'
+      }
+      attachDoc(newDoc)
+      setGeneratedDoc({
+        title: docTitle.value,
+        html,
+      })
+    }
 
     success('Contract Attached', 'Document attached to contract draft.')
 
     document.body.style.pointerEvents = 'auto'
     document.body.style.overflow = ''
 
-    const backRoute = draft.role ? `/${draft.role}/contracts/create` : '/sales/contracts/create'
+    const backRoute = returnPath || (draft.role ? `/${draft.role}/contracts/create` : '/sales/contracts/create')
     router.push(backRoute)
   } catch (err: any) {
     console.error('Error attaching contract:', err)
@@ -625,9 +618,6 @@ function handlePrint() {
 <head>
   <meta charset="utf-8">
   <title>${escapeHtml(docTitle.value || 'Contract Agreement')}</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,300..700;1,300..700&family=Poppins:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
   <style>
     @page {
       size: ${pageCssSize};
@@ -747,6 +737,29 @@ function handlePrint() {
       padding: 6px 10px;
       font-size: 10pt;
     }
+    .print-body table.crms-signature-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 1.5rem;
+      table-layout: fixed;
+    }
+    .print-body table.crms-signature-table th {
+      background: #f8fafc;
+      font-size: 9pt;
+      line-height: 1.4;
+      word-break: break-word;
+    }
+    .print-body table.crms-signature-table td {
+      padding: 12px;
+      vertical-align: bottom;
+      font-size: 9.5pt;
+      line-height: 1.45;
+      word-break: break-word;
+    }
+    .print-body .crms-signature-space {
+      height: 64px;
+      display: block;
+    }
     .crms-page-break {
       display: none !important;
     }
@@ -786,7 +799,7 @@ function handlePrint() {
 function handleBack() {
   document.body.style.pointerEvents = 'auto'
   document.body.style.overflow = ''
-  const backRoute = draft.role ? `/${draft.role}/contracts/create` : '/sales/contracts/create'
+  const backRoute = draft.returnPath || (draft.role ? `/${draft.role}/contracts/create` : '/sales/contracts/create')
   router.push(backRoute)
 }
 
@@ -848,11 +861,21 @@ onMounted(() => {
 
       <!-- Action Buttons -->
       <div class="flex items-center gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          @click="showSignatoryBar = !showSignatoryBar"
+          :disabled="isGenerating || isAttaching"
+          class="h-8 text-xs border-slate-200 text-slate-700 hover:bg-slate-50 hidden sm:inline-flex"
+        >
+          Signatories &amp; Terms
+        </Button>
+
         <!-- Regenerate Button -->
         <Button
           variant="outline"
           size="sm"
-          @click="runContractGeneration(true)"
+          @click="handleRegenerateClick"
           :disabled="isGenerating || isAttaching"
           class="h-8 text-xs border-brand-navy/20 text-brand-navy hover:bg-brand-navy/5 gap-1.5 hidden sm:inline-flex"
           title="Regenerate fresh draft with AI"
@@ -882,10 +905,38 @@ onMounted(() => {
         >
           <Loader2 v-if="isAttaching" class="w-3.5 h-3.5 animate-spin" />
           <FileCheck2 v-else class="w-3.5 h-3.5" />
-          {{ isAttaching ? 'Attaching & Saving...' : 'Attach & Save Contract' }}
+          {{ isAttaching
+            ? (draft.amendmentMode ? 'Saving to Amendment...' : 'Attaching & Saving...')
+            : (draft.amendmentMode ? 'Attach to Amendment' : 'Attach & Save Contract') }}
         </Button>
       </div>
     </header>
+
+    <div v-if="showSignatoryBar" class="border-b border-black/8 bg-slate-50 px-4 py-3 grid grid-cols-2 lg:grid-cols-6 gap-2.5 items-end print:hidden">
+      <label class="text-[11px] font-semibold text-slate-700 flex flex-col gap-1">
+        SBSI Signatory Name
+        <input v-model="draft.form.firstPartySignatoryName" type="text" placeholder="e.g. Dr. Elena Santos" class="h-8 rounded border border-slate-200 bg-white px-2 text-xs font-normal" />
+      </label>
+      <label class="text-[11px] font-semibold text-slate-700 flex flex-col gap-1">
+        SBSI Signatory Title
+        <input v-model="draft.form.firstPartySignatoryTitle" type="text" placeholder="Authorized Signatory" class="h-8 rounded border border-slate-200 bg-white px-2 text-xs font-normal" />
+      </label>
+      <label class="text-[11px] font-semibold text-slate-700 flex flex-col gap-1">
+        Partner Signatory Name
+        <input v-model="draft.form.secondPartySignatoryName" type="text" placeholder="e.g. Atty. Marco Reyes" class="h-8 rounded border border-slate-200 bg-white px-2 text-xs font-normal" />
+      </label>
+      <label class="text-[11px] font-semibold text-slate-700 flex flex-col gap-1">
+        Partner Signatory Title
+        <input v-model="draft.form.secondPartySignatoryTitle" type="text" placeholder="Authorized Representative" class="h-8 rounded border border-slate-200 bg-white px-2 text-xs font-normal" />
+      </label>
+      <label class="text-[11px] font-semibold text-slate-700 flex flex-col gap-1">
+        Contract Value / Terms
+        <input v-model="draft.form.contractAmount" type="text" placeholder="e.g. PHP 500,000 (Net 30)" class="h-8 rounded border border-slate-200 bg-white px-2 text-xs font-normal" />
+      </label>
+      <Button size="sm" :disabled="isGenerating" class="h-8 bg-brand-navy text-white text-xs" @click="runContractGeneration(true)">
+        Apply &amp; Regenerate
+      </Button>
+    </div>
 
     <!-- Toolbar (Hidden on print) -->
     <EditorToolbar
@@ -925,6 +976,15 @@ onMounted(() => {
         @update:header-footer="(val) => Object.assign(headerFooter, val)"
       />
     </div>
+    <ConfirmationDialog
+      v-model:open="showRegenerateConfirm"
+      title="Regenerate Contract with AI"
+      description="Are you sure you want to regenerate this contract draft? This will compose a fresh document using AI and replace any unsaved edits on the current pages."
+      confirm-label="Regenerate"
+      variant="ai"
+      :loading="isGenerating"
+      @confirm="confirmRegenerate"
+    />
   </div>
 </template>
 
@@ -1010,6 +1070,28 @@ onMounted(() => {
   padding: 8px 12px !important;
   font-size: 12.5px !important;
   line-height: 1.5 !important;
+}
+
+.quill-printable-body .ql-editor table.crms-signature-table {
+  width: 100% !important;
+  border-collapse: collapse !important;
+  table-layout: fixed !important;
+  margin: 1.25rem 0 0.75rem !important;
+}
+
+.quill-printable-body .ql-editor table.crms-signature-table th,
+.quill-printable-body .ql-editor table.crms-signature-table td {
+  border: 1px solid #cbd5e1 !important;
+  padding: 10px 12px !important;
+  font-size: 12px !important;
+  line-height: 1.45 !important;
+  vertical-align: bottom !important;
+  word-break: break-word !important;
+}
+
+.quill-printable-body .ql-editor .crms-signature-space {
+  display: block !important;
+  height: 64px !important;
 }
 
 /* On Screen Page Break Indicator */

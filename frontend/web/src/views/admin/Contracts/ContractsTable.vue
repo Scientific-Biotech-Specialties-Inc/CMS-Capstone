@@ -16,17 +16,28 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue
 } from '@/components/ui/select'
 import TablePagination from '@/components/shared/TablePagination.vue'
-import { approvalStatusBadge, workflowStatusBadge, fmtDate, deriveLifecycleStatus, formatRemainingTime } from '@/types/contract'
+import SortOrderToggle from '@/components/shared/SortOrderToggle.vue'
+import { approvalStatusBadge, fmtDate, contractLifecycle, formatRemainingTime } from '@/types/contract'
 import type { ContractWithDays, FilterTab, StatusFilter } from '@/types/contract'
-import { contractGroup, CONTRACT_GROUPS, groupCounts } from '@/utils/contractSort'
+import { contractGroup, CONTRACT_GROUPS, groupCounts, EXECUTION_STATUS_HIERARCHY, APPROVAL_STATUS_HIERARCHY, type SortDirection } from '@/utils/contractSort'
 import type { ContractGroupKey } from '@/utils/contractSort'
 import ContractLifecycleBadge from '@/components/shared/ContractLifecycleBadge.vue'
+import ContractWorkflowStatusBadge from '@/components/shared/ContractWorkflowStatusBadge.vue'
+import SourceSystemBadge from '@/components/shared/SourceSystemBadge.vue'
 import { useRiskAssessment } from '@/composables/useRiskAssessment'
 import type { RiskLevel } from '@/types/riskAssessment'
 import { severityIconColor, severityLabel } from '@/types/riskAssessment'
 
 const { fetchBulkLevels } = useRiskAssessment()
-const { hasPermission } = useAuth()
+const { hasPermission, navGroup } = useAuth()
+
+function canEditContractRow(c: ContractWithDays): boolean {
+  if (!hasPermission('cms.contracts.edit')) return false
+  if (c.approvalStatus === 'Draft' && (c.sourceSystem === 'PRS' || c.sourceSystem === 'SERMS')) {
+    return navGroup.value === 'staff'
+  }
+  return true
+}
 
 const aiRiskAssessmentVisible = computed(() => hasPermission('cms.ai.risk_assessment'))
 const riskLevels = ref<Record<string, { riskLevel: RiskLevel, findingsCount: number, status: string }>>({})
@@ -41,6 +52,8 @@ const props = defineProps<{
   categoryFilter: string
   regionFilter:   string
   statusFilter:   StatusFilter
+  executionStatusFilter?: string
+  sortDir?:       SortDirection
   currentPage:    number
   startDateFilter?: string
   endDateFilter?:   string
@@ -53,14 +66,16 @@ const emit = defineEmits<{
   openDetail:              [c: ContractWithDays]
   openEdit:                [c: ContractWithDays]
   delete:                  [id: string]
-  'update:activeFilter':   [v: FilterTab]
-  'update:searchQuery':    [v: string]
-  'update:categoryFilter': [v: string]
-  'update:regionFilter':   [v: string]
-  'update:statusFilter':   [v: StatusFilter]
-  'update:currentPage':    [v: number]
-  'update:startDateFilter': [v: string]
-  'update:endDateFilter':  [v: string]
+  'update:activeFilter':          [v: FilterTab]
+  'update:searchQuery':           [v: string]
+  'update:categoryFilter':        [v: string]
+  'update:regionFilter':          [v: string]
+  'update:statusFilter':          [v: StatusFilter]
+  'update:executionStatusFilter': [v: string]
+  'update:sortDir':               [v: SortDirection]
+  'update:currentPage':           [v: number]
+  'update:startDateFilter':       [v: string]
+  'update:endDateFilter':         [v: string]
   openActivity: [id: string]
 }>()
 
@@ -84,9 +99,8 @@ const groupMetaByKey = computed(() =>
   Object.fromEntries(CONTRACT_GROUPS.map(g => [g.key, g])) as Record<ContractGroupKey, typeof CONTRACT_GROUPS[number]>
 )
 const counts = computed(() => groupCounts(props.filtered))
-// Only show section headers when the current view actually spans >1 section,
-// so single-lifecycle tabs stay clean.
-const showGroupHeaders = computed(() => CONTRACT_GROUPS.filter(g => counts.value[g.key] > 0).length > 1)
+// Chronological newly-created-first / asc ordering renders cleanly without interleaved section banners.
+const showGroupHeaders = false
 
 function rowGroup(c: ContractWithDays): ContractGroupKey {
   return contractGroup(c)
@@ -103,6 +117,7 @@ const showFilterPopover = ref(false)
 const draftCategory = ref(props.categoryFilter || '')
 const draftRegion = ref(props.regionFilter || '')
 const draftStatus = ref(props.statusFilter || '')
+const draftExecutionStatus = ref(props.executionStatusFilter || '')
 const draftStartDate = ref(props.startDateFilter || '')
 const draftEndDate = ref(props.endDateFilter || '')
 
@@ -111,6 +126,7 @@ watch(showFilterPopover, (open) => {
     draftCategory.value = props.categoryFilter || ''
     draftRegion.value = props.regionFilter || ''
     draftStatus.value = props.statusFilter || ''
+    draftExecutionStatus.value = props.executionStatusFilter || ''
     draftStartDate.value = props.startDateFilter || ''
     draftEndDate.value = props.endDateFilter || ''
   }
@@ -120,6 +136,7 @@ function applyFilters() {
   emit('update:categoryFilter', draftCategory.value)
   emit('update:regionFilter', draftRegion.value)
   emit('update:statusFilter', draftStatus.value as StatusFilter)
+  emit('update:executionStatusFilter', draftExecutionStatus.value)
   emit('update:startDateFilter', draftStartDate.value)
   emit('update:endDateFilter', draftEndDate.value)
   showFilterPopover.value = false
@@ -129,12 +146,14 @@ function clearAll() {
   draftCategory.value = ''
   draftRegion.value = ''
   draftStatus.value = ''
+  draftExecutionStatus.value = ''
   draftStartDate.value = ''
   draftEndDate.value = ''
 
   emit('update:categoryFilter', '')
   emit('update:regionFilter', '')
   emit('update:statusFilter', '')
+  emit('update:executionStatusFilter', '')
   emit('update:startDateFilter', '')
   emit('update:endDateFilter', '')
   showFilterPopover.value = false
@@ -150,7 +169,10 @@ const activeFilterChips = computed(() => {
   }
   if (props.statusFilter) {
     const label = statusOptions.find(o => o.value === props.statusFilter)?.label || props.statusFilter
-    chips.push({ key: 'status', label: `Status: ${label}` })
+    chips.push({ key: 'status', label: `Approval: ${label}` })
+  }
+  if (props.executionStatusFilter) {
+    chips.push({ key: 'executionStatus', label: `Execution: ${props.executionStatusFilter}` })
   }
   if (props.startDateFilter) {
     chips.push({ key: 'startDate', label: `From: ${props.startDateFilter}` })
@@ -165,16 +187,19 @@ function removeChip(key: string) {
   if (key === 'category') emit('update:categoryFilter', '')
   if (key === 'region') emit('update:regionFilter', '')
   if (key === 'status') emit('update:statusFilter', '')
+  if (key === 'executionStatus') emit('update:executionStatusFilter', '')
   if (key === 'startDate') emit('update:startDateFilter', '')
   if (key === 'endDate') emit('update:endDateFilter', '')
 }
 
 const filterTabs: { label: string; value: FilterTab }[] = [
-  { label: 'All',           value: 'all'      },
-  { label: 'Active',        value: 'active'   },
-  { label: 'Inactive',      value: 'inactive' },
-  { label: 'Expiring Soon', value: 'expiring' },
-  { label: 'Expired',       value: 'expired'  },
+  { label: 'All',               value: 'all'               },
+  { label: 'Draft',             value: 'draft'             },
+  { label: 'Pending Execution', value: 'pending_execution' },
+  { label: 'Active',            value: 'active'            },
+  { label: 'Expiring Soon',     value: 'expiring'          },
+  { label: 'Expired',           value: 'expired'           },
+  { label: 'Inactive',          value: 'inactive'          },
 ]
 
 const categories = [
@@ -185,14 +210,10 @@ const categories = [
   'Partnership Agreement'
 ]
 
-const statusOptions: { label: string; value: StatusFilter }[] = [
-  { label: 'Pending',       value: 'Pending'      },
-  { label: 'Approved',      value: 'Approved'     },
-  { label: 'Rejected',      value: 'Rejected'     },
-  { label: 'Notarized Pdf', value: 'Notarized PDF'},
-  { label: 'SBSI Review',   value: 'SBSI Review'  },
-  { label: 'Client Review', value: 'Client Review'},
-]
+const statusOptions: { label: string; value: StatusFilter }[] = APPROVAL_STATUS_HIERARCHY.map(s => ({
+  label: s,
+  value: s,
+}))
 
 
 const palette = BRAND_PALETTE
@@ -216,13 +237,13 @@ function avatarColor(name: string) {
     </div>
 
     <!-- Filters + search -->
-    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 px-6 py-4 border-b border-black/5 bg-black/[0.005]">
-      <div class="flex flex-wrap items-center gap-3">
+    <div class="flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-black/5 bg-black/[0.005]">
+      <div class="flex flex-wrap items-center gap-2.5 min-w-0">
         <!-- Tabs -->
-        <div class="flex items-center gap-0.5 bg-black/4 rounded-md p-1">
+        <div class="flex items-center gap-0.5 bg-black/4 rounded-md p-1 max-w-full overflow-x-auto">
           <button v-for="tab in filterTabs" :key="tab.value"
             @click="emit('update:activeFilter', tab.value)"
-            class="flex items-center gap-1.5 px-4 py-1.5 text-sm rounded transition-all font-medium"
+            class="flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm rounded transition-all font-medium whitespace-nowrap shrink-0"
             :class="activeFilter === tab.value
               ? 'bg-white text-black shadow-sm'
               : 'text-black/40 hover:text-black/60'">
@@ -233,7 +254,7 @@ function avatarColor(name: string) {
         <!-- Filters Popover Trigger -->
         <Popover v-model:open="showFilterPopover">
           <PopoverTrigger as-child>
-            <Button variant="outline" class="h-9 gap-2 text-sm border-black/10 bg-white text-black/70 hover:text-black font-semibold">
+            <Button variant="outline" class="h-9 gap-2 text-sm border-black/10 bg-white text-black/70 hover:text-black font-semibold shrink-0">
               <Filter class="w-4 h-4 text-black/40" />
               Filters
             </Button>
@@ -271,16 +292,30 @@ function avatarColor(name: string) {
               </Select>
             </div>
 
-            <!-- Status -->
+            <!-- Approval Status -->
             <div class="space-y-1">
-              <label class="text-[10px] font-semibold text-black/40 uppercase tracking-wider block">Status</label>
+              <label class="text-[10px] font-semibold text-black/40 uppercase tracking-wider block">Approval Status</label>
               <Select :model-value="draftStatus || '__all__'" @update:model-value="(v) => draftStatus = (v === '__all__' ? '' : (v as StatusFilter))">
                 <SelectTrigger class="w-full h-8 rounded-md border-black/10 bg-white text-xs text-black/70 focus:ring-brand-blue/15">
-                  <SelectValue placeholder="All Status" />
+                  <SelectValue placeholder="All Approval Statuses" />
                 </SelectTrigger>
                 <SelectContent class="bg-white border border-black/10 shadow-lg">
-                  <SelectItem value="__all__">All Status</SelectItem>
+                  <SelectItem value="__all__">All Approval Statuses</SelectItem>
                   <SelectItem v-for="opt in statusOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <!-- Execution Status (Workflow Hierarchy) -->
+            <div class="space-y-1">
+              <label class="text-[10px] font-semibold text-black/40 uppercase tracking-wider block">Execution Status</label>
+              <Select :model-value="draftExecutionStatus || '__all__'" @update:model-value="(v) => draftExecutionStatus = (v === '__all__' ? '' : (v as string))">
+                <SelectTrigger class="w-full h-8 rounded-md border-black/10 bg-white text-xs text-black/70 focus:ring-brand-blue/15">
+                  <SelectValue placeholder="All Execution Stages" />
+                </SelectTrigger>
+                <SelectContent class="bg-white border border-black/10 shadow-lg">
+                  <SelectItem value="__all__">All Execution Stages</SelectItem>
+                  <SelectItem v-for="stage in EXECUTION_STATUS_HIERARCHY" :key="stage" :value="stage">{{ stage }}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -317,14 +352,20 @@ function avatarColor(name: string) {
         </Popover>
       </div>
 
-      <!-- Search query input -->
-      <div class="relative w-full lg:w-64">
-        <Search class="w-3.5 h-3.5 text-black/30 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-        <input :value="searchQuery"
-          @input="emit('update:searchQuery', ($event.target as HTMLInputElement).value.trim())"
-          type="text" placeholder="Search contracts..."
-          maxlength="100"
-          class="w-full h-9 rounded-lg border border-black/10 bg-white pl-8.5 pr-3 text-sm placeholder:text-black/25 focus:border-brand-blue focus:outline-none focus:ring-2 focus:ring-brand-blue/15 transition" />
+      <!-- Sort order + Search query input -->
+      <div class="flex flex-wrap sm:flex-nowrap items-center gap-2.5 w-full 2xl:w-auto justify-between sm:justify-end">
+        <SortOrderToggle
+          :model-value="props.sortDir ?? 'desc'"
+          @update:model-value="emit('update:sortDir', $event)"
+        />
+        <div class="relative w-full sm:w-56 shrink-0">
+          <Search class="w-3.5 h-3.5 text-black/30 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input :value="searchQuery"
+            @input="emit('update:searchQuery', ($event.target as HTMLInputElement).value.trim())"
+            type="text" placeholder="Search contracts..."
+            maxlength="100"
+            class="w-full h-9 rounded-lg border border-black/10 bg-white pl-8.5 pr-3 text-sm placeholder:text-black/25 focus:border-brand-blue focus:outline-none focus:ring-2 focus:ring-brand-blue/15 transition" />
+        </div>
       </div>
     </div>
 
@@ -347,15 +388,15 @@ function avatarColor(name: string) {
     <Table>
       <TableHeader class="bg-black/1.8">
         <TableRow class="border-b border-black/4 hover:bg-transparent">
-          <TableHead class="text-[11px] font-semibold text-black/40 uppercase tracking-wider py-3 pl-6 w-56">Contract</TableHead>
-          <TableHead class="text-[11px] font-semibold text-black/40 uppercase tracking-wider py-3">Category</TableHead>
-          <TableHead class="text-[11px] font-semibold text-black/40 uppercase tracking-wider py-3">Region</TableHead>
-          <TableHead class="text-[11px] font-semibold text-black/40 uppercase tracking-wider py-3">End Date</TableHead>
-          <TableHead class="text-[11px] font-semibold text-black/40 uppercase tracking-wider py-3">Remaining Time</TableHead>
-          <TableHead class="text-[11px] font-semibold text-black/40 uppercase tracking-wider py-3">Contract State</TableHead>
-          <TableHead class="text-[11px] font-semibold text-black/40 uppercase tracking-wider py-3">Status</TableHead>
-          <TableHead class="text-[11px] font-semibold text-black/40 uppercase tracking-wider py-3">Sales Rep</TableHead>
-          <TableHead class="w-12 py-3" />
+          <TableHead class="text-[11px] font-semibold text-black/40 uppercase tracking-wider py-3 pl-4 sm:pl-6 min-w-[170px]">Contract</TableHead>
+          <TableHead class="text-[11px] font-semibold text-black/40 uppercase tracking-wider py-3 whitespace-nowrap">Category</TableHead>
+          <TableHead class="text-[11px] font-semibold text-black/40 uppercase tracking-wider py-3 whitespace-nowrap">Region</TableHead>
+          <TableHead class="text-[11px] font-semibold text-black/40 uppercase tracking-wider py-3 whitespace-nowrap">End Date</TableHead>
+          <TableHead class="text-[11px] font-semibold text-black/40 uppercase tracking-wider py-3 whitespace-nowrap">Remaining Time</TableHead>
+          <TableHead class="text-[11px] font-semibold text-black/40 uppercase tracking-wider py-3 whitespace-nowrap">Contract State</TableHead>
+          <TableHead class="text-[11px] font-semibold text-black/40 uppercase tracking-wider py-3 whitespace-nowrap">Status</TableHead>
+          <TableHead class="text-[11px] font-semibold text-black/40 uppercase tracking-wider py-3 whitespace-nowrap">Sales Rep</TableHead>
+          <TableHead class="w-12 py-3 pr-4 sm:pr-6" />
         </TableRow>
       </TableHeader>
 
@@ -435,9 +476,9 @@ function avatarColor(name: string) {
               @click="emit('openDetail', c)">
 
             <!-- Contract ID + Partner -->
-            <TableCell class="py-4 pl-6">
+            <TableCell class="py-4 pl-4 sm:pl-6">
               <div class="flex items-center gap-2">
-                <p class="text-sm font-medium text-black leading-snug truncate max-w-[220px]"
+                <p class="text-sm font-medium text-black leading-snug truncate max-w-[180px]"
                   :title="c.businessPartner">{{ c.businessPartner }}</p>
                 <Flag
                   v-if="aiRiskAssessmentVisible && riskLevels[c.id]?.status === 'completed' && riskLevels[c.id]?.riskLevel"
@@ -446,27 +487,33 @@ function avatarColor(name: string) {
                   :title="`AI Risk: ${severityLabel[riskLevels[c.id].riskLevel]}${riskLevels[c.id].findingsCount ? ` (${riskLevels[c.id].findingsCount} flagged clause${riskLevels[c.id].findingsCount === 1 ? '' : 's'})` : ''}`"
                 />
               </div>
-              <p class="text-xs font-mono text-black/40 mt-0.5">{{ c.contractCode || c.id }}</p>
+              <div class="flex items-center gap-2 mt-0.5 flex-wrap">
+                <p class="text-xs font-mono text-black/40">{{ c.contractCode || c.id }}</p>
+                <SourceSystemBadge
+                  :source-system="c.sourceSystem"
+                  :source-reference-id="c.sourceReferenceId"
+                />
+              </div>
             </TableCell>
 
             <!-- Category -->
-            <TableCell class="py-4 text-sm text-black/60">{{ c.category }}</TableCell>
+            <TableCell class="py-4 text-sm text-black/60 whitespace-nowrap">{{ c.category }}</TableCell>
 
             <!-- Region -->
-            <TableCell class="py-4 text-sm text-black/60">{{ c.region }}</TableCell>
+            <TableCell class="py-4 text-sm text-black/60 whitespace-nowrap">{{ c.region }}</TableCell>
 
             <!-- End Date -->
-            <TableCell class="py-4">
+            <TableCell class="py-4 whitespace-nowrap">
               <p class="text-sm font-medium text-black">{{ fmtDate(c.endDate) }}</p>
               <p class="text-xs text-black/35 mt-0.5">from {{ fmtDate(c.startDate) }}</p>
             </TableCell>
 
             <!-- Remaining Time -->
-            <TableCell class="py-4 text-sm text-black/60">{{ formatRemainingTime(c.endDate) }}</TableCell>
+            <TableCell class="py-4 text-sm text-black/60 whitespace-nowrap">{{ formatRemainingTime(c.endDate) }}</TableCell>
 
             <!-- Contract State -->
             <TableCell class="py-4">
-              <ContractLifecycleBadge :status="deriveLifecycleStatus(c.days, c.approvalStatus)" />
+              <ContractLifecycleBadge :status="contractLifecycle(c)" />
             </TableCell>
 
             <!-- Status -->
@@ -476,11 +523,12 @@ function avatarColor(name: string) {
                   :class="approvalStatusBadge[c.approvalStatus]">
                   {{ c.approvalStatus }}
                 </span>
-                <span v-if="c.workflowStatus"
-                  class="text-xs font-medium px-2.5 py-0.5 rounded-full border whitespace-nowrap w-fit"
-                  :class="workflowStatusBadge[c.workflowStatus]">
-                  {{ c.workflowStatus }}
-                </span>
+                <ContractWorkflowStatusBadge
+                  :workflow-status="c.workflowStatus"
+                  :approval-status="c.approvalStatus"
+                  :has-pending-approval-workflow="c.hasPendingApprovalWorkflow"
+                  :has-category-workflow="c.hasCategoryWorkflow"
+                />
               </div>
             </TableCell>
 
@@ -491,7 +539,7 @@ function avatarColor(name: string) {
                   :style="{ backgroundColor: avatarColor(c.createdBy) }">
                   {{ initials(c.createdBy) }}
                 </div>
-                <span class="text-xs font-medium text-black/70 leading-snug">{{ c.createdBy }}</span>
+                <span class="text-xs font-medium text-black/70 leading-snug truncate max-w-[110px]" :title="c.createdBy">{{ c.createdBy }}</span>
               </div>
             </TableCell>
 
@@ -510,7 +558,7 @@ function avatarColor(name: string) {
                   <DropdownMenuItem @click="emit('openDetail', c)" class="gap-2.5 text-sm cursor-pointer">
                     <Eye class="w-3.5 h-3.5 text-black/40" /> View details
                   </DropdownMenuItem>
-                  <DropdownMenuItem v-if="hasPermission('cms.contracts.edit')" @click="emit('openEdit', c)" class="gap-2.5 text-sm cursor-pointer">
+                  <DropdownMenuItem v-if="canEditContractRow(c)" @click="emit('openEdit', c)" class="gap-2.5 text-sm cursor-pointer">
                     <Pencil class="w-3.5 h-3.5 text-black/40" /> Edit contract
                   </DropdownMenuItem>
                   <DropdownMenuSeparator v-if="hasPermission('cms.contracts.delete')" />

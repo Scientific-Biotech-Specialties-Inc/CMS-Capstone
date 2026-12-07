@@ -1,11 +1,17 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, FileText, Download, ExternalLink, Loader2, Printer, Menu, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, RotateCcw } from 'lucide-vue-next'
+import { ArrowLeft, FileText, Download, ExternalLink, Loader2, Printer, Menu, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, RotateCcw, Pencil, AlertCircle } from 'lucide-vue-next'
 import { useApiCache } from '@/composables/useApiCache'
 import { useAuth } from '@/composables/useAuth'
+import { useToast } from '@/composables/useToast'
+import { useCreateContractDraft } from '@/composables/useCreateContractDraft'
+import { useAmendmentDraft } from '@/composables/useAmendmentDraft'
 import { setBreadcrumbTitle } from '@/composables/useBreadcrumbs'
-import VuePdfEmbed from 'vue-pdf-embed'
+import DocumentIntegrityBadge from '@/components/shared/DocumentIntegrityBadge.vue'
+import EditPdfFallbackDialog from './EditPdfFallbackDialog.vue'
+import type { UploadedDoc } from '@/types/contract'
+import VuePdfEmbed from '@/lib/pdfViewer'
 import mammoth from 'mammoth'
 import DOMPurify from 'dompurify'
 
@@ -17,12 +23,17 @@ const route = useRoute()
 const router = useRouter()
 const { state: cacheState, fetchContracts } = useApiCache()
 const { state: authState } = useAuth()
+const { success: toastSuccess, error: toastError } = useToast()
+const { saveDraft, setGeneratedDoc } = useCreateContractDraft()
+const { amendmentDraft, attachAmendmentDoc } = useAmendmentDraft()
 
 const contractId = route.params.id as string
 const docId = route.params.docId as string
 
 const loading = ref(true)
 const loadingFile = ref(false)
+const loadingEditSource = ref(false)
+const showPdfEditFallback = ref(false)
 const contract = ref<any>(null)
 watchEffect(() => {
   if (contract.value?.businessPartner) {
@@ -30,6 +41,8 @@ watchEffect(() => {
   }
 })
 const pdfBlobUrl = ref('')
+const fileMissingError = ref('')
+const fallbackDocument = ref<any>(null)
 
 // DOCX state
 const docxHtml = ref('')
@@ -98,9 +111,17 @@ function handlePageInput(e: Event) {
 const apiBase = import.meta.env.VITE_CONTRACT_API_URL as string
 
 const fromCreate   = computed(() => route.query.from === 'create')
+const fromAmend    = computed(() => route.query.from === 'amend')
 const docNameParam = computed(() => route.query.docName as string || '')
 const docSizeParam = computed(() => Number(route.query.docSize) || 0)
 const docTypeParam = computed(() => (route.query.docType as 'pdf' | 'docx') || 'pdf')
+
+const roleSegment = computed<'sales' | 'manager' | 'admin'>(() => {
+  const qRole = route.query.role as string | undefined
+  if (qRole === 'admin' || route.path.startsWith('/admin')) return 'admin'
+  if (qRole === 'manager' || route.path.startsWith('/manager')) return 'manager'
+  return 'sales'
+})
 
 const snapshotVersion = computed(() => route.query.snapshotVersion as string || '')
 
@@ -125,21 +146,184 @@ const backPath = computed(() => {
   return `/sales/contracts/${contractId}${querySuffix}`
 })
 
-const document = computed(() => {
-  if (fromCreate.value || route.query.from === 'amend') {
+const document = computed<UploadedDoc | null>(() => {
+  if (fromCreate.value) {
     return {
       id: docId,
       name: docNameParam.value,
       size: docSizeParam.value,
-      type: docTypeParam.value
+      type: docTypeParam.value,
     }
   }
-  if (!contract.value) return null
-  return contract.value.docs.find((d: any) => String(d.id) === docId)
+  const matched = contract.value?.docs?.find((d: UploadedDoc) => String(d.id) === docId)
+  if (matched) return matched
+  if (fallbackDocument.value) return fallbackDocument.value
+  if (fromAmend.value) {
+    return {
+      id: docId,
+      name: docNameParam.value,
+      size: docSizeParam.value,
+      type: docTypeParam.value,
+    }
+  }
+  return null
 })
 
+async function fetchDocumentMetadata() {
+  if (!docId || fallbackDocument.value) return
+  try {
+    const res = await fetch(`${apiBase}/documents/${encodeURIComponent(docId)}`, {
+      headers: {
+        'Authorization': `Bearer ${authState.token}`,
+        'Accept': 'application/json',
+      },
+    })
+    if (!res.ok) return
+    const json = await res.json()
+    const d = json?.data
+    if (!d) return
+    fallbackDocument.value = {
+      id: String(d.document_id || docId),
+      name: d.file_name || 'Execution Document.pdf',
+      type: d.file_type || 'pdf',
+      size: Number(d.file_size ?? 0),
+      fileAvailable: d.file_available,
+      fileStatus: d.file_status,
+      category: d.doc_category ?? undefined,
+      isPrimary: Boolean(d.is_primary),
+    }
+  } catch {
+    // Non-fatal: handled cleanly if document stays null
+  }
+}
+
+const isContractSigned = computed(() => {
+  if (!contract.value) return true
+  if (contract.value.signedDocumentId) return true
+  const ws = contract.value.workflowStatus
+  if (ws === 'Signed' || ws === 'Notarized PDF') return true
+  return Boolean(
+    contract.value.docs?.some(
+      (d: UploadedDoc) => d.category === 'signed' || d.category === 'notarized' || d.isPrimary,
+    ),
+  )
+})
+
+const isDocumentSigned = computed(() => {
+  const d = document.value
+  if (!d) return true
+  return d.category === 'signed' || d.category === 'notarized' || Boolean(d.isPrimary)
+})
+
+const canEditFromAmendment = computed(() => {
+  return fromAmend.value && Boolean(contract.value) && Boolean(document.value) && !isContractSigned.value && !isDocumentSigned.value
+})
+
+function openContractEditorForAmendment(initialHtml: string | null) {
+  const c = contract.value
+  const d = document.value
+  if (!c || !d) return
+
+  const useDraftForm = amendmentDraft.active && amendmentDraft.contractId === contractId
+  const sourceForm = useDraftForm ? amendmentDraft.form : c
+
+  saveDraft(
+    {
+      businessPartner: sourceForm.businessPartner || '',
+      category:        sourceForm.category || '',
+      itemCode:        sourceForm.itemCode || '',
+      description:     sourceForm.description || '',
+      serialNo:        sourceForm.serialNo || '',
+      sbuNumber:       sourceForm.sbuNumber || '',
+      sbsiBranch:      c.sbsiBranch || '',
+      equipmentName:   c.equipmentName || '',
+      brand:           c.brand || '',
+      model:           c.model || '',
+      equipmentItems:  c.equipmentItems ? c.equipmentItems.map((i: any) => ({ ...i })) : undefined,
+      region:          sourceForm.region || '',
+      startDate:       sourceForm.startDate || '',
+      endDate:         sourceForm.endDate || '',
+    },
+    [],
+    roleSegment.value,
+    {
+      targetContractId: contractId,
+      targetContractDbId: c.contractDbId,
+      returnPath: `/${roleSegment.value}/contracts/${contractId}/amend`,
+      returnEditMode: true,
+      amendmentMode: true,
+      replacesDocumentId: d.id ?? docId,
+      replacesDocumentName: d.name,
+    },
+  )
+
+  const baseTitle = d.name.replace(/\.(pdf|docx)$/i, '') || `${sourceForm.category || 'Contract'} - ${sourceForm.businessPartner || 'Revised'}`
+  if (initialHtml) {
+    setGeneratedDoc({ title: baseTitle, html: initialHtml })
+  } else {
+    setGeneratedDoc(null)
+  }
+
+  router.push(`/${roleSegment.value}/contracts/editor`)
+}
+
+async function handleEditDocument() {
+  const d = document.value
+  if (!d || !canEditFromAmendment.value) return
+
+  if (d.type === 'docx') {
+    if (!docxHtml.value) {
+      toastError('Document Not Ready', 'Please wait for the DOCX preview to finish loading.')
+      return
+    }
+    openContractEditorForAmendment(docxHtml.value)
+    return
+  }
+
+  // PDF: check if saved editor_html exists on the backend
+  loadingEditSource.value = true
+  try {
+    const res = await fetch(`${apiBase}/documents/${docId}/editor-source`, {
+      headers: {
+        'Authorization': `Bearer ${authState.token}`,
+        'Accept': 'application/json',
+      },
+    })
+    if (res.ok) {
+      const json = await res.json()
+      const savedHtml = json?.data?.editor_html
+      if (typeof savedHtml === 'string' && savedHtml.trim().length > 0) {
+        openContractEditorForAmendment(savedHtml)
+        return
+      }
+    }
+    // No saved HTML source (external PDF) -> let user choose Regenerate or Upload Replacement
+    showPdfEditFallback.value = true
+  } catch (err) {
+    console.error('Failed to fetch editor source:', err)
+    showPdfEditFallback.value = true
+  } finally {
+    loadingEditSource.value = false
+  }
+}
+
+function handleFallbackRegenerate() {
+  showPdfEditFallback.value = false
+  openContractEditorForAmendment(null)
+}
+
+function handleFallbackUploaded(newDoc: UploadedDoc) {
+  attachAmendmentDoc(contractId, newDoc)
+  toastSuccess('Replacement Attached', `${newDoc.name} has been attached to your amendment draft.`)
+  router.push(backPath.value)
+}
 async function fetchFileBlob() {
   if (!docId) return
+  if (document.value?.fileAvailable === false || document.value?.fileStatus === 'missing') {
+    fileMissingError.value = 'This document file is missing from persistent storage and needs to be re-uploaded.'
+    return
+  }
+  fileMissingError.value = ''
   loadingFile.value = true
   try {
     const res = await fetch(`${apiBase}/documents/${docId}/file`, {
@@ -171,10 +355,12 @@ async function fetchFileBlob() {
         }
       }
     } else {
-      console.error('Failed to fetch file from API')
+      fileMissingError.value = res.status === 404
+        ? 'This document file is missing from persistent storage and needs to be re-uploaded.'
+        : 'Unable to load this document file right now.'
     }
-  } catch (err) {
-    console.error('Error fetching file blob:', err)
+  } catch {
+    fileMissingError.value = 'Unable to reach storage to load this document file.'
   } finally {
     loadingFile.value = false
   }
@@ -187,23 +373,72 @@ onMounted(async () => {
     return
   }
 
+  const findContractMatch = (list: any[] | null | undefined) =>
+    list?.find(
+      c => String(c.id) === contractId
+        || c.contractCode === contractId
+        || (c.contractDbId !== undefined && String(c.contractDbId) === contractId)
+    )
+
   // Try to find in cache first
-  const cached = cacheState.contracts?.find(c => String(c.id) === contractId)
+  const cached = findContractMatch(cacheState.contracts)
   if (cached) {
     contract.value = cached
     loading.value = false
     await fetchFileBlob()
   }
 
-  // Load fresh contract details
+  // Load fresh contract details (supports numeric DB IDs as well as contract codes)
   try {
+    const res = await fetch(`${apiBase}/contracts/${contractId}`, {
+      headers: {
+        'Authorization': `Bearer ${authState.token}`,
+        'Accept': 'application/json',
+      }
+    })
+    if (res.ok) {
+      const json = await res.json()
+      const d = json.data
+      if (d) {
+        contract.value = {
+          id: String(d.contract_code || d.contract_id || contractId),
+          contractCode: d.contract_code,
+          contractDbId: d.contract_db_id ? Number(d.contract_db_id) : (typeof d.contract_id === 'number' ? d.contract_id : undefined),
+          businessPartner: d.bp_name ?? '',
+          workflowStatus: d.workflow_status ?? null,
+          signedDocumentId: d.signed_document_id ?? null,
+          docs: (d.documents ?? []).map((doc: any) => ({
+            id: doc.document_id || doc._id,
+            name: doc.file_name,
+            type: doc.file_type,
+            size: doc.file_size ?? 0,
+            category: doc.doc_category ?? undefined,
+            isPrimary: Boolean(doc.is_primary),
+            isCurrentDraft: Boolean(doc.is_current_draft),
+            fileAvailable: doc.file_available,
+            fileStatus: doc.file_status,
+          })),
+        }
+        if (!contract.value.docs.some((doc: any) => String(doc.id) === docId)) {
+          await fetchDocumentMetadata()
+        }
+        await fetchFileBlob()
+        return
+      }
+    }
+
     const isAdmin = route.path.startsWith('/admin')
     const isManager = route.path.startsWith('/manager')
     const userId = (isAdmin || isManager) ? undefined : authState.user?.id
-    await fetchContracts(userId, true) // force reload
-    const fresh = cacheState.contracts?.find(c => String(c.id) === contractId)
+    await fetchContracts(userId, true) // force reload fallback
+    const fresh = findContractMatch(cacheState.contracts)
     if (fresh) {
       contract.value = fresh
+    }
+    if (!contract.value?.docs?.some((doc: any) => String(doc.id) === docId)) {
+      await fetchDocumentMetadata()
+    }
+    if (document.value) {
       await fetchFileBlob()
     }
   } catch (err) {
@@ -283,6 +518,18 @@ function printFile() {
       </div>
       
       <div class="flex items-center gap-2" v-if="document">
+        <DocumentIntegrityBadge :document-id="docId" variant="pill" />
+        <button
+          v-if="canEditFromAmendment"
+          type="button"
+          @click="handleEditDocument"
+          :disabled="loadingEditSource || loadingFile"
+          class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#252578] hover:bg-[#3A3A85] text-xs font-semibold text-white transition shadow-sm disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+        >
+          <Loader2 v-if="loadingEditSource" class="w-3.5 h-3.5 animate-spin" />
+          <Pencil v-else class="w-3.5 h-3.5" />
+          {{ loadingEditSource ? 'Opening Editor...' : 'Edit Document' }}
+        </button>
         <button @click="printFile" :disabled="!pdfBlobUrl"
           class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-black/8 hover:bg-black/2 text-xs font-semibold text-black/60 hover:text-black transition disabled:opacity-50 disabled:cursor-not-allowed">
           <Printer class="w-3.5 h-3.5" />
@@ -442,6 +689,22 @@ function printFile() {
           <p class="text-xs text-black/35">The requested document is not attached to this contract.</p>
         </div>
 
+        <!-- Storage file missing / unreachable -->
+        <div v-else-if="fileMissingError" class="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
+          <div class="w-14 h-14 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600">
+            <AlertCircle class="w-7 h-7" />
+          </div>
+          <p class="text-base font-semibold text-slate-800">Document File Unavailable</p>
+          <p class="text-xs text-slate-500 max-w-md font-montserrat leading-relaxed">{{ fileMissingError }}</p>
+          <button
+            type="button"
+            @click="router.push(backPath)"
+            class="mt-2 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-brand-navy text-white text-xs font-semibold hover:bg-brand-dark transition-colors"
+          >
+            <ArrowLeft class="w-3.5 h-3.5" /> Back to Contract
+          </button>
+        </div>
+
         <!-- ── PDF viewer ── -->
         <div v-else-if="document.type === 'pdf'" class="w-full flex justify-center py-4">
           <!-- PDF loading -->
@@ -481,6 +744,15 @@ function printFile() {
 
       </main>
     </div>
+
+    <EditPdfFallbackDialog
+      v-if="document"
+      v-model:open="showPdfEditFallback"
+      :document-name="document.name"
+      :replaces-document-id="document.id || docId"
+      @regenerate="handleFallbackRegenerate"
+      @uploaded="handleFallbackUploaded"
+    />
   </div>
 </template>
 

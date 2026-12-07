@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\ApprovalInstance;
+use App\Models\ApprovalTask;
+use App\Models\AuditLog;
 use App\Models\Contract;
 use App\Models\ContractApprovalStatus;
 use App\Models\ContractCategory;
@@ -10,6 +12,7 @@ use App\Models\Workflow;
 use App\Models\WorkflowStep;
 use App\Models\WorkflowStepRole;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -28,11 +31,13 @@ class WorkflowBuilderTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        Bus::fake([\App\Jobs\SyncContractToMeilisearch::class, \App\Jobs\RemoveContractFromMeilisearch::class]);
         DB::table('contract_regions')->insertOrIgnore(['region_name' => 'Luzon']);
         ContractApprovalStatus::firstOrCreate(['status_name' => 'Pending']);
+        ContractApprovalStatus::firstOrCreate(['status_name' => 'Approved']);
     }
 
-    private function fakeAdminAuth(): void
+    private function fakeAdminAuth(string $role = 'Admin', bool $passwordValid = true, string $department = 'IT'): void
     {
         Http::fake([
             'http://auth-service:8000/api/internal/verify-token' => Http::response([
@@ -42,15 +47,23 @@ class WorkflowBuilderTest extends TestCase
                     'email' => 'admin@sbsi.com',
                     'first_name' => 'Admin',
                     'last_name' => 'User',
-                    'role' => 'Admin',
+                    'role' => $role,
                     'permissions' => ['cms.contracts.view', 'cms.contracts.edit'],
-                    'department' => 'IT',
+                    'department' => $department,
                 ],
             ], 200),
+            'http://auth-service:8000/api/verify-password' => $passwordValid
+                ? Http::response(['valid' => true, 'message' => 'Password verified.'], 200)
+                : Http::response(['valid' => false, 'message' => 'Invalid password.'], 400),
+            'http://auth-service:8000/api/internal/roles/*/active-holders' => Http::response([
+                'data' => [['id' => 77, 'email' => 'mgr@sbsi.com', 'first_name' => 'Mgr', 'last_name' => 'One', 'department' => 'Operations']],
+                'empty' => false,
+            ], 200),
+            'http://notification:8000/api/internal/push' => Http::response(['success' => true], 201),
         ]);
     }
 
-    private function fakeRolePermissions(array $roleIdToSlugs): void
+    private function fakeRolePermissions(array $roleIdToSlugs, string $department = 'IT', bool $passwordValid = true): void
     {
         $allPerms = [
             ['id' => 1, 'slug' => 'cms.contracts.view'],
@@ -67,10 +80,22 @@ class WorkflowBuilderTest extends TestCase
                     'user' => [
                         'id' => 1, 'email' => 'admin@sbsi.com', 'first_name' => 'Admin', 'last_name' => 'User',
                         'role' => 'Admin', 'permissions' => ['cms.contracts.view', 'cms.contracts.edit'],
-                        'department' => 'IT',
+                        'department' => $department,
                     ],
                 ], 200),
+                'http://auth-service:8000/api/verify-password' => fn (\Illuminate\Http\Client\Request $request) =>
+                    ($request['password'] ?? '') === 'wrong-pass'
+                        ? Http::response(['valid' => false, 'message' => 'Invalid password.'], 400)
+                        : Http::response(['valid' => true, 'message' => 'Password verified.'], 200),
                 'http://auth-service:8000/api/admin/permissions*' => Http::response($allPerms, 200),
+                'http://auth-service:8000/api/internal/roles/*/describe' => Http::response([
+                    'exists' => true, 'deleted' => false, 'current_name' => 'Manager',
+                ]),
+                'http://auth-service:8000/api/internal/roles/*/active-holders' => Http::response([
+                    'data' => [['id' => 77, 'email' => 'mgr@sbsi.com', 'first_name' => 'Mgr', 'last_name' => 'One', 'department' => 'Operations']],
+                    'empty' => false,
+                ], 200),
+                'http://notification:8000/api/internal/push' => Http::response(['success' => true], 201),
             ],
             collect($roleIdToSlugs)->mapWithKeys(function ($slugs, $roleId) use ($slugToId) {
                 $ids = array_map(fn ($slug) => $slugToId[$slug], $slugs);
@@ -265,6 +290,7 @@ class WorkflowBuilderTest extends TestCase
                 'contract_type_id' => $category->category_id,
                 'name' => 'Live chain renamed',
                 'status' => 'active',
+                'edit_remark' => 'Renaming live approval chain for clarity',
                 'steps' => [
                     ['order_index' => 1, 'mode' => 'sequential', 'roles' => [
                         ['auth_role_id' => 350, 'role_name' => 'Manager'],
@@ -291,6 +317,7 @@ class WorkflowBuilderTest extends TestCase
                 'contract_type_id' => $category->category_id,
                 'name' => 'Chain',
                 'status' => 'draft',
+                'edit_remark' => 'Updated draft step role',
                 'steps' => [
                     ['order_index' => 1, 'mode' => 'sequential', 'roles' => [
                         ['auth_role_id' => 350, 'role_name' => 'New Role'],
@@ -361,7 +388,9 @@ class WorkflowBuilderTest extends TestCase
         ]);
 
         $response = $this->withHeaders(['Authorization' => 'Bearer admin-token'])
-            ->deleteJson("/api/workflows/{$workflow->id}");
+            ->deleteJson("/api/workflows/{$workflow->id}", [
+                'reason' => 'Attempting cleanup of obsolete workflow',
+            ]);
 
         $response->assertStatus(409);
         $this->assertDatabaseHas('workflows', ['id' => $workflow->id]);
@@ -374,7 +403,9 @@ class WorkflowBuilderTest extends TestCase
         $workflow = Workflow::create(['contract_type_id' => $category->category_id, 'name' => 'Unused draft', 'status' => 'draft']);
 
         $response = $this->withHeaders(['Authorization' => 'Bearer admin-token'])
-            ->deleteJson("/api/workflows/{$workflow->id}");
+            ->deleteJson("/api/workflows/{$workflow->id}", [
+                'reason' => 'Draft no longer needed by operations',
+            ]);
 
         $response->assertOk();
         $this->assertDatabaseMissing('workflows', ['id' => $workflow->id]);
@@ -421,6 +452,8 @@ class WorkflowBuilderTest extends TestCase
                 'contract_type_id' => $category->category_id,
                 'name' => 'Live chain',
                 'status' => 'draft',
+                'edit_remark' => 'Attempting direct edit on used chain',
+                'password' => 'Secret123!',
                 'steps' => [
                     ['order_index' => 1, 'mode' => 'sequential', 'roles' => [
                         ['auth_role_id' => 350, 'role_name' => 'Manager'],
@@ -448,6 +481,8 @@ class WorkflowBuilderTest extends TestCase
                 'name' => 'Live chain (renamed)',
                 'status' => 'draft',
                 'resubmit_mode' => 'restart',
+                'edit_remark' => 'Renamed chain label without altering steps',
+                'password' => 'Secret123!',
                 'steps' => [
                     ['order_index' => 1, 'mode' => 'sequential', 'roles' => [
                         ['auth_role_id' => 350, 'role_name' => 'Manager'],
@@ -458,5 +493,306 @@ class WorkflowBuilderTest extends TestCase
         $response->assertOk();
         $this->assertDatabaseHas('workflows', ['id' => $workflow->id, 'name' => 'Live chain (renamed)']);
         $this->assertDatabaseHas('workflow_steps', ['id' => $step->id]);
+    }
+
+    public function test_admin_can_add_a_new_contract_type_and_duplicate_is_rejected()
+    {
+        $this->fakeAdminAuth();
+
+        $create = $this->withHeaders(['Authorization' => 'Bearer admin-token'])
+            ->postJson('/api/workflows/contract-types', [
+                'category_name' => '  Field Service  ',
+            ]);
+
+        $create->assertStatus(201)
+            ->assertJsonPath('data.contract_type_name', 'Field Service')
+            ->assertJsonPath('data.is_active', true);
+
+        $this->assertDatabaseHas('contract_categories', ['category_name' => 'Field Service']);
+
+        $duplicate = $this->withHeaders(['Authorization' => 'Bearer admin-token'])
+            ->postJson('/api/workflows/contract-types', [
+                'category_name' => 'Field Service',
+            ]);
+
+        $duplicate->assertStatus(422)
+            ->assertJsonValidationErrors(['category_name']);
+    }
+
+    public function test_activating_a_reviewer_change_preserves_an_ongoing_contract_workflow(): void
+    {
+        $this->fakeRolePermissions([350 => ['cms.contracts.view', 'cms.contracts.edit']]);
+        [$category, $oldVersion, $oldStep] = $this->makeUsedWorkflow();
+        $client = $this->withToken('admin-token');
+        $client->getJson("/api/workflows/{$oldVersion->id}")->assertOk()->assertJsonPath('data.has_runs', true);
+
+        $role = ['auth_role_id' => 350, 'role_name' => 'Manager'];
+        $payload = [
+            'contract_type_id' => $category->category_id,
+            'name' => 'Updated execution reviewers',
+            'steps' => [['order_index' => 1, 'mode' => 'sequential', 'roles' => [$role]]],
+            'execution_reviewers' => ['Client Review' => [$role]],
+        ];
+
+        $draftId = $client->postJson('/api/workflows', $payload + ['status' => 'draft'])->assertCreated()->json('data.id');
+        $client->getJson('/api/workflows/contract-types')->assertOk()
+            ->assertJsonPath('data.0.active_workflow.id', $oldVersion->id)
+            ->assertJsonPath('data.0.draft_workflow.id', $draftId);
+
+        $replacement = [
+            'status' => 'active',
+            'replace_active_workflow_id' => $oldVersion->id,
+            'edit_remark' => 'Added client review execution reviewer',
+            'password' => 'Secret123!',
+            'restart_scope' => 'none',
+        ];
+        $client->putJson("/api/workflows/{$draftId}", $payload + $replacement)->assertOk()
+            ->assertJsonPath('data.execution_reviewers.Client Review.0.auth_role_id', 350);
+        $client->getJson('/api/workflows/contract-types')->assertOk()
+            ->assertJsonPath('data.0.active_workflow.id', $draftId)
+            ->assertJsonPath('data.0.draft_workflow', null);
+
+        $this->assertNotNull($oldVersion->refresh()->superseded_at);
+        $this->assertNull($oldVersion->execution_reviewers);
+        $this->assertDatabaseHas('workflow_steps', ['id' => $oldStep->id]);
+        $this->assertDatabaseHas('approval_instances', ['workflow_id' => $oldVersion->id, 'status' => 'in_progress']);
+        $this->assertEquals($draftId, app(\App\Services\ApprovalEngineService::class)->resolveActiveWorkflow($category->category_id)?->id);
+
+        $client->postJson('/api/workflows', $payload + $replacement)->assertConflict();
+        $this->assertDatabaseHas('workflows', ['id' => $draftId, 'status' => 'active']);
+    }
+
+    public function test_activating_a_new_version_of_a_used_draft_hides_the_old_draft(): void
+    {
+        $this->fakeRolePermissions([350 => ['cms.contracts.view', 'cms.contracts.edit']]);
+        [$category, $draft] = $this->makeUsedWorkflow();
+        $draft->update(['status' => 'draft']);
+
+        $client = $this->withToken('admin-token');
+        $newId = $client->postJson('/api/workflows', [
+            'contract_type_id' => $category->category_id,
+            'name' => 'Reactivated version',
+            'status' => 'active',
+            'replace_draft_workflow_id' => $draft->id,
+            'edit_remark' => 'Replacing used draft with updated version',
+            'password' => 'Secret123!',
+            'restart_scope' => 'none',
+            'steps' => [['order_index' => 1, 'mode' => 'sequential', 'roles' => [
+                ['auth_role_id' => 350, 'role_name' => 'Manager'],
+            ]]],
+        ])->assertCreated()->json('data.id');
+
+        $client->getJson('/api/workflows/contract-types')->assertOk()
+            ->assertJsonPath('data.0.active_workflow.id', $newId)
+            ->assertJsonPath('data.0.draft_workflow', null);
+        $this->assertDatabaseHas('approval_instances', ['workflow_id' => $draft->id, 'status' => 'in_progress']);
+    }
+
+    public function test_editing_workflow_with_existing_contracts_requires_password_and_edit_remark(): void
+    {
+        $this->fakeRolePermissions([350 => ['cms.contracts.view', 'cms.contracts.edit']]);
+        [$category, $workflow] = $this->makeUsedWorkflow();
+        $client = $this->withToken('admin-token');
+
+        // Missing remark -> 422
+        $client->putJson("/api/workflows/{$workflow->id}", [
+            'contract_type_id' => $category->category_id,
+            'name' => 'Updated chain',
+            'status' => 'active',
+            'steps' => [['order_index' => 1, 'mode' => 'sequential', 'roles' => [
+                ['auth_role_id' => 350, 'role_name' => 'Manager'],
+            ]]],
+        ])->assertStatus(422)->assertJsonValidationErrors(['edit_remark']);
+
+        // Missing password / edit_auth_token -> 403 password gate
+        $client->putJson("/api/workflows/{$workflow->id}", [
+            'contract_type_id' => $category->category_id,
+            'name' => 'Updated chain',
+            'status' => 'active',
+            'edit_remark' => 'Fixing workflow title',
+            'steps' => [['order_index' => 1, 'mode' => 'sequential', 'roles' => [
+                ['auth_role_id' => 350, 'role_name' => 'Manager'],
+            ]]],
+        ])->assertStatus(403)->assertJsonPath('password_verification_required', true);
+
+        // Wrong password -> 422
+        $client->postJson('/api/workflows/verify-edit-password', [
+            'contract_type_id' => $category->category_id,
+            'password' => 'wrong-pass',
+        ])->assertStatus(422);
+
+        // Correct password -> returns short-lived edit_auth_token that unlocks edit
+        $editToken = $client->postJson('/api/workflows/verify-edit-password', [
+            'contract_type_id' => $category->category_id,
+            'password' => 'Secret123!',
+        ])->assertOk()->json('data.edit_auth_token');
+
+        $client->putJson("/api/workflows/{$workflow->id}", [
+            'contract_type_id' => $category->category_id,
+            'name' => 'Updated chain',
+            'status' => 'active',
+            'edit_remark' => 'Fixing workflow title with password check',
+            'edit_auth_token' => $editToken,
+            'steps' => [['order_index' => 1, 'mode' => 'sequential', 'roles' => [
+                ['auth_role_id' => 350, 'role_name' => 'Manager'],
+            ]]],
+        ])->assertOk()->assertJsonPath('data.edit_remark', 'Fixing workflow title with password check');
+    }
+
+    public function test_activating_workflow_restarts_selected_contracts_and_records_audit_logs(): void
+    {
+        $this->fakeRolePermissions([
+            350 => ['cms.contracts.view', 'cms.contracts.edit'],
+            351 => ['cms.contracts.view', 'cms.contracts.edit'],
+        ], 'Sales & Marketing');
+
+        [$category, $oldWorkflow, $oldStep] = $this->makeUsedWorkflow();
+        $oldInstance = ApprovalInstance::where('workflow_id', $oldWorkflow->id)->firstOrFail();
+        $oldTask = ApprovalTask::create([
+            'instance_id' => $oldInstance->id,
+            'step_id' => $oldStep->id,
+            'auth_role_id' => 350,
+            'status' => 'on_hold',
+        ]);
+
+        // Second pending contract (kept untouched when only first is picked)
+        $otherContract = Contract::create([
+            'category_id' => $category->category_id,
+            'approval_status_id' => ContractApprovalStatus::where('status_name', 'Pending')->first()->approval_status_id,
+            'bp_name' => 'Second Vendor', 'item_code' => 'ITM-2', 'description' => 'd',
+            'serial_number' => 'SN-2', 'sbu_number' => 'SBU-2',
+            'region_id' => DB::table('contract_regions')->first()->region_id,
+            'start_date' => '2026-01-01', 'end_date' => '2026-12-31', 'created_by' => 2,
+        ]);
+        $otherInstance = ApprovalInstance::create([
+            'contract_id' => $otherContract->contract_id,
+            'workflow_id' => $oldWorkflow->id,
+            'run_number' => 1,
+            'current_step_id' => $oldStep->id,
+            'status' => 'in_progress',
+        ]);
+
+        $client = $this->withToken('admin-token');
+
+        $affectedRes = $client->getJson("/api/workflows/contract-types/{$category->category_id}/affected-contracts")
+            ->assertOk();
+        $this->assertCount(2, $affectedRes->json('data.contracts'));
+
+        $editToken = $client->postJson('/api/workflows/verify-edit-password', [
+            'contract_type_id' => $category->category_id,
+            'password' => 'Secret123!',
+        ])->assertOk()->json('data.edit_auth_token');
+
+        $saveRes = $client->postJson('/api/workflows', [
+            'contract_type_id' => $category->category_id,
+            'name' => 'Emergency Backup Chain',
+            'status' => 'active',
+            'replace_active_workflow_id' => $oldWorkflow->id,
+            'edit_remark' => 'Replaced missing manager role with CEO',
+            'edit_auth_token' => $editToken,
+            'restart_scope' => 'selected_contracts',
+            'restart_contract_ids' => [$oldInstance->contract_id],
+            'steps' => [['order_index' => 1, 'mode' => 'sequential', 'roles' => [
+                ['auth_role_id' => 351, 'role_name' => 'CEO'],
+            ]]],
+        ])->assertCreated()
+            ->assertJsonPath('meta.restarted_count', 1);
+
+        $newWfId = $saveRes->json('data.id');
+
+        // Selected contract moved to Run #2 on new workflow; prior instance superseded & task canceled
+        $this->assertEquals('superseded', $oldInstance->fresh()->status);
+        $this->assertEquals('canceled', $oldTask->fresh()->status);
+        $newInstance = ApprovalInstance::where('contract_id', $oldInstance->contract_id)
+            ->where('run_number', 2)
+            ->first();
+        $this->assertNotNull($newInstance);
+        $this->assertEquals($newWfId, $newInstance->workflow_id);
+        $this->assertEquals('in_progress', $newInstance->status);
+
+        // Unselected contract remained on prior workflow
+        $this->assertEquals('in_progress', $otherInstance->fresh()->status);
+        $this->assertEquals($oldWorkflow->id, $otherInstance->fresh()->workflow_id);
+
+        // Audit logs recorded for both workflow activation and contract restart
+        $wfAudit = AuditLog::where('action', 'workflow_activated')->latest('id')->first();
+        $this->assertNotNull($wfAudit);
+        $this->assertSame('Replaced missing manager role with CEO', $wfAudit->new_data['edit_remark'] ?? null);
+        $this->assertTrue((bool) ($wfAudit->new_data['password_verified'] ?? false));
+
+        $restartAudit = AuditLog::where('action', 'approval_instance_restarted')->latest('id')->first();
+        $this->assertNotNull($restartAudit);
+        $this->assertSame('Replaced missing manager role with CEO', $restartAudit->new_data['reason'] ?? null);
+    }
+
+    public function test_standalone_restart_contract_on_active_workflow_and_blocks_approved(): void
+    {
+        $this->fakeAdminAuth('Super Admin', true, 'Sales & Marketing');
+        [$category, $workflow] = $this->makeUsedWorkflow();
+        $instance = ApprovalInstance::where('workflow_id', $workflow->id)->firstOrFail();
+
+        $client = $this->withToken('admin-token');
+
+        $client->postJson("/api/contracts/{$instance->contract_id}/approval-restart", [
+            'reason' => 'Manager changed, restarting contract cleanly',
+        ])->assertOk()->assertJsonPath('data.run_number', 2);
+
+        $this->assertEquals('superseded', $instance->fresh()->status);
+
+        // Approved contract cannot be restarted
+        $approvedStatusId = ContractApprovalStatus::where('status_name', 'Approved')->first()->approval_status_id;
+        Contract::where('contract_id', $instance->contract_id)->update([
+            'approval_status_id' => $approvedStatusId,
+            'internal_approved_at' => now(),
+        ]);
+
+        $client->postJson("/api/contracts/{$instance->contract_id}/approval-restart", [
+            'reason' => 'Should fail on approved contract',
+        ])->assertStatus(409);
+    }
+
+    public function test_delete_contract_type_requires_remark_blocks_active_and_archives_historical(): void
+    {
+        $this->fakeAdminAuth('Admin', true, 'Sales & Marketing');
+        $client = $this->withToken('admin-token');
+
+        // Unused type: missing remark rejected 422, then hard-deleted with remark
+        $unused = $this->makeCategory('Unused Type');
+        $client->deleteJson("/api/workflows/contract-types/{$unused->category_id}", [])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['reason']);
+
+        $client->deleteJson("/api/workflows/contract-types/{$unused->category_id}", [
+            'reason' => 'Created by mistake during setup',
+        ])->assertOk()->assertJsonPath('mode', 'deleted');
+        $this->assertDatabaseMissing('contract_categories', ['category_id' => $unused->category_id]);
+
+        // Historical contract type with an unfinished contract is blocked (409)
+        [$usedCat] = $this->makeUsedWorkflow();
+        $client->deleteJson("/api/workflows/contract-types/{$usedCat->category_id}", [
+            'reason' => 'Retiring old category',
+        ])->assertStatus(409);
+
+        // Once all contracts are approved, delete archives historical type instead of breaking records
+        $approvedStatusId = ContractApprovalStatus::where('status_name', 'Approved')->first()->approval_status_id;
+        Contract::where('category_id', $usedCat->category_id)->update([
+            'approval_status_id' => $approvedStatusId,
+            'internal_approved_at' => now(),
+        ]);
+        ApprovalInstance::whereHas('contract', fn ($q) => $q->where('category_id', $usedCat->category_id))
+            ->update(['status' => 'approved']);
+
+        $client->deleteJson("/api/workflows/contract-types/{$usedCat->category_id}", [
+            'reason' => 'Phase out legacy service agreement category',
+        ])->assertOk()->assertJsonPath('mode', 'archived');
+
+        $this->assertDatabaseHas('contract_categories', ['category_id' => $usedCat->category_id, 'is_active' => false]);
+        $this->assertNotNull(AuditLog::where('action', 'contract_type_archived')->first());
+
+        // Re-adding the same name reactivates the category cleanly
+        $client->postJson('/api/workflows/contract-types', ['category_name' => $usedCat->category_name])
+            ->assertStatus(201)
+            ->assertJsonPath('data.contract_type_id', $usedCat->category_id)
+            ->assertJsonPath('data.is_active', true);
     }
 }

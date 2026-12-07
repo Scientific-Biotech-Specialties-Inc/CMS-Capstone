@@ -7,10 +7,13 @@ import { Button } from '@/components/ui/button'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
 import SalesContractsTable  from './SalesContractsTable.vue'
-import { remainingDays } from '@/types/contract'
+import { contractLifecycle, remainingDays } from '@/types/contract'
 import type { ContractWithDays, StatusFilter, FilterTab } from '@/types/contract'
-import { sortContractsForAll } from '@/utils/contractSort'
+import { sortContractsChronologically, type SortDirection } from '@/utils/contractSort'
+import { onDomainSync } from '@/composables/useRealtimeSync'
+import { computeContractStatDeltas } from '@/utils/statDelta'
 import ConfirmationDialog from '@/components/shared/ConfirmationDialog.vue'
+import StatDeltaPill from '@/components/shared/StatDeltaPill.vue'
 
 const router = useRouter()
 const { success, error } = useToast()
@@ -23,15 +26,17 @@ const { state: cacheState, fetchContracts: fetchContractsCached, deleteContractF
 const contracts = computed(() => cacheState.contracts || [])
 const loading   = computed(() => cacheState.contractsLoading)
 
-const activeFilter   = ref<FilterTab>('all')
-const statusFilter   = ref<StatusFilter>('')
-const searchQuery    = ref('')
-const categoryFilter  = ref('')
-const regionFilter    = ref('')
-const startDateFilter = ref('')
-const endDateFilter   = ref('')
-const currentPage    = ref(1)
-const itemsPerPage   = 15
+const activeFilter          = ref<FilterTab>('all')
+const statusFilter          = ref<StatusFilter>('')
+const executionStatusFilter = ref('')
+const sortDir               = ref<SortDirection>('desc')
+const searchQuery           = ref('')
+const categoryFilter        = ref('')
+const regionFilter          = ref('')
+const startDateFilter       = ref('')
+const endDateFilter         = ref('')
+const currentPage           = ref(1)
+const itemsPerPage          = 15
 
 const withDays = computed(() =>
   contracts.value.map(c => ({ ...c, days: remainingDays(c.endDate) }))
@@ -40,28 +45,31 @@ const withDays = computed(() =>
 const statCards = computed(() => {
   return {
     total:    cacheState.contractsStats?.total ?? withDays.value.length,
-    active:   cacheState.contractsStats?.active ?? withDays.value.filter(c => c.days > 30 && c.approvalStatus === 'Approved').length,
-    inactive: cacheState.contractsStats?.inactive ?? withDays.value.filter(c => c.approvalStatus !== 'Approved').length,
-    expiring: cacheState.contractsStats?.expiring ?? withDays.value.filter(c => c.days >= 0 && c.days <= 30 && c.approvalStatus === 'Approved').length,
-    expired:  cacheState.contractsStats?.expired ?? withDays.value.filter(c => c.days < 0 && c.approvalStatus === 'Approved').length,
+    active:   cacheState.contractsStats?.active ?? withDays.value.filter(c => contractLifecycle(c) === 'active').length,
+    inactive: cacheState.contractsStats?.inactive ?? withDays.value.filter(c => contractLifecycle(c) === 'inactive').length,
+    expiring: cacheState.contractsStats?.expiring ?? withDays.value.filter(c => contractLifecycle(c) === 'expiring').length,
+    expired:  cacheState.contractsStats?.expired ?? withDays.value.filter(c => contractLifecycle(c) === 'expired').length,
   }
 })
 
+const contractDeltas = computed(() => computeContractStatDeltas(withDays.value))
+
 const statCardList = computed(() => [
-  { label: 'My Contracts',  value: statCards.value.total,    valueClass: 'text-black', change: '+2.1%', positive: true },
-  { label: 'Active',        value: statCards.value.active,   valueClass: 'text-black', change: '+4.0%', positive: true },
-  { label: 'Inactive',      value: statCards.value.inactive, valueClass: 'text-black', change: '+0.5%', positive: true },
-  { label: 'Expiring Soon', value: statCards.value.expiring, valueClass: 'text-black', change: '+5.2%', positive: true },
-  { label: 'Expired',       value: statCards.value.expired,  valueClass: 'text-black', change: '-1.3%', positive: false },
+  { label: 'My Contracts',  value: statCards.value.total,    valueClass: 'text-black', delta: contractDeltas.value.total },
+  { label: 'Active',        value: statCards.value.active,   valueClass: 'text-black', delta: contractDeltas.value.active },
+  { label: 'Inactive',      value: statCards.value.inactive, valueClass: 'text-black', delta: contractDeltas.value.inactive },
+  { label: 'Expiring Soon', value: statCards.value.expiring, valueClass: 'text-black', delta: contractDeltas.value.expiring },
+  { label: 'Expired',       value: statCards.value.expired,  valueClass: 'text-black', delta: contractDeltas.value.expired },
 ])
 
-const approvalStatuses = new Set(['Pending', 'Approved', 'Rejected'])
+const approvalStatuses = new Set(['Draft', 'Pending', 'Approved', 'Rejected'])
 
 const filtered = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
   const cat = categoryFilter.value
   const reg = regionFilter.value
   const sf = statusFilter.value
+  const esf = executionStatusFilter.value
   const startD = startDateFilter.value
   const endD = endDateFilter.value
 
@@ -73,12 +81,8 @@ const filtered = computed(() => {
       || c.category.toLowerCase().includes(q)
       || c.itemCode.toLowerCase().includes(q)
 
-    const byTab =
-      activeFilter.value === 'all'      ? true :
-      activeFilter.value === 'active'   ? (c.days > 30 && c.approvalStatus === 'Approved') :
-      activeFilter.value === 'expiring' ? (c.days >= 0 && c.days <= 30 && c.approvalStatus === 'Approved') :
-      activeFilter.value === 'expired'  ? (c.days < 0 && c.approvalStatus === 'Approved') :
-      (c.approvalStatus !== 'Approved')
+    const byTab = activeFilter.value === 'all'
+      || (activeFilter.value === 'draft' ? c.approvalStatus === 'Draft' : contractLifecycle(c) === activeFilter.value)
 
     const byCategory = !cat || c.category === cat
     const byRegion = !reg || c.region === reg
@@ -87,14 +91,15 @@ const filtered = computed(() => {
       : approvalStatuses.has(sf)
         ? c.approvalStatus === sf
         : c.workflowStatus === sf
+    const byExecutionStatus = !esf || c.workflowStatus === esf
 
     const byStartDate = !startD || (c.startDate && c.startDate >= startD)
     const byEndDate = !endD || (c.endDate && c.endDate <= endD)
 
-    return bySearch && byTab && byCategory && byRegion && byStatus && byStartDate && byEndDate
+    return bySearch && byTab && byCategory && byRegion && byStatus && byExecutionStatus && byStartDate && byEndDate
   })
 
-  return sortContractsForAll(list)
+  return sortContractsChronologically(list, sortDir.value)
 })
 
 const totalItems = computed(() => filtered.value.length)
@@ -115,7 +120,12 @@ async function fetchContracts() {
 
 onMounted(fetchContracts)
 
-watch([activeFilter, statusFilter, categoryFilter, regionFilter, startDateFilter, endDateFilter, searchQuery], () => {
+onDomainSync(['contracts', 'approvals', 'execution', 'documents', 'amendments'], () => {
+  if (!authState.user) return
+  void fetchContractsCached(authState.user?.id, true, undefined, true).catch(() => {})
+})
+
+watch([activeFilter, statusFilter, executionStatusFilter, sortDir, categoryFilter, regionFilter, startDateFilter, endDateFilter, searchQuery], () => {
   currentPage.value = 1
 })
 
@@ -193,7 +203,8 @@ async function executeApprove() {
       body: JSON.stringify({ approval_status: 'Approved', workflow_status: 'SBSI Review' })
     })
     if (!res.ok) throw new Error()
-    updateContractInCache(contractToApprove.value, { approvalStatus: 'Approved', workflowStatus: 'SBSI Review' })
+    const { data: approved } = await res.json()
+    updateContractInCache(contractToApprove.value, { approvalStatus: approved.approval_status, workflowStatus: approved.workflow_status, lifecycleStatus: approved.lifecycle_status })
     success('Contract approved', 'The contract has been approved.')
     await fetchContracts()
   } catch (e) {
@@ -203,10 +214,10 @@ async function executeApprove() {
 </script>
 
 <template>
-  <div class="p-8 space-y-6">
+  <div class="p-4 sm:p-6 lg:p-8 space-y-6">
 
     <!-- Header -->
-    <div class="flex items-start justify-between">
+    <div class="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h1 class="text-xl font-semibold text-black">My Contracts</h1>
         <p class="text-sm text-black/40 mt-0.5">View all contracts assigned to you.</p>
@@ -243,10 +254,7 @@ async function executeApprove() {
           <p class="text-xs font-medium text-black/40 uppercase tracking-wide mb-3">{{ card.label }}</p>
           <div class="flex items-end justify-between gap-2">
             <span class="text-3xl font-semibold tabular-nums" :class="card.valueClass">{{ card.value }}</span>
-            <span class="text-xs font-medium px-2 py-0.5 rounded-md mb-0.5 shrink-0"
-              :class="card.positive ? 'bg-emerald-50 text-emerald-600' : 'bg-red-50 text-red-500'">
-              {{ card.change }}
-            </span>
+            <StatDeltaPill :delta="card.delta" />
           </div>
         </div>
       </template>
@@ -260,6 +268,8 @@ async function executeApprove() {
       :total-items="totalItems"
       :active-filter="activeFilter"
       :status-filter="statusFilter"
+      :execution-status-filter="executionStatusFilter"
+      :sort-dir="sortDir"
       :category-filter="categoryFilter"
       :region-filter="regionFilter"
       :search-query="searchQuery"
@@ -272,6 +282,8 @@ async function executeApprove() {
       @delete="openDelete"
       @update:active-filter="activeFilter = $event"
       @update:status-filter="statusFilter = $event"
+      @update:execution-status-filter="executionStatusFilter = $event"
+      @update:sort-dir="sortDir = $event"
       @update:category-filter="categoryFilter = $event"
       @update:region-filter="regionFilter = $event"
       @update:search-query="searchQuery = $event"

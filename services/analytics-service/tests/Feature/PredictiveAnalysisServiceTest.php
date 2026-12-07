@@ -56,6 +56,12 @@ class PredictiveAnalysisServiceTest extends TestCase
 
         $predicted = $insight->predicted_series;
         $this->assertCount(30, $predicted);
+        $this->assertArrayHasKey('lower', $predicted[0]);
+        $this->assertArrayHasKey('upper', $predicted[0]);
+        $this->assertLessThanOrEqual($predicted[0]['value'], $predicted[0]['lower']);
+        $this->assertGreaterThanOrEqual($predicted[0]['value'], $predicted[0]['upper']);
+        $this->assertSame('observed', $insight->metadata['data_quality'] ?? null);
+        $this->assertCount(4, $insights);
 
         // Day 1 of the forecast should continue the established +0.1/day
         // trend from the last historical value (5.9), i.e. ~6.0.
