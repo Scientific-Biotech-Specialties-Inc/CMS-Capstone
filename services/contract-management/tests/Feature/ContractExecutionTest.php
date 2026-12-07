@@ -303,8 +303,7 @@ final class ContractExecutionTest extends TestCase
     public function test_approval_progress_marks_signed_completed_immediately_after_confirming_for_signing(): void
     {
         Bus::fake([SyncContractToMeilisearch::class]);
-        $this->stageAction('owner', 'submit', 'SBSI Review')->assertOk();
-        $submission = ContractExecutionEvent::where('action', 'submit')->first()->id;
+        $submission = $this->stageAction('owner', 'submit', 'SBSI Review')->assertOk()->json('data.id');
         $this->stageAction('manager', 'confirm', 'SBSI Review', ['submission_id' => $submission])->assertOk();
 
         $this->ownerPermissions = [ContractExecutionPolicy::BYPASS];
