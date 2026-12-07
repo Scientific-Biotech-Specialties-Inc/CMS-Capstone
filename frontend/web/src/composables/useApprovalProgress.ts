@@ -29,10 +29,12 @@ export function useApprovalProgress() {
     return import.meta.env.VITE_CONTRACT_API_URL as string
   }
 
-  async function fetchProgress(contractId: string | number): Promise<void> {
+  async function fetchProgress(contractId: string | number, silent = false): Promise<void> {
     aborter?.abort()
     aborter = new AbortController()
-    status.value = 'loading'
+    if (!silent || !workflow.value) {
+      status.value = 'loading'
+    }
     error.value = null
 
     try {
