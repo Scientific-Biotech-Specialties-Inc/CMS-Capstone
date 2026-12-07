@@ -245,30 +245,14 @@ class ContractAmendmentController extends Controller
             return response()->json(['message' => 'Forbidden.'], 403);
         }
 
-        // Enforce date immutability on signed contracts
+        // Fully lock amendments once the contract is signed or notarized
         if ($this->isContractSigned($targetContract)) {
-            $origStart = $targetContract->start_date?->toDateString();
-            $origEnd = $targetContract->end_date?->toDateString();
-            $newStart = substr((string) $incoming['start_date'], 0, 10);
-            $newEnd = substr((string) $incoming['end_date'], 0, 10);
-
-            $startChanged = $origStart !== null && $newStart !== $origStart;
-            $endChanged = $origEnd !== null && $newEnd !== $origEnd;
-
-            if ($startChanged || $endChanged) {
-                $dateErrors = [];
-                if ($startChanged) {
-                    $dateErrors['start_date'] = ['Start date cannot be modified once the contract is signed.'];
-                }
-                if ($endChanged) {
-                    $dateErrors['end_date'] = ['End date cannot be modified once the contract is signed.'];
-                }
-
-                return response()->json([
-                    'message' => 'Start date and end date cannot be modified on a signed contract.',
-                    'errors'  => $dateErrors,
-                ], 422);
-            }
+            return response()->json([
+                'message' => 'Amendments are locked because this contract is already signed.',
+                'errors'  => [
+                    'contract_id' => ['Amendments are locked because this contract is already signed.'],
+                ],
+            ], 422);
         }
 
         // Extract document IDs (frontend maps docs as objects with IDs)
@@ -548,16 +532,9 @@ class ContractAmendmentController extends Controller
             $contract = Contract::with(['category', 'region', 'documents', 'workflowStatus'])->findOrFail($amd->contract_id);
 
             if ($this->isContractSigned($contract)) {
-                $origStart = $contract->start_date?->toDateString();
-                $origEnd = $contract->end_date?->toDateString();
-                $amdStart = $amd->start_date?->toDateString();
-                $amdEnd = $amd->end_date?->toDateString();
-
-                if (($origStart !== null && $amdStart !== $origStart) || ($origEnd !== null && $amdEnd !== $origEnd)) {
-                    return response()->json([
-                        'message' => 'Cannot approve date changes on a contract that is already signed.',
-                    ], 422);
-                }
+                return response()->json([
+                    'message' => 'Cannot approve an amendment because this contract is already signed and locked.',
+                ], 422);
             }
 
             // Fetch user detail for snapshot amended_by

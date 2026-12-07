@@ -59,6 +59,8 @@ export interface Contract {
   createdAt?:      string | null
   approvalStatus:  ContractApprovalStatus
   workflowStatus:  ContractWorkflowStatus | null
+  signedDocumentId?: string | null
+  notarizedDocumentId?: string | null
   lifecycleStatus?: ContractLifecycleStatus
   executionRequired?: boolean
   hasPendingApprovalWorkflow?: boolean
@@ -179,5 +181,18 @@ export function deriveLifecycleStatus(days: number, approvalStatus?: ContractApp
 
 export function contractLifecycle(contract: ContractWithDays): ContractLifecycleStatus {
   return contract.lifecycleStatus ?? deriveLifecycleStatus(contract.days, contract.approvalStatus)
+}
+
+export function isContractSignedLocked(
+  contract?: Pick<Contract, 'workflowStatus' | 'signedDocumentId' | 'notarizedDocumentId' | 'docs'> | null,
+): boolean {
+  if (!contract) return false
+  if (contract.signedDocumentId || contract.notarizedDocumentId) return true
+  if (contract.workflowStatus === 'Signed' || contract.workflowStatus === 'Notarized PDF') return true
+  return Boolean(
+    contract.docs?.some(
+      d => d.category === 'signed' || d.category === 'notarized' || Boolean(d.isPrimary),
+    ),
+  )
 }
 

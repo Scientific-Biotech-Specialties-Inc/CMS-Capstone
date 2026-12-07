@@ -173,6 +173,8 @@ function mapApiContract(d: any, currentUserId: number | null, firstName?: string
     createdAt: d.created_at ?? null,
     approvalStatus: (d.approval_status ?? 'Pending') as ContractApprovalStatus,
     workflowStatus: (d.workflow_status ?? null) as ContractWorkflowStatus | null,
+    signedDocumentId: d.signed_document_id ?? null,
+    notarizedDocumentId: d.notarized_document_id ?? null,
     lifecycleStatus: d.lifecycle_status,
     executionRequired: d.execution_required,
     hasPendingApprovalWorkflow: d.has_pending_approval_workflow,

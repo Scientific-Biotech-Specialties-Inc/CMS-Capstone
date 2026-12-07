@@ -13,7 +13,7 @@ import { useHighRiskApproval } from '@/composables/useHighRiskApproval'
 import { useEmailPreferences } from '@/composables/useEmailPreferences'
 import { useCreateContractDraft } from '@/composables/useCreateContractDraft'
 import { useNotifications } from '@/composables/useNotifications'
-import { remainingDays } from '@/types/contract'
+import { isContractSignedLocked, remainingDays } from '@/types/contract'
 import type { ContractApprovalStatus, ContractWorkflowStatus, ContractRegion, UploadedDoc, SupportingExpenseSummary } from '@/types/contract'
 import type { StoredContract } from '@/composables/useContractStore'
 import ContractDetailHeader       from './ContractDetailHeader.vue'
@@ -35,7 +35,7 @@ import type { WorkflowGroup, WorkflowProgress } from '@/types/contractWorkflow'
 import { nudgeLabelFor } from '@/types/contractWorkflow'
 import { compareSnapshotToCurrent, computeVersionDiff } from '@/utils/versionHistoryDiff'
 import { useApprovalProgress } from '@/composables/useApprovalProgress'
-import { useContractExecution, type ExecutionAction } from '@/composables/useContractExecution'
+import { stageRequiresDocument, useContractExecution, type ExecutionAction } from '@/composables/useContractExecution'
 import { AlertCircle } from 'lucide-vue-next'
 
 const route  = useRoute()
@@ -411,10 +411,33 @@ const executionSubmitLabel = computed(() => {
   return stage && labels[stage] ? labels[stage] : 'Update Execution Status'
 })
 
+const isSignedContract = computed(() =>
+  isContractSignedLocked(contract.value)
+  || Boolean(currentExecution.value?.signed_document_id || currentExecution.value?.notarized_document_id),
+)
+
 function handleExecutionAction(act: ExecutionAction) {
-  if (currentExecution.value?.allowed[act === 'return' ? 'confirm' : act]) {
-    activeExecutionAction.value = act
+  const exec = currentExecution.value
+  if (!exec?.allowed[act === 'return' ? 'confirm' : act]) return
+
+  const portal = route.path.split('/')[1] || 'sales'
+
+  // For Signing submission opens the full-page signing workspace directly (supports both in-app signing and PDF upload)
+  if (act === 'submit' && exec.stage === 'For Signing') {
+    showWorkflowTracker.value = false
+    router.push(`/${portal}/contracts/${id}/sign`)
+    return
   }
+
+  // Only execution stages that require a document submission (For Signing, Signed) redirect to the full-page review view
+  if ((act === 'confirm' || act === 'return') && stageRequiresDocument(exec.pending?.stage ?? exec.stage)) {
+    showWorkflowTracker.value = false
+    const query = act === 'return' ? '?intent=return' : ''
+    router.push(`/${portal}/contracts/${id}/execution-review${query}`)
+    return
+  }
+
+  activeExecutionAction.value = act
 }
 
 async function onExecutionActionSaved() {
@@ -1044,6 +1067,10 @@ function toggleVersionExpand(ver: number) {
 
 function handleEditClick() {
   if (contract.value?.approvalStatus === 'Approved') {
+    if (isSignedContract.value) {
+      error('Amendments Locked', 'Amendments are locked because this contract is already signed.')
+      return
+    }
     let rolePrefix = '/sales'
     if (route.path.startsWith('/admin')) rolePrefix = '/admin'
     else if (route.path.startsWith('/manager')) rolePrefix = '/manager'
@@ -1229,6 +1256,7 @@ const activeSnapForDiff = computed(() => {
         :can-generate-contract="canUseContractGenerator"
         :can-edit-draft="canManageDraft"
         :can-submit-draft="canManageDraft"
+        :amendment-locked="isSignedContract"
         @back="viewingSnapshotVersion !== null ? clearSnapshotMode(true) : router.push(backPath)"
         @edit="handleEditClick"
         @execution-action="handleExecutionAction"
