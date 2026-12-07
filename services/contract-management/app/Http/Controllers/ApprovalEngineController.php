@@ -435,6 +435,17 @@ class ApprovalEngineController extends Controller
             }
         }
 
+        $isSigned = $isApproved && (
+            in_array($currentWorkflowStage, ['Signed', 'Notarized PDF'], true)
+            || !empty($contract->signed_document_id)
+        );
+        $isNotarized = $isApproved && (
+            $currentWorkflowStage === 'Notarized PDF'
+            || !empty($contract->notarized_document_id)
+        );
+        $signingEvt = $latestEventByStage->get('For Signing');
+        $notarizationEvt = $latestEventByStage->get('Signed');
+
         $result = [];
         foreach ($stages as $i => $stageName) {
             $revConfig = $configuredReviewers[$stageName] ?? [];
@@ -444,14 +455,53 @@ class ApprovalEngineController extends Controller
 
             $latestEvt = $latestEventByStage->get($stageName);
             $actedAt = $latestEvt?->decided_at?->toIso8601String() ?? $latestEvt?->created_at?->toIso8601String();
+            $docId = $latestEvt?->document_id;
+            $isCurrent = false;
 
             if (!$isApproved) {
                 $status = 'pending';
                 $subText = 'Execution starts after approval';
-            } elseif ($currentWorkflowStage === 'Notarized PDF' || ($i < $currIdx) || ($i === 4 && $contract->notarized_document_id)) {
+            } elseif ($stageName === 'Signed' && $isSigned) {
+                // Once For Signing is confirmed and the contract is Signed, the Signed step is completed (Done), not waiting on Manager approval.
+                $status = 'completed';
+                $isCurrent = false;
+                $reviewerNames = [];
+                $actedAt = $signingEvt?->decided_at?->toIso8601String()
+                    ?? $signingEvt?->created_at?->toIso8601String()
+                    ?? $actedAt;
+                $subText = $signingEvt?->reason ? 'Confirmed · ' . $signingEvt->reason : 'Signed & confirmed';
+                $docId = $contract->signed_document_id ?: $signingEvt?->document_id;
+            } elseif ($stageName === 'Notarized PDF') {
+                if ($isNotarized) {
+                    $status = 'completed';
+                    $isCurrent = false;
+                    $actedAt = $notarizationEvt?->decided_at?->toIso8601String()
+                        ?? $notarizationEvt?->created_at?->toIso8601String()
+                        ?? $actedAt;
+                    $subText = $notarizationEvt?->reason ? 'Confirmed · ' . $notarizationEvt->reason : 'Confirmed';
+                    $docId = $contract->notarized_document_id ?: $notarizationEvt?->document_id;
+                } elseif ($currIdx >= 3 && $pendingEvent && $pendingEvent->stage === 'Signed') {
+                    // Notarized PDF submitted while contract is Signed (stored under stage='Signed' by ApplyExecutionAction)
+                    $status = 'active';
+                    $isCurrent = true;
+                    $actedAt = $pendingEvent->created_at?->toIso8601String();
+                    $subText = 'Submitted · Awaiting confirmation';
+                    $docId = $pendingEvent->document_id;
+                } elseif ($currIdx >= 3 && $notarizationEvt && $notarizationEvt->state === 'returned') {
+                    $status = 'on_hold';
+                    $isCurrent = true;
+                    $actedAt = $notarizationEvt->decided_at?->toIso8601String() ?? $notarizationEvt->created_at?->toIso8601String();
+                    $subText = 'Returned' . ($notarizationEvt->reason ? ' · ' . $notarizationEvt->reason : '');
+                } else {
+                    $status = 'pending';
+                    $isCurrent = false;
+                    $subText = 'Optional post-signing step';
+                }
+            } elseif ($isNotarized || ($i < $currIdx)) {
                 $status = 'completed';
                 $subText = $latestEvt?->reason ? 'Confirmed · ' . $latestEvt->reason : 'Confirmed';
             } elseif ($i === $currIdx) {
+                $isCurrent = true;
                 if ($contract->revision_paused_at) {
                     $status = 'on_hold';
                     $subText = 'Revision requested';
@@ -467,17 +517,17 @@ class ApprovalEngineController extends Controller
                 }
             } else {
                 $status = 'pending';
-                $subText = $stageName === 'Notarized PDF' ? 'Optional post-signing step' : 'Pending';
+                $subText = 'Pending';
             }
 
             $result[] = [
                 'stage' => $stageName,
                 'status' => $status,
-                'is_current' => $isApproved && ($i === $currIdx) && ($currentWorkflowStage !== 'Notarized PDF'),
+                'is_current' => $isCurrent,
                 'acted_at' => $actedAt,
                 'reviewer_roles' => $reviewerNames,
                 'sub_text' => $subText,
-                'document_id' => $latestEvt?->document_id,
+                'document_id' => $docId,
             ];
         }
 

@@ -50,9 +50,9 @@ class RealtimeEventPublisher
      */
     private function publishViaRedis(array $envelope): bool
     {
-        $host = (string) env('REDIS_HOST', config('database.redis.default.host', 'redis'));
-        $port = (int) env('REDIS_PORT', config('database.redis.default.port', 6379));
-        $password = env('REDIS_PASSWORD', config('database.redis.default.password'));
+        $host = (string) (config('database.redis.default.host') ?: env('REDIS_HOST', 'redis'));
+        $port = (int) (config('database.redis.default.port') ?: env('REDIS_PORT', 6379));
+        $password = config('database.redis.default.password') ?? env('REDIS_PASSWORD');
         $password = is_string($password) && $password !== '' && $password !== 'null' ? $password : null;
 
         $errno = 0;

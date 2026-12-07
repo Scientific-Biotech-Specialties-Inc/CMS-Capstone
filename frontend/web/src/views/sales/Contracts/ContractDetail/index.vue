@@ -453,9 +453,13 @@ function documentUrl(documentId?: string | null) {
 }
 
 async function refreshExecution() {
+  invalidateContracts()
   invalidateRequests()
   await loadExecution()
-  await Promise.all([loadContract(true), fetchWorkflowProgress(id)])
+  await Promise.all([
+    loadContract(true),
+    route.query.workflowMock ? Promise.resolve() : fetchWorkflowProgress(id, true),
+  ])
 }
 
 const showRejectionModal = ref(false)
@@ -471,6 +475,22 @@ const { preferences: aiPreferences, fetchPreferences: fetchAiPreferences } = use
 const showHighRiskModal = ref(false)
 
 const aiRiskAssessmentVisible = computed(() => aiPreferences.value.aiRiskAssessmentEnabled ?? true)
+
+// Register SSE listener synchronously during setup so Vue binds unmount cleanup reliably
+onDomainSync(['contracts', 'approvals', 'execution', 'documents', 'amendments', 'risk_assessment'], async (evt) => {
+  const matchesCurrent =
+    evt.contractId === null
+    || String(evt.contractId) === String(id)
+    || (contract.value?.contractDbId !== undefined && String(evt.contractId) === String(contract.value.contractDbId))
+  if (!matchesCurrent && evt.action !== 'workflow_restarted') return
+  await refreshExecution()
+  if (contract.value) {
+    await Promise.all([
+      amendmentStore.fetchVersionHistory(contract.value.id, true),
+      aiRiskAssessmentVisible.value ? fetchGateState(contract.value.id) : Promise.resolve(),
+    ])
+  }
+})
 
 onMounted(async () => {
   if (route.query.execution === '1') showWorkflowTracker.value = true
@@ -502,21 +522,6 @@ onMounted(async () => {
   if (contract.value && contract.value.approvalStatus === 'Rejected') {
     showRejectionModal.value = true
   }
-
-  onDomainSync(['contracts', 'approvals', 'execution', 'documents', 'amendments', 'risk_assessment'], async (evt) => {
-    const matchesCurrent =
-      evt.contractId === null
-      || String(evt.contractId) === String(id)
-      || (contract.value?.contractDbId !== undefined && String(evt.contractId) === String(contract.value.contractDbId))
-    if (!matchesCurrent && evt.action !== 'workflow_restarted') return
-    await refreshExecution()
-    if (contract.value) {
-      await Promise.all([
-        amendmentStore.fetchVersionHistory(contract.value.id, true),
-        aiRiskAssessmentVisible.value ? fetchGateState(contract.value.id) : Promise.resolve(),
-      ])
-    }
-  })
   if (returningFromEditor && draft.returnEditMode && contract.value) {
     startEdit()
     Object.assign(editForm, {
