@@ -306,7 +306,7 @@ class ContractAmendmentDocumentTest extends TestCase
             'Accept' => 'application/json',
         ])->patchJson("/api/contract-amendments/AMD-{$amendment->amendment_id}/status", [
             'status' => 'Rejected',
-            'rejectionReason' => 'Contract is already signed.',
+            'rejection_reason' => 'Contract is already signed.',
         ]);
 
         $rejectRes->assertOk();
