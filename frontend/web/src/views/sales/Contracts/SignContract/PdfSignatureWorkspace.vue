@@ -1,18 +1,25 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import VuePdfEmbed from '@/lib/pdfViewer'
 import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, AlertCircle, CheckCircle2 } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { SIGNATURE_MIN_WIDTH, SIGNATURE_MAX_WIDTH, type SignaturePlacement } from '../ContractDetail/signDraftPdf'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   pdfSource: string
   signature: string | null
   signatureWidth: number
+  signerName?: string
+  includeNameBelowSignature?: boolean
+  readonlyPreview?: boolean
   placement: SignaturePlacement | null
   disabled: boolean
   attemptedSubmit: boolean
-}>()
+}>(), {
+  signerName: '',
+  includeNameBelowSignature: false,
+  readonlyPreview: false,
+})
 
 const emit = defineEmits<{
   'update:placement': [placement: SignaturePlacement | null]
@@ -28,10 +35,51 @@ const failure = ref(false)
 const zoom = ref(100)
 
 const position = ref({ x: 0.60, y: 0.70 })
+const frameWidthPx = ref(600)
+let frameObserver: ResizeObserver | null = null
 let drag: { pointerId: number; x: number; y: number } | null = null
 let resizing: { pointerId: number; startX: number; startWidth: number } | null = null
 
+const previewNameFontPx = computed(() => {
+  const boxPx = Math.max(24, frameWidthPx.value * props.signatureWidth)
+  const chars = Math.max(1, (props.signerName || '').trim().length)
+  const widthFit = (boxPx * 0.92) / (chars * 0.58)
+  const propSize = boxPx * 0.095
+  return Math.max(4, Math.min(13, propSize, widthFit))
+})
+
+function syncFrameWidth() {
+  const rect = frame.value?.getBoundingClientRect()
+  if (rect && rect.width > 0) {
+    frameWidthPx.value = rect.width
+  }
+}
+
+onMounted(() => {
+  syncFrameWidth()
+  if (typeof ResizeObserver !== 'undefined' && frame.value) {
+    frameObserver = new ResizeObserver(syncFrameWidth)
+    frameObserver.observe(frame.value)
+  }
+})
+
+onUnmounted(() => {
+  frameObserver?.disconnect()
+  frameObserver = null
+})
+
 watch(page, () => { ready.value = false })
+watch(() => props.pdfSource, () => {
+  page.value = 1
+  ready.value = false
+  failure.value = false
+})
+watch(() => props.includeNameBelowSignature, async () => {
+  if (!props.placement || props.readonlyPreview) return
+  await nextTick()
+  clampAndEmit(position.value.x, position.value.y, props.signatureWidth)
+})
+watch(zoom, () => { nextTick(syncFrameWidth) })
 
 function clampAndEmit(x: number, y: number, width: number) {
   if (!frame.value || !overlay.value || !ready.value || props.disabled) return
@@ -46,7 +94,7 @@ function clampAndEmit(x: number, y: number, width: number) {
 }
 
 function placeAtPointer(event: MouseEvent) {
-  if (!props.signature || !frame.value || !overlay.value || props.disabled) return
+  if (props.readonlyPreview || !props.signature || !frame.value || !overlay.value || props.disabled) return
   const bounds = frame.value.getBoundingClientRect()
   const sigWidth = bounds.width * props.signatureWidth
   const targetX = (event.clientX - bounds.left - sigWidth / 2) / bounds.width
@@ -102,11 +150,16 @@ function startResize(event: PointerEvent) {
 
       <!-- Placement badge -->
       <div class="flex items-center gap-2">
-        <span v-if="placement" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-          <CheckCircle2 class="size-3.5" /> Placed on Page {{ placement.page }}
-        </span>
-        <span v-else class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium" :class="attemptedSubmit ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-slate-100 text-slate-600'">
-          <AlertCircle class="size-3.5" /> Click document to place
+        <template v-if="!readonlyPreview">
+          <span v-if="placement" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+            <CheckCircle2 class="size-3.5" /> Placed on Page {{ placement.page }}
+          </span>
+          <span v-else class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium" :class="attemptedSubmit ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-slate-100 text-slate-600'">
+            <AlertCircle class="size-3.5" /> Click document to place
+          </span>
+        </template>
+        <span v-else class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-blue-50 text-brand-navy border border-blue-200">
+          Uploaded PDF Preview
         </span>
 
         <!-- Zoom controls -->
@@ -139,18 +192,18 @@ function startResize(event: PointerEvent) {
           :source="pdfSource"
           :page="page"
           @loaded="pageCount = $event.numPages"
-          @rendered="ready = true"
+          @rendered="ready = true; syncFrameWidth()"
           @loading-failed="failure = true"
           @rendering-failed="failure = true"
         />
 
         <!-- Placed Signature Box (Interactive) -->
         <button
-          v-if="ready && signature && (!placement || placement.page === page)"
+          v-if="!readonlyPreview && ready && signature && (!placement || placement.page === page)"
           ref="overlay"
           type="button"
           :disabled="disabled"
-          class="absolute touch-none cursor-move rounded border-2 border-brand-blue bg-brand-blue/15 shadow-lg group focus-visible:outline-2 focus-visible:outline-brand-navy"
+          class="absolute touch-none cursor-move rounded border-2 border-brand-blue bg-brand-blue/15 shadow-lg group focus-visible:outline-2 focus-visible:outline-brand-navy min-w-0"
           :style="{
             left: `${position.x * 100}%`,
             top: `${position.y * 100}%`,
@@ -166,7 +219,20 @@ function startResize(event: PointerEvent) {
           @keydown.down.prevent="clampAndEmit(position.x, position.y + 0.01, signatureWidth)"
         >
           <img :src="signature" alt="Signature preview" draggable="false" class="block w-full select-none p-0.5" />
-          <span class="absolute -top-5 left-0 px-1.5 py-0.5 bg-brand-navy text-[10px] text-white font-mono rounded opacity-90">
+          <div
+            v-if="includeNameBelowSignature && signerName.trim()"
+            data-testid="signature-name-preview"
+            class="w-full px-0.5 pb-0.5 text-center overflow-hidden"
+          >
+            <div class="w-full border-t border-slate-800/80 mb-0.5" />
+            <p
+              class="font-bold text-slate-900 leading-tight truncate select-none"
+              :style="{ fontSize: `${previewNameFontPx.toFixed(1)}px` }"
+            >
+              {{ signerName.trim() }}
+            </p>
+          </div>
+          <span class="absolute -top-5 left-0 px-1.5 py-0.5 bg-brand-navy text-[10px] text-white font-mono rounded opacity-90 whitespace-nowrap">
             {{ Math.round(signatureWidth * 100) }}% size
           </span>
           <!-- Corner Resize Handle (Bottom-Right) -->

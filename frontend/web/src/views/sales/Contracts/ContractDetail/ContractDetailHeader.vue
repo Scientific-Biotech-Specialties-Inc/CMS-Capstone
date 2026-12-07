@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeft, FileText, FilePenLine, Clock, AlertTriangle, Loader2, CheckCircle, CheckCircle2, XCircle, Workflow, Sparkles } from 'lucide-vue-next'
+import { ArrowLeft, FileText, FilePenLine, Clock, AlertTriangle, Loader2, CheckCircle, CheckCircle2, XCircle, Workflow, Sparkles, Lock } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { approvalStatusBadge } from '@/types/contract'
 import type { StoredContract } from '@/composables/useContractStore'
@@ -34,6 +34,7 @@ const props = defineProps<{
   canGenerateContract?: boolean
   canEditDraft?: boolean
   canSubmitDraft?: boolean
+  amendmentLocked?: boolean
   executionState?: ExecutionState | null
   executionSubmitLabel?: string
 }>()
@@ -229,9 +230,18 @@ function daysDisplay(days: number) {
             </span>
 
             <!-- Create Amendment Button -->
-            <button @click="$emit('edit')"
-              class="px-5 py-2 bg-white border border-black/15 text-black/70 rounded-lg text-sm font-semibold flex items-center gap-2 hover:text-black hover:bg-black/5 transition-colors shadow-sm">
-              <FilePenLine class="w-4 h-4 text-brand-blue" />
+            <button
+              type="button"
+              :disabled="amendmentLocked"
+              :title="amendmentLocked ? 'Amendments are locked because this contract is already signed' : 'Create an amendment request'"
+              @click="!amendmentLocked && $emit('edit')"
+              class="px-5 py-2 border rounded-lg text-sm font-semibold flex items-center gap-2 transition-colors shadow-sm"
+              :class="amendmentLocked
+                ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed opacity-75'
+                : 'bg-white border-black/15 text-black/70 hover:text-black hover:bg-black/5'"
+            >
+              <Lock v-if="amendmentLocked" class="w-4 h-4 text-slate-400" />
+              <FilePenLine v-else class="w-4 h-4 text-brand-blue" />
               Create Amendment
             </button>
           </template>

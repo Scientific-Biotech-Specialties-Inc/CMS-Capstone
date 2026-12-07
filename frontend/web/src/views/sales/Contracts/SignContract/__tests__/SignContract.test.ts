@@ -99,6 +99,53 @@ describe('SignerDetailsPanel', () => {
     expect(nameInput.attributes('disabled')).toBeDefined()
     expect(nameInput.attributes('readonly')).toBeDefined()
   })
+
+  it('provides an optional "Add name below signature?" toggle switch and emits updated boolean', async () => {
+    const wrapper = mount(SignerDetailsPanel, {
+      props: {
+        signerName: 'Maria Clara Santos',
+        signature: 'data:image/png;base64,mock',
+        signatureWidth: 0.10,
+        includeNameBelowSignature: false,
+        consent: false,
+        hasPlacement: false,
+        submitting: false,
+        disabled: false,
+        attemptedSubmit: false,
+        error: '',
+      },
+    })
+
+    expect(wrapper.text()).toContain('Add name below signature?')
+    const toggle = wrapper.find('[data-testid="toggle-name-below-signature"]')
+    expect(toggle.exists()).toBe(true)
+    expect(toggle.attributes('aria-checked')).toBe('false')
+
+    await toggle.trigger('click')
+    expect(wrapper.emitted('update:includeNameBelowSignature')?.[0]).toEqual([true])
+  })
+
+  it('allows switching to Upload Signed PDF mode directly inside the full-page panel', async () => {
+    const wrapper = mount(SignerDetailsPanel, {
+      props: {
+        signerName: 'Maria Clara Santos',
+        signature: null,
+        signatureWidth: 0.20,
+        signingMethod: 'e_signature',
+        consent: false,
+        hasPlacement: false,
+        submitting: false,
+        disabled: false,
+        attemptedSubmit: false,
+        error: '',
+      },
+    })
+
+    const uploadTab = wrapper.findAll('button[role="tab"]').find(b => b.text().includes('Upload Signed PDF'))
+    expect(uploadTab).toBeDefined()
+    await uploadTab!.trigger('click')
+    expect(wrapper.emitted('update:signingMethod')?.[0]).toEqual(['scanned_upload'])
+  })
 })
 
 describe('useAuth fullName resolution', () => {

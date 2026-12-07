@@ -66,6 +66,12 @@ const routes: Array<RouteRecordRaw> = [
         meta: { requiresPermission: 'cms.contracts.view' },
       },
       {
+        path: 'contracts/:id/execution-review',
+        name: 'admin-contracts-execution-review',
+        component: () => import('@/views/sales/Contracts/ExecutionReview/index.vue'),
+        meta: { requiresPermission: 'cms.contracts.view' },
+      },
+      {
         path: 'contracts/:id/documents/:docId',
         name: 'admin-contracts-document-view',
         component: () => import('@/views/sales/Contracts/DocumentViewer.vue'),
@@ -216,6 +222,11 @@ const routes: Array<RouteRecordRaw> = [
         component: () => import('@/views/sales/Contracts/SignContract/index.vue'),
       },
       {
+        path: 'contracts/:id/execution-review',
+        name: 'manager-contracts-execution-review',
+        component: () => import('@/views/sales/Contracts/ExecutionReview/index.vue'),
+      },
+      {
         path: 'contracts/:id/amend',
         name: 'manager-contracts-amend',
         component: () => import('@/views/sales/ContractAmendments/CreateAmendment.vue'),
@@ -337,6 +348,11 @@ const routes: Array<RouteRecordRaw> = [
         path: 'contracts/:id/sign',
         name: 'sales-contracts-sign',
         component: () => import('@/views/sales/Contracts/SignContract/index.vue'),
+      },
+      {
+        path: 'contracts/:id/execution-review',
+        name: 'sales-contracts-execution-review',
+        component: () => import('@/views/sales/Contracts/ExecutionReview/index.vue'),
       },
       {
         path: 'contracts/:id/documents/:docId',

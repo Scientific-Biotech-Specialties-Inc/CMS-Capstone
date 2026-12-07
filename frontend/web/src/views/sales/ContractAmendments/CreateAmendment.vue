@@ -10,7 +10,7 @@ import { useAmendmentStore } from '@/composables/useAmendmentStore'
 import { useAmendmentDraft } from '@/composables/useAmendmentDraft'
 import DocumentUpload from '../Contracts/DocumentUpload.vue'
 import ExistingContractDocs from './ExistingContractDocs.vue'
-import type { ContractRegion, UploadedDoc } from '@/types/contract'
+import { isContractSignedLocked, type ContractRegion, type UploadedDoc } from '@/types/contract'
 import ConfirmationDialog from '@/components/shared/ConfirmationDialog.vue'
 
 const router = useRouter()
@@ -72,8 +72,11 @@ const loadingContract = ref(true)
 const toDateInput = (val?: string | null) => (val ? String(val).slice(0, 10) : '')
 
 const isContractSigned = computed(() => {
-  const ws = contract.value?.workflowStatus
-  return ws === 'Signed' || ws === 'Notarized PDF' || existingDocs.value.some(d => d.category === 'signed' || d.category === 'notarized' || d.isPrimary)
+  if (!contract.value) return false
+  return isContractSignedLocked({
+    ...contract.value,
+    docs: existingDocs.value.length > 0 ? existingDocs.value : contract.value.docs,
+  })
 })
 
 const originalStartDate = computed(() => toDateInput(contract.value?.startDate))
@@ -181,12 +184,21 @@ const isUploadingOrScanFailed = computed(() => {
 })
 
 function handleSubmit() {
+  if (isContractSigned.value) {
+    error('Amendments Locked', 'Amendments are locked because this contract is already signed.')
+    return
+  }
   touchAll()
   if (!isValid()) return
   showConfirm.value = true
 }
 
 async function confirmSubmit() {
+  if (isContractSigned.value) {
+    showConfirm.value = false
+    error('Amendments Locked', 'Amendments are locked because this contract is already signed.')
+    return
+  }
   loading.value = true
   showConfirm.value = false
   try {
@@ -329,7 +341,30 @@ onMounted(async () => {
 
     <!-- Form card -->
     <div v-else-if="contract" class="bg-white rounded-lg border border-black/8 shadow-sm overflow-hidden font-poppins">
-      
+
+      <!-- Signed Contract Full Lock Banner -->
+      <div
+        v-if="isContractSigned"
+        role="status"
+        class="px-6 py-4 border-b border-amber-200 bg-amber-50 flex flex-wrap items-center justify-between gap-4"
+      >
+        <div class="flex items-start gap-3">
+          <span class="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-800 border border-amber-200">
+            <Lock class="w-4 h-4" />
+          </span>
+          <div>
+            <p class="text-sm font-semibold text-amber-950">Amendments Locked — Contract Already Signed</p>
+            <p class="text-xs text-amber-900/80 font-montserrat mt-0.5">
+              This contract has already been signed and is legally immutable. All fields and documents are locked against amendment.
+            </p>
+          </div>
+        </div>
+        <Button variant="outline" size="sm" @click="handleCancel" class="border-amber-300 bg-white text-amber-950 hover:bg-amber-100/60 shrink-0">
+          Back to Contract
+        </Button>
+      </div>
+
+      <fieldset :disabled="isContractSigned" :class="isContractSigned ? 'opacity-65 pointer-events-none select-none' : ''">
       <!-- Section: Amendment Reason -->
       <div class="px-6 py-5 border-b border-black/6 bg-brand-blue/5">
         <h2 class="text-xs font-bold text-brand-navy uppercase tracking-widest mb-3">Amendment Reason</h2>
@@ -535,9 +570,10 @@ onMounted(async () => {
         </div>
         <p v-if="isContractSigned" class="mt-3 flex items-center gap-1.5 text-xs text-slate-500 font-montserrat">
           <Lock class="w-3.5 h-3.5 text-slate-400 shrink-0" />
-          Start and end dates are locked because this contract is already signed.
+          All contract fields and documents are locked because this contract is already signed.
         </p>
       </div>
+      </fieldset>
 
       <!-- Section: Existing Contract Documents (Read-Only / Append-Only) -->
       <div class="px-6 py-5 border-b border-black/6 bg-slate-50/40">
@@ -549,7 +585,7 @@ onMounted(async () => {
       </div>
 
       <!-- Section: New Amendment Documents -->
-      <div class="px-6 py-5 border-b border-black/6">
+      <div v-if="!isContractSigned" class="px-6 py-5 border-b border-black/6">
         <h2 class="text-xs font-semibold text-black/45 uppercase tracking-widest mb-1">New Amendment Documents (Optional)</h2>
         <p class="text-xs text-black/40 font-montserrat mb-4">
           Upload supporting addenda or revised documents. Existing contract files remain intact in the audit trail. Accepted formats: PDF, DOCX · Max 10 MB per file.
@@ -575,9 +611,16 @@ onMounted(async () => {
           class="h-9 px-5 text-sm border-black/15 text-black/60 hover:text-black">
           Cancel
         </Button>
-        <Button @click="handleSubmit" :disabled="loading || isUploadingOrScanFailed"
-          class="h-9 px-5 text-sm bg-brand-navy hover:bg-brand-dark text-white font-medium shadow-sm">
-          Submit Amendment Request
+        <Button
+          @click="handleSubmit"
+          :disabled="isContractSigned || loading || isUploadingOrScanFailed"
+          class="h-9 px-5 text-sm font-medium shadow-sm"
+          :class="isContractSigned
+            ? 'bg-slate-200 text-slate-500 cursor-not-allowed hover:bg-slate-200'
+            : 'bg-brand-navy hover:bg-brand-dark text-white'"
+        >
+          <Lock v-if="isContractSigned" class="w-3.5 h-3.5 mr-1.5" />
+          {{ isContractSigned ? 'Amendments Locked' : 'Submit Amendment Request' }}
         </Button>
       </div>
 

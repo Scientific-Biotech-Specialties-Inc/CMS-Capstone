@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Search, MoreHorizontal, Eye, Pencil, Filter, X, Trash2, CheckCircle, Flag } from 'lucide-vue-next'
+import { Search, MoreHorizontal, Eye, Pencil, Filter, X, Trash2, CheckCircle, Flag, Lock } from 'lucide-vue-next'
 import { ref, watch, computed } from 'vue'
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
 import { useRouter } from 'vue-router'
@@ -17,7 +17,7 @@ import {
 } from '@/components/ui/select'
 import TablePagination from '@/components/shared/TablePagination.vue'
 import SortOrderToggle from '@/components/shared/SortOrderToggle.vue'
-import { approvalStatusBadge, fmtDate, contractLifecycle, formatRemainingTime } from '@/types/contract'
+import { approvalStatusBadge, fmtDate, contractLifecycle, formatRemainingTime, isContractSignedLocked } from '@/types/contract'
 import ContractLifecycleBadge from '@/components/shared/ContractLifecycleBadge.vue'
 import ContractWorkflowStatusBadge from '@/components/shared/ContractWorkflowStatusBadge.vue'
 import SourceSystemBadge from '@/components/shared/SourceSystemBadge.vue'
@@ -507,8 +507,17 @@ const categories = [
                   <DropdownMenuItem @click="emit('openDetail', c)" class="gap-2.5 text-sm cursor-pointer">
                     <Eye class="w-3.5 h-3.5 text-black/40" /> {{ c.hasPendingApprovalWorkflow && c.approvalStatus === 'Pending' ? 'Review Approval' : 'View details' }}
                   </DropdownMenuItem>
-                  <DropdownMenuItem v-if="hasPermission('cms.contracts.edit') && c.approvalStatus === 'Approved'" @click="router.push(`/sales/contracts/${c.id}/amend`)" class="gap-2.5 text-sm cursor-pointer">
-                    <Pencil class="w-3.5 h-3.5 text-black/40" /> Create amendment
+                  <DropdownMenuItem
+                    v-if="hasPermission('cms.contracts.edit') && c.approvalStatus === 'Approved'"
+                    :disabled="isContractSignedLocked(c)"
+                    @click="!isContractSignedLocked(c) && router.push(`/sales/contracts/${c.id}/amend`)"
+                    class="gap-2.5 text-sm"
+                    :class="isContractSignedLocked(c) ? 'opacity-50 cursor-not-allowed text-black/45' : 'cursor-pointer'"
+                    :title="isContractSignedLocked(c) ? 'Amendments are locked because this contract is already signed' : undefined"
+                  >
+                    <Lock v-if="isContractSignedLocked(c)" class="w-3.5 h-3.5 text-black/40" />
+                    <Pencil v-else class="w-3.5 h-3.5 text-black/40" />
+                    Create amendment
                   </DropdownMenuItem>
                   <template v-if="hasPermission('cms.contracts.approve') || hasPermission('cms.contracts.delete')">
                     <DropdownMenuSeparator />
