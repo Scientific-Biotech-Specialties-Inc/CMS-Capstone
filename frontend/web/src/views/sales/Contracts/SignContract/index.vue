@@ -29,6 +29,8 @@ const { state: executionState, load: loadExecution, submit, loadDraft } = useCon
 
 const draftBytes = shallowRef<ArrayBuffer | null>(null)
 const previewUrl = ref('')
+const uploadedFile = ref<File | null>(null)
+const uploadedPreviewUrl = ref('')
 const loadingPdf = ref(true)
 const draftLoadError = ref('')
 const contract = computed(() => cacheState.contracts?.find(c => String(c.id) === String(contractId)))
@@ -38,14 +40,41 @@ const LEGAL_CONSENT_TEXT = 'I confirm my intent to sign this approved draft at t
 const signerName = computed(() => fullName.value)
 const signerEmail = computed(() => authState.user?.email ?? '')
 const signerRole = computed(() => authRole.value ?? '')
+const signingMethod = ref<'e_signature' | 'scanned_upload'>(route.query.method === 'upload' ? 'scanned_upload' : 'e_signature')
 const signature = ref<string | null>(null)
 const signatureWidth = ref(0.20)
+const includeNameBelowSignature = ref(false)
 const placement = ref<SignaturePlacement | null>(null)
 const consent = ref(false)
 const submitting = ref(false)
 const attemptedSubmit = ref(false)
 const submitError = ref('')
 const operationId = ref(crypto.randomUUID())
+
+const activePreviewUrl = computed(() =>
+  signingMethod.value === 'scanned_upload'
+    ? (uploadedPreviewUrl.value || previewUrl.value)
+    : previewUrl.value,
+)
+
+function handleUploadedFile(file: File | null) {
+  submitError.value = ''
+  if (uploadedPreviewUrl.value) {
+    URL.revokeObjectURL(uploadedPreviewUrl.value)
+    uploadedPreviewUrl.value = ''
+  }
+  if (!file) {
+    uploadedFile.value = null
+    return
+  }
+  if (!file.name.toLowerCase().endsWith('.pdf') || file.size > 10 * 1024 * 1024) {
+    uploadedFile.value = null
+    submitError.value = 'Select a PDF of 10 MB or less.'
+    return
+  }
+  uploadedFile.value = file
+  uploadedPreviewUrl.value = URL.createObjectURL(file)
+}
 
 async function initDraft() {
   loadingPdf.value = true
@@ -57,6 +86,7 @@ async function initDraft() {
   await Promise.all([fetchContracts(), loadExecution()])
   const draftId = executionState.value?.draft_document_id
   if (!draftId) {
+    signingMethod.value = 'scanned_upload'
     loadingPdf.value = false
     return
   }
@@ -76,11 +106,48 @@ async function initDraft() {
 onMounted(initDraft)
 onUnmounted(() => {
   if (previewUrl.value) URL.revokeObjectURL(previewUrl.value)
+  if (uploadedPreviewUrl.value) URL.revokeObjectURL(uploadedPreviewUrl.value)
 })
 
 async function handleSubmit() {
   submitError.value = ''
   attemptedSubmit.value = true
+
+  if (signingMethod.value === 'scanned_upload') {
+    if (!uploadedFile.value) {
+      submitError.value = 'Please attach a signed PDF document to continue.'
+      return
+    }
+    submitting.value = true
+    try {
+      const body = new FormData()
+      body.set('action', 'submit')
+      body.set('operation_id', operationId.value)
+      body.set('stage', 'For Signing')
+      if (executionState.value?.draft_document_id) {
+        body.set('draft_document_id', executionState.value.draft_document_id)
+      }
+      body.set('method', 'scanned_upload')
+      body.set('file', uploadedFile.value)
+
+      await submit(body)
+      invalidateContracts()
+      invalidateRequests()
+      success('Signed PDF submitted for review')
+      router.push(backUrl.value)
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to submit signed PDF.'
+      submitError.value = msg
+      toastError('Signed PDF submission failed', msg)
+      if (err instanceof ExecutionSubmitError && err.status === 409) {
+        operationId.value = crypto.randomUUID()
+        void loadExecution()
+      }
+    } finally {
+      submitting.value = false
+    }
+    return
+  }
 
   if (!signerName.value.trim() || !signature.value || !placement.value || !consent.value) {
     submitError.value = 'Please complete all required fields (*) and place your signature on the PDF.'
@@ -100,6 +167,7 @@ async function handleSubmit() {
       signerEmail: signerEmail.value || undefined,
       signerRole: signerRole.value || undefined,
       consentText: LEGAL_CONSENT_TEXT,
+      includeNameBelowSignature: includeNameBelowSignature.value,
     })
     const body = new FormData()
     body.set('action', 'submit')
@@ -154,18 +222,21 @@ async function handleSubmit() {
       </Button>
     </div>
 
-    <!-- Missing draft or draft load error -->
-    <div v-if="!loadingPdf && !draftBytes" class="rounded-2xl border border-red-200 bg-red-50 p-6 text-center space-y-3">
+    <!-- Missing draft or draft load error (only blocks e-signature mode; upload mode stays available) -->
+    <div v-if="!loadingPdf && !draftBytes && signingMethod === 'e_signature'" class="rounded-2xl border border-red-200 bg-red-50 p-6 text-center space-y-3">
       <AlertCircle class="size-8 text-red-500 mx-auto" />
       <h2 class="text-base font-bold text-red-800">
         {{ draftLoadError ? 'Could Not Open Approved Draft PDF' : 'No Approved Draft PDF Found' }}
       </h2>
       <p class="text-xs text-red-600 max-w-md mx-auto">
-        {{ draftLoadError || 'In-app e-signing requires an approved draft PDF document. Please ensure a draft has been uploaded or use "Upload Signed PDF" instead.' }}
+        {{ draftLoadError || 'In-app e-signing requires an approved draft PDF document. You can switch to "Upload Signed PDF" instead.' }}
       </p>
       <div class="flex flex-wrap items-center justify-center gap-2 pt-2">
         <Button v-if="draftLoadError" variant="outline" size="sm" @click="initDraft">
           Try Again
+        </Button>
+        <Button size="sm" class="bg-brand-navy text-white hover:bg-brand-dark" @click="signingMethod = 'scanned_upload'">
+          Switch to Upload Signed PDF
         </Button>
         <Button variant="outline" size="sm" @click="router.push(backUrl)">
           Return to Contract
@@ -182,31 +253,48 @@ async function handleSubmit() {
         :signer-role="signerRole"
         :signature="signature"
         :signature-width="signatureWidth"
+        :include-name-below-signature="includeNameBelowSignature"
+        :signing-method="signingMethod"
+        :uploaded-file="uploadedFile"
+        :can-e-sign="Boolean(draftBytes)"
         :consent="consent"
         :has-placement="!!placement"
         :submitting="submitting"
-        :disabled="loadingPdf"
+        :disabled="loadingPdf && signingMethod === 'e_signature'"
         :attempted-submit="attemptedSubmit"
         :error="submitError"
         @update:signature="signature = $event"
         @update:signature-width="signatureWidth = $event"
+        @update:include-name-below-signature="includeNameBelowSignature = $event"
+        @update:signing-method="signingMethod = $event; submitError = ''; attemptedSubmit = false"
+        @update:uploaded-file="handleUploadedFile"
         @update:consent="consent = $event"
         @submit="handleSubmit"
       />
 
       <!-- Right Column: PDF Workspace & Interactive Placement (7 cols) -->
       <PdfSignatureWorkspace
-        v-if="previewUrl"
+        v-if="activePreviewUrl"
         class="min-w-0 lg:col-span-7"
-        :pdf-source="previewUrl"
+        :pdf-source="activePreviewUrl"
         :signature="signature"
         :signature-width="signatureWidth"
+        :signer-name="signerName"
+        :include-name-below-signature="includeNameBelowSignature"
+        :readonly-preview="signingMethod === 'scanned_upload'"
         :placement="placement"
         :disabled="submitting"
         :attempted-submit="attemptedSubmit"
         @update:placement="placement = $event"
         @update:signature-width="signatureWidth = $event"
       />
+      <div
+        v-else-if="signingMethod === 'scanned_upload'"
+        class="lg:col-span-7 flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-slate-400"
+      >
+        <p class="text-sm font-semibold text-slate-600">Select a signed PDF on the left to preview it full-size here.</p>
+        <p class="mt-1 text-xs font-montserrat text-slate-400">Once verified, click Submit Signed PDF to send it for confirmation.</p>
+      </div>
     </div>
   </div>
 </template>

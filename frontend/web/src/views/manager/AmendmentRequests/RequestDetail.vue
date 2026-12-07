@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, CheckCircle, XCircle, Loader2, FileType2, Download, FileX } from 'lucide-vue-next'
+import { ArrowLeft, CheckCircle, XCircle, Loader2, FileType2, Download, FileX, Lock } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
 import { useApiCache } from '@/composables/useApiCache'
 import { useAmendmentStore } from '@/composables/useAmendmentStore'
+import { isContractSignedLocked } from '@/types/contract'
 import type { ContractAmendment } from '@/types/contractAmendment'
 import { amendmentStatusBadge } from '@/types/contractAmendment'
 import ConfirmationDialog from '@/components/shared/ConfirmationDialog.vue'
@@ -123,7 +124,13 @@ const diffFields = computed(() => {
   })
 })
 
+const isTargetContractSigned = computed(() => isContractSignedLocked(liveContract.value as any))
+
 function triggerApprove() {
+  if (isTargetContractSigned.value) {
+    error('Contract Signed', 'Cannot approve an amendment because this contract is already signed and locked.')
+    return
+  }
   confirmTitle.value = 'Approve Amendment'
   confirmDesc.value = 'Are you sure you want to approve this amendment request? This will update the live contract details and increment its version.'
   confirmVariant.value = 'default'
@@ -363,11 +370,22 @@ onMounted(async () => {
           <span class="text-[10px] font-bold text-black/40 uppercase tracking-wider block border-b border-black/5 pb-2">Actions</span>
           
           <template v-if="amendment.status === 'Pending'">
+            <div v-if="isTargetContractSigned" class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 flex items-start gap-2">
+              <Lock class="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+              <span>This contract is already signed. Approval is locked — only rejection is permitted to close this pending request.</span>
+            </div>
             <div class="space-y-3" v-if="!showRejectPrompt">
-              <Button @click="triggerApprove" :disabled="actionLoading"
-                class="w-full h-10 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-sm flex items-center justify-center gap-2">
-                <CheckCircle class="w-4 h-4" />
-                Approve & Update Contract
+              <Button
+                @click="triggerApprove"
+                :disabled="actionLoading || isTargetContractSigned"
+                class="w-full h-10 font-semibold shadow-sm flex items-center justify-center gap-2"
+                :class="isTargetContractSigned
+                  ? 'bg-slate-200 text-slate-500 cursor-not-allowed hover:bg-slate-200'
+                  : 'bg-emerald-600 hover:bg-emerald-700 text-white'"
+              >
+                <Lock v-if="isTargetContractSigned" class="w-4 h-4" />
+                <CheckCircle v-else class="w-4 h-4" />
+                {{ isTargetContractSigned ? 'Approval Locked (Signed)' : 'Approve & Update Contract' }}
               </Button>
               
               <Button @click="showRejectPrompt = true" variant="outline" :disabled="actionLoading"

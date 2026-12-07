@@ -22,12 +22,28 @@ export interface ExecutionEvent {
   reason: string | null
 }
 
+export function stageRequiresDocument(stage?: ContractWorkflowStatus | null): boolean {
+  return stage === 'For Signing' || stage === 'Signed'
+}
+
+export function nextExecutionStage(stage?: ContractWorkflowStatus | null): ContractWorkflowStatus | null {
+  const next: Partial<Record<ContractWorkflowStatus, ContractWorkflowStatus>> = {
+    'SBSI Review': 'Client Review',
+    'Client Review': 'For Signing',
+    'For Signing': 'Signed',
+    'Signed': 'Notarized PDF',
+  }
+  return stage ? (next[stage] ?? null) : null
+}
+
 export interface ExecutionState {
   enabled: boolean
   stage: ContractWorkflowStatus | null
   paused: boolean
   awaiting_confirmation: boolean
   draft_document_id: string | null
+  signed_document_id?: string | null
+  notarized_document_id?: string | null
   pending: ExecutionEvent | null
   history: ExecutionEvent[]
   allowed: Record<'submit' | 'confirm' | 'pause' | 'resume' | 'revise' | 'auto_confirm', boolean>

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Contract;
+use App\Models\ContractAmendment;
 use App\Models\ContractApprovalStatus;
 use App\Models\ContractCategory;
 use App\Models\ContractRegion;
@@ -228,5 +229,86 @@ class ContractAmendmentDocumentTest extends TestCase
         $this->assertSame($contract->contract_id, $revisedDraft->fresh()->contract_id);
         $this->assertSame('draft', $revisedDraft->fresh()->doc_category);
         $this->assertSame((string) $revisedDraft->getKey(), $contract->fresh()->execution_draft_id);
+    }
+
+    public function test_amendment_creation_is_rejected_with_422_when_contract_is_signed(): void
+    {
+        $this->mockAuth('Sales', 42, ['cms.contracts.create', 'cms.contracts.view']);
+
+        $signedStatus = ContractStatus::firstOrCreate(['status_name' => 'Signed']);
+        $contract = $this->createApprovedContract([
+            'workflow_status_id' => $signedStatus->status_id,
+            'signed_document_id' => 'signed-doc-001',
+        ]);
+
+        $res = $this->withHeaders([
+            'Authorization' => 'Bearer valid-token',
+            'Accept' => 'application/json',
+        ])->postJson('/api/contract-amendments', [
+            'contractId' => $contract->contract_id,
+            'businessPartner' => 'Acme Corp Renamed',
+            'category' => 'Service Agreement',
+            'itemCode' => 'ITM-0041',
+            'description' => 'Attempted post-signing edit',
+            'serialNo' => 'SN-2026-0041',
+            'sbuNumber' => 'SBU-001',
+            'region' => 'Luzon',
+            'startDate' => '2026-01-01',
+            'endDate' => '2026-12-31',
+            'reason' => 'Trying to edit signed contract',
+        ]);
+
+        $res->assertStatus(422)
+            ->assertJsonPath('message', 'Amendments are locked because this contract is already signed.');
+    }
+
+    public function test_pending_amendment_approval_is_rejected_with_422_once_contract_becomes_signed(): void
+    {
+        $signedStatus = ContractStatus::firstOrCreate(['status_name' => 'Signed']);
+        $contract = $this->createApprovedContract([
+            'workflow_status_id' => $signedStatus->status_id,
+            'signed_document_id' => 'signed-doc-002',
+        ]);
+
+        // Pre-existing pending amendment submitted before signing
+        $amendment = ContractAmendment::create([
+            'contract_id' => $contract->contract_id,
+            'bp_name' => 'Acme Corp',
+            'category' => 'Service Agreement',
+            'item_code' => 'ITM-0041',
+            'description' => 'Pending edit before signing',
+            'serial_number' => 'SN-2026-0041',
+            'sbu_number' => 'SBU-001',
+            'region' => 'Luzon',
+            'start_date' => '2026-01-01',
+            'end_date' => '2026-12-31',
+            'reason' => 'Submitted before signing',
+            'status' => 'Pending',
+            'request_date' => now()->toDateString(),
+            'version' => 2,
+            'created_by' => 42,
+        ]);
+
+        $this->mockAuth('Manager', 10, ['cms.contracts.approve', 'cms.contracts.view']);
+        $approveRes = $this->withHeaders([
+            'Authorization' => 'Bearer valid-token',
+            'Accept' => 'application/json',
+        ])->patchJson("/api/contract-amendments/AMD-{$amendment->amendment_id}/status", [
+            'status' => 'Approved',
+        ]);
+
+        $approveRes->assertStatus(422)
+            ->assertJsonPath('message', 'Cannot approve an amendment because this contract is already signed and locked.');
+
+        // Manager can still cleanly reject the stale pending amendment
+        $rejectRes = $this->withHeaders([
+            'Authorization' => 'Bearer valid-token',
+            'Accept' => 'application/json',
+        ])->patchJson("/api/contract-amendments/AMD-{$amendment->amendment_id}/status", [
+            'status' => 'Rejected',
+            'rejection_reason' => 'Contract is already signed.',
+        ]);
+
+        $rejectRes->assertOk();
     }
 }
