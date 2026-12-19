@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { Sparkles, UploadCloud, X, Loader2, AlertCircle } from 'lucide-vue-next'
+import { onMounted, onUnmounted, ref } from 'vue'
+import { Sparkles, UploadCloud, Loader2, AlertCircle } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { useDocumentUpload } from '@/composables/useDocumentUpload'
 import type { UploadedDoc } from '@/types/contract'
@@ -27,6 +27,20 @@ function close() {
   uploadError.value = ''
   emit('update:open', false)
 }
+
+function handleKeydown(e: KeyboardEvent) {
+  if (props.open && e.key === 'Escape') {
+    close()
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', handleKeydown)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', handleKeydown)
+})
 
 async function onFileChange(e: Event) {
   const file = (e.target as HTMLInputElement).files?.[0]
@@ -81,21 +95,11 @@ async function onFileChange(e: Event) {
     >
       <div class="w-full max-w-lg rounded-xl border border-black/10 bg-white shadow-xl overflow-hidden">
         <!-- Header -->
-        <div class="flex items-start justify-between gap-4 border-b border-black/8 px-6 py-4">
-          <div>
-            <h2 class="text-base font-semibold text-slate-900">Edit Unsigned PDF</h2>
-            <p class="mt-0.5 text-xs text-slate-500 font-montserrat">
-              <strong class="text-slate-700">{{ documentName }}</strong> was uploaded as an external PDF and does not have editable source text saved.
-            </p>
-          </div>
-          <button
-            type="button"
-            @click="close"
-            :disabled="uploading"
-            class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition disabled:opacity-40"
-          >
-            <X class="w-4 h-4" />
-          </button>
+        <div class="border-b border-black/8 px-6 py-4">
+          <h2 class="text-base font-semibold text-slate-900">Edit Unsigned PDF</h2>
+          <p class="mt-0.5 text-xs text-slate-500 font-montserrat">
+            <strong class="text-slate-700">{{ documentName }}</strong> was uploaded as an external PDF and does not have editable source text saved.
+          </p>
         </div>
 
         <!-- Options -->
