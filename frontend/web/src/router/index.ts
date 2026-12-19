@@ -133,6 +133,12 @@ const routes: Array<RouteRecordRaw> = [
         meta: { requiresPermission: 'cms.ai.vendor_suggestions' },
       },
       {
+        path: 'vendor-suggestions/saved',
+        name: 'admin-vendor-suggestions-saved',
+        component: () => import('@/views/admin/VendorSuggestions/SavedSuggestionsView.vue'),
+        meta: { requiresPermission: 'cms.ai.vendor_suggestions' },
+      },
+      {
         path: 'partners/:code/edit',
         name: 'admin-partners-edit',
         component: () => import('@/views/admin/Partners/EditPartnerPage.vue'),
@@ -308,6 +314,12 @@ const routes: Array<RouteRecordRaw> = [
         component: () => import('@/views/admin/VendorSuggestions/ReviewSuggestions.vue'),
         meta: { requiresPermission: 'cms.ai.vendor_suggestions' },
       },
+      {
+        path: 'vendor-suggestions/saved',
+        name: 'manager-vendor-suggestions-saved',
+        component: () => import('@/views/admin/VendorSuggestions/SavedSuggestionsView.vue'),
+        meta: { requiresPermission: 'cms.ai.vendor_suggestions' },
+      },
     ],
   },
 
@@ -445,6 +457,12 @@ const routes: Array<RouteRecordRaw> = [
         path: 'vendor-suggestions/review',
         name: 'sales-vendor-suggestions-review',
         component: () => import('@/views/admin/VendorSuggestions/ReviewSuggestions.vue'),
+        meta: { requiresPermission: 'cms.ai.vendor_suggestions' },
+      },
+      {
+        path: 'vendor-suggestions/saved',
+        name: 'sales-vendor-suggestions-saved',
+        component: () => import('@/views/admin/VendorSuggestions/SavedSuggestionsView.vue'),
         meta: { requiresPermission: 'cms.ai.vendor_suggestions' },
       },
     ],
