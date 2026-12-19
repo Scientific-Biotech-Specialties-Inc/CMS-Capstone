@@ -1,21 +1,40 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, shallowRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, FileSignature, AlertCircle } from 'lucide-vue-next'
+import { ArrowLeft, FileSignature, AlertCircle, ShieldAlert } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
 import { useApiCache } from '@/composables/useApiCache'
+import { useAntiScreenshot } from '@/composables/useAntiScreenshot'
 import { ExecutionSubmitError, useContractExecution } from '@/composables/useContractExecution'
 import { signDraftPdf, type SignaturePlacement } from '../ContractDetail/signDraftPdf'
 import SignerDetailsPanel from './SignerDetailsPanel.vue'
 import PdfSignatureWorkspace from './PdfSignatureWorkspace.vue'
+import AntiScreenshotOverlay from './AntiScreenshotOverlay.vue'
 
 const route = useRoute()
 const router = useRouter()
-const { success, error: toastError } = useToast()
+const { success, warning, error: toastError } = useToast()
 const { state: authState, fullName, role: authRole } = useAuth()
 const { state: cacheState, fetchContracts, invalidateContracts, invalidateRequests } = useApiCache()
+
+const {
+  isShieldActive,
+  shieldReason,
+  watermarkTimestamp,
+  dismissShield,
+  handleContextMenu,
+  handleDragStart,
+} = useAntiScreenshot({
+  onBlockedAttempt: (reason) => {
+    if (reason === 'contextmenu') {
+      warning('Action Restricted', 'Right-click is disabled during the e-signature process.')
+    } else {
+      warning('Screenshots Disabled', 'Screen capture and printing are restricted during the e-signature process.')
+    }
+  },
+})
 
 const contractId = route.params.id as string
 const portal = computed(() => {
@@ -206,14 +225,33 @@ async function handleSubmit() {
 </script>
 
 <template>
-  <div class="mx-auto flex max-w-7xl flex-col gap-4 p-4 font-poppins sm:px-8 lg:h-full">
+  <AntiScreenshotOverlay
+    :is-shield-active="isShieldActive"
+    :shield-reason="shieldReason"
+    :signer-name="signerName"
+    :signer-email="signerEmail"
+    :contract-code="contract?.contractCode ?? contractId"
+    :timestamp="watermarkTimestamp"
+    @resume="dismissShield"
+  />
+
+  <div
+    class="anti-screenshot-protected mx-auto flex max-w-7xl flex-col gap-4 p-4 font-poppins select-none sm:px-8 lg:h-full transition-[filter] duration-150"
+    :class="{ 'blur-xl pointer-events-none': isShieldActive }"
+    @contextmenu="handleContextMenu"
+    @dragstart="handleDragStart"
+  >
     <div class="flex shrink-0 flex-col justify-between gap-4 border-b border-black/5 pb-4 sm:flex-row sm:items-center">
-      <div class="min-w-0">
+      <div class="min-w-0 space-y-1">
         <div class="flex items-center gap-2">
           <span class="shrink-0 rounded-lg bg-brand-navy/10 p-2 text-brand-navy"><FileSignature class="size-4" /></span>
           <h1 class="min-w-0 break-words text-xl font-bold text-slate-800 sm:text-2xl">
             Sign Contract: {{ contract?.businessPartner ?? `Contract #${contractId}` }}
           </h1>
+        </div>
+        <div class="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-[#FFFBEB] px-3 py-0.5 text-[11px] font-semibold text-amber-700">
+          <ShieldAlert class="size-3.5 shrink-0" />
+          Protected Signing Session · Screenshots &amp; Printing Disabled
         </div>
       </div>
       <Button variant="outline" size="sm" class="shrink-0 self-start sm:self-auto" :disabled="submitting" @click="router.push(backUrl)">
