@@ -545,6 +545,11 @@ router.beforeEach(async (to: RouteLocationNormalized) => {
   // tagging a nav_group on them in auth-module — no CMS code change needed.
   const allowedNavGroups = ['admin', 'manager', 'staff']
 
+  // Ensure permissions & navGroup are hydrated on hard refresh before checking role isolation.
+  if (requiresAuth && isAuthenticated.value && !navGroup.value) {
+    await ensurePermissionsLoaded()
+  }
+
   // If the user's role has no recognized nav_group, block them entirely
   if (!allowedNavGroups.includes(navGroup.value || '')) {
     return { name: 'not-found' }

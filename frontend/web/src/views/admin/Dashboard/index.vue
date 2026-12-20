@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { Coins, LayoutDashboard, Sparkles, TrendingUp } from 'lucide-vue-next'
 import { useAuth } from '@/composables/useAuth'
+import { useUrlStringParam } from '@/composables/useUrlQueryState'
 import { useApiCache } from '@/composables/useApiCache'
 import { onDomainSync } from '@/composables/useRealtimeSync'
 import { useToast } from '@/composables/useToast'
@@ -54,7 +55,7 @@ const canViewAuditLogs = computed(() => ['Admin', 'Super Admin'].includes(role.v
 
 // ── Tabs ─────────────────────────────────────────────────────────────
 type Tab = 'overview' | 'diagnostic' | 'predictive' | 'margins'
-const activeTab = ref<Tab>('overview')
+const activeTab = useUrlStringParam<Tab>('tab', 'overview', ['overview', 'diagnostic', 'predictive', 'margins'])
 const canUseAiInsights = computed(() => hasPermission('cms.ai.risk_assessment'))
 const isCeo = computed(() => (role.value || '').toUpperCase() === 'CEO')
 

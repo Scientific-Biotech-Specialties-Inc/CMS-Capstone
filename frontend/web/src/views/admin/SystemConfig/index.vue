@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { provide, onMounted, ref } from 'vue'
+import { provide, onMounted } from 'vue'
+import { useUrlStringParam } from '@/composables/useUrlQueryState'
 import { Save, Bell, Database, BookOpen } from 'lucide-vue-next'
 import { useToast } from '@/composables/useToast'
 import NotificationsTab   from './NotificationsTab.vue'
@@ -11,7 +12,7 @@ import { useSystemConfig } from '@/composables/useSystemConfig'
 const { success, error: errorToast } = useToast()
 
 const { cfg, loading, saving, fetchConfig, saveConfig } = useSystemConfig()
-const activeTab = ref<'notifications' | 'backups' | 'playbook'>('notifications')
+const activeTab = useUrlStringParam<'notifications' | 'backups' | 'playbook'>('tab', 'notifications', ['notifications', 'backups', 'playbook'])
 
 onMounted(async () => {
   await fetchConfig()

@@ -533,8 +533,10 @@ onMounted(async () => {
       Object.assign(form, saved.form)
       contractDocs.value = [...saved.docs]
     }
-    draft.active = false
   }
+  watch([form, contractDocs], () => {
+    saveDraft(form, contractDocs.value, 'manager')
+  }, { deep: true })
   if (prsLink.businessPartner) form.businessPartner = prsLink.businessPartner
   if (prsLink.sbuNumber) form.sbuNumber = prsLink.sbuNumber
   if (prsLink.description) form.description = prsLink.description
@@ -846,7 +848,7 @@ onClickOutside(suggestionsContainer, () => {
 
       <!-- Footer -->
       <div class="px-6 py-4 flex items-center justify-end gap-3">
-        <Button variant="outline" @click="router.push('/manager/contracts')"
+        <Button variant="outline" @click="clearDraft(); router.push('/manager/contracts')"
           class="h-9 px-5 text-sm border-black/15 text-black/60 hover:text-black">
           Cancel
         </Button>

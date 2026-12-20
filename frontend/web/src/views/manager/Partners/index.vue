@@ -8,6 +8,7 @@ import { useToast } from '@/composables/useToast'
 import { useVendorService } from '@/composables/useVendorService'
 import { useAuth } from '@/composables/useAuth'
 import { usePartners } from '@/composables/usePartners'
+import { useUrlNumberParam, useUrlStringParam } from '@/composables/useUrlQueryState'
 import { onDomainSync } from '@/composables/useRealtimeSync'
 import SortOrderToggle from '@/components/shared/SortOrderToggle.vue'
 import { sortByCreatedAt, type SortDirection } from '@/utils/contractSort'
@@ -48,13 +49,13 @@ onDomainSync(['vendors'], () => {
   void loadData()
 })
 
-const activeTab      = ref<TabKey>('partners')
-const viewMode       = ref<'card' | 'table'>('card')
-const search         = ref('')
-const regionFilter   = ref('All')
-const classFilter    = ref('All')
-const statusFilter   = ref('All')
-const sortDir        = ref<SortDirection>('desc')
+const activeTab      = useUrlStringParam<TabKey>('tab', 'partners', ['partners', 'suppliers'])
+const viewMode       = useUrlStringParam<'card' | 'table'>('view', 'card', ['card', 'table'])
+const search         = useUrlStringParam('q', '')
+const regionFilter   = useUrlStringParam('region', 'All')
+const classFilter    = useUrlStringParam('tier', 'All')
+const statusFilter   = useUrlStringParam('status', 'All')
+const sortDir        = useUrlStringParam<SortDirection>('sort', 'desc', ['asc', 'desc'])
 const regions        = ['All', 'Luzon', 'Visayas', 'Mindanao']
 const classTiers     = ['All', 'Class A', 'Class B', 'Class C']
 const statusOptions  = ['All', 'Active', 'Inactive', 'Suspended'] as const
@@ -77,7 +78,7 @@ const filtered = computed(() => {
   return sortByCreatedAt(list, sortDir.value, p => p.createdAt, p => p.db_id)
 })
 
-const currentPage  = ref(1)
+const currentPage  = useUrlNumberParam('page', 1)
 const itemsPerPage = 15
 watch([search, regionFilter, classFilter, statusFilter, sortDir], () => { currentPage.value = 1 })
 watch(activeTab, () => {

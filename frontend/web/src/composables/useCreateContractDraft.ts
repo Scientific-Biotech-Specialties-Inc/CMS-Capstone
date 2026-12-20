@@ -1,6 +1,8 @@
 import { reactive } from 'vue'
 import type { ContractRegion, EquipmentItem, UploadedDoc } from '@/types/contract'
 
+const DRAFT_STORAGE_KEY = 'cms_create_contract_draft_v1'
+
 function emptyEquipmentRow(): EquipmentItem {
   return { equipmentName: '', brand: '', model: '' }
 }
@@ -64,10 +66,8 @@ export interface Draft {
   replacesDocumentName?: string | null
 }
 
-// Module-level singleton
-const draft = reactive<Draft>({
-  active: false,
-  form: {
+function emptyForm(): DraftForm {
+  return {
     businessPartner: '',
     category: '',
     itemCode: '',
@@ -90,7 +90,26 @@ const draft = reactive<Draft>({
     firstPartySignatoryTitle: '',
     secondPartySignatoryName: '',
     secondPartySignatoryTitle: '',
-  },
+  }
+}
+
+function defaultHeaderFooter(): HeaderFooterConfig {
+  return {
+    headerLeft: 'CONFIDENTIAL CONTRACT AGREEMENT',
+    headerRight: 'SBSI CRMS',
+    footerLeft: 'Authorized Legal Draft',
+    headerHtml: '',
+    footerHtml: '',
+    headerLogoUrl: '',
+    showPageNumber: true,
+  }
+}
+
+// Module-level singleton hydrated from sessionStorage so refreshing
+// Create Contract or Contract Editor retains the user's in-progress inputs.
+const draft = reactive<Draft>({
+  active: false,
+  form: emptyForm(),
   docs: [],
   role: '',
   generatedDoc: null,
@@ -101,16 +120,73 @@ const draft = reactive<Draft>({
   amendmentMode: false,
   replacesDocumentId: null,
   replacesDocumentName: null,
-  headerFooter: {
-    headerLeft: 'CONFIDENTIAL CONTRACT AGREEMENT',
-    headerRight: 'SBSI CRMS',
-    footerLeft: 'Authorized Legal Draft',
-    headerHtml: '',
-    footerHtml: '',
-    headerLogoUrl: '',
-    showPageNumber: true,
-  }
+  headerFooter: defaultHeaderFooter(),
 })
+
+function persistToSession() {
+  try {
+    if (!draft.active) {
+      sessionStorage.removeItem(DRAFT_STORAGE_KEY)
+      return
+    }
+    // Strip non-serializable File blobs and ephemeral blob: URLs; keep already-uploaded doc metadata.
+    const serializableDocs = draft.docs
+      .filter(d => d.id && d.uploadStatus !== 'error')
+      .map(d => ({
+        id: d.id,
+        name: d.name,
+        size: d.size,
+        type: d.type,
+        uploadStatus: d.uploadStatus === 'uploading' || d.uploadStatus === 'scanning' ? 'success' : d.uploadStatus,
+        previewUrl: d.previewUrl?.startsWith('blob:') ? '' : (d.previewUrl || ''),
+        category: d.category,
+        isCurrentDraft: d.isCurrentDraft,
+      }))
+    sessionStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({
+      active: draft.active,
+      form: draft.form,
+      docs: serializableDocs,
+      role: draft.role,
+      generatedDoc: draft.generatedDoc,
+      headerFooter: draft.headerFooter,
+      targetContractId: draft.targetContractId,
+      targetContractDbId: draft.targetContractDbId,
+      returnPath: draft.returnPath,
+      returnEditMode: draft.returnEditMode,
+      amendmentMode: draft.amendmentMode,
+      replacesDocumentId: draft.replacesDocumentId,
+      replacesDocumentName: draft.replacesDocumentName,
+    }))
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function hydrateFromSession() {
+  try {
+    const raw = sessionStorage.getItem(DRAFT_STORAGE_KEY)
+    if (!raw) return
+    const saved = JSON.parse(raw)
+    if (!saved || !saved.active) return
+    draft.form = { ...emptyForm(), ...(saved.form || {}) }
+    draft.docs = Array.isArray(saved.docs) ? saved.docs : []
+    draft.role = saved.role || ''
+    draft.generatedDoc = saved.generatedDoc ?? null
+    draft.headerFooter = saved.headerFooter ? { ...defaultHeaderFooter(), ...saved.headerFooter } : defaultHeaderFooter()
+    draft.targetContractId = saved.targetContractId
+    draft.targetContractDbId = saved.targetContractDbId
+    draft.returnPath = saved.returnPath
+    draft.returnEditMode = Boolean(saved.returnEditMode)
+    draft.amendmentMode = Boolean(saved.amendmentMode)
+    draft.replacesDocumentId = saved.replacesDocumentId ?? null
+    draft.replacesDocumentName = saved.replacesDocumentName ?? null
+    draft.active = true
+  } catch {
+    // Ignore corrupted cache
+  }
+}
+
+hydrateFromSession()
 
 export interface SaveDraftTarget {
   targetContractId?: string
@@ -138,9 +214,11 @@ export function useCreateContractDraft() {
     draft.replacesDocumentId = target?.replacesDocumentId ?? null
     draft.replacesDocumentName = target?.replacesDocumentName ?? null
     draft.active = true
+    persistToSession()
   }
 
   function restoreDraft() {
+    if (!draft.active) hydrateFromSession()
     if (!draft.active) return null
     const clonedItems = draft.form.equipmentItems && draft.form.equipmentItems.length > 0
       ? draft.form.equipmentItems.map(item => ({ ...item }))
@@ -150,6 +228,7 @@ export function useCreateContractDraft() {
 
   function setGeneratedDoc(doc: GeneratedDocument | null) {
     draft.generatedDoc = doc
+    persistToSession()
   }
 
   function attachDoc(doc: UploadedDoc) {
@@ -160,6 +239,7 @@ export function useCreateContractDraft() {
       draft.docs.push(doc)
     }
     draft.active = true
+    persistToSession()
   }
 
   function clearDraft() {
@@ -174,13 +254,12 @@ export function useCreateContractDraft() {
     draft.amendmentMode = false
     draft.replacesDocumentId = null
     draft.replacesDocumentName = null
-    Object.keys(draft.form).forEach(k => {
-      if (k === 'equipmentItems') {
-        draft.form.equipmentItems = [emptyEquipmentRow()]
-      } else {
-        (draft.form as any)[k] = ''
-      }
-    })
+    draft.form = emptyForm()
+    try {
+      sessionStorage.removeItem(DRAFT_STORAGE_KEY)
+    } catch {
+      // Ignore storage errors
+    }
   }
 
   return { draft, saveDraft, restoreDraft, setGeneratedDoc, attachDoc, clearDraft }

@@ -5,6 +5,7 @@ import { Plus } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
+import { useUrlNumberParam, useUrlStringParam } from '@/composables/useUrlQueryState'
 import SalesRequestsTable      from './SalesRequestsTable.vue'
 import StatDeltaPill           from '@/components/shared/StatDeltaPill.vue'
 import { requestContractRouteId } from '@/types/contractRequest'
@@ -41,10 +42,10 @@ onDomainSync(['contracts', 'approvals'], () => {
 
 const followedUpIds = ref<string[]>([])
 
-const activeFilter = ref<RequestFilterTab>('all')
-const sortDir      = ref<SortDirection>('desc')
-const searchQuery  = ref('')
-const currentPage  = ref(1)
+const activeFilter = useUrlStringParam<RequestFilterTab>('tab', 'all')
+const sortDir      = useUrlStringParam<SortDirection>('sort', 'desc', ['asc', 'desc'])
+const searchQuery  = useUrlStringParam('q', '')
+const currentPage  = useUrlNumberParam('page', 1)
 const itemsPerPage = 15
 
 const statCards = computed(() => ({

@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { Loader2, XCircle } from 'lucide-vue-next'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
+import { useUrlNumberParam, useUrlStringParam } from '@/composables/useUrlQueryState'
 import RequestsTable      from './RequestsTable.vue'
 import { requestContractRouteId } from '@/types/contractRequest'
 import type { ContractRequest, RequestFilterTab } from '@/types/contractRequest'
@@ -68,10 +69,10 @@ onDomainSync(['contracts', 'approvals'], () => {
   void fetchRequestsCached(undefined, true, true).catch(() => {})
 })
 
-const activeFilter = ref<RequestFilterTab>('all')
-const sortDir      = ref<SortDirection>('desc')
-const searchQuery  = ref('')
-const currentPage  = ref(1)
+const activeFilter = useUrlStringParam<RequestFilterTab>('tab', 'all')
+const sortDir      = useUrlStringParam<SortDirection>('sort', 'desc', ['asc', 'desc'])
+const searchQuery  = useUrlStringParam('q', '')
+const currentPage  = useUrlNumberParam('page', 1)
 const itemsPerPage = 15
 
 const statCards = computed(() => ({
