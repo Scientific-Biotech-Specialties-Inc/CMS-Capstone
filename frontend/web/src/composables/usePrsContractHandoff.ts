@@ -151,6 +151,49 @@ export function findFirstEmptyEquipmentRowIndex(items: readonly EquipmentFormRow
   return items.findIndex(item => isEquipmentRowEmpty(item))
 }
 
+export function findMatchingProductRowIndex(
+  items: readonly EquipmentFormRow[],
+  product: CatalogProduct
+): number {
+  const targetCode = String(product.productCode || '').trim().toLowerCase()
+  const targetName = String(product.productName || '').trim().toLowerCase()
+
+  return items.findIndex(item => {
+    if (item.productId && item.productId === product.productId) return true
+    const itemCode = String(item.itemCode || '').trim().toLowerCase()
+    if (targetCode && itemCode && itemCode === targetCode) return true
+    const equipName = String(item.equipmentName || '').trim().toLowerCase()
+    if (targetName && equipName && equipName === targetName) return true
+    return false
+  })
+}
+
+export function isRowMissingPrsDetails(item: EquipmentFormRow): boolean {
+  return !item.fromPrs
+    || !item.productId
+    || !String(item.itemCode || '').trim()
+    || !String(item.description || '').trim()
+    || !String(item.sbuNumber || '').trim()
+}
+
+export function hydrateEquipmentRowWithProduct(
+  form: ProductPlacementTargetForm,
+  rowIndex: number,
+  product: CatalogProduct
+): void {
+  const existing = form.equipmentItems[rowIndex] ?? createEmptyEquipmentRow()
+  const nextItems = [...form.equipmentItems]
+  nextItems[rowIndex] = catalogProductToEquipmentItem(product, existing)
+  form.equipmentItems = nextItems
+  if (rowIndex === 0) {
+    form.productId = product.productId
+    form.itemCode = product.productCode
+    form.sbuNumber = product.sbuNumber
+    form.description = product.description || product.productName
+    if (product.serialNumber) form.serialNo = product.serialNumber
+  }
+}
+
 export function catalogProductToEquipmentItem(
   p: CatalogProduct,
   fallback: EquipmentFormRow = createEmptyEquipmentRow()

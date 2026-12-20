@@ -10,7 +10,10 @@ import {
   createEmptyEquipmentRow,
   createEquipmentTouchedRow,
   findFirstEmptyEquipmentRowIndex,
+  findMatchingProductRowIndex,
+  hydrateEquipmentRowWithProduct,
   isEquipmentItemRowValid,
+  isRowMissingPrsDetails,
   readPrsContractLink,
   serializeEquipmentItemsForApi,
   usePrsContractHandoff,
@@ -600,13 +603,20 @@ function selectSuggestion(name: string) {
 }
 
 const pendingCatalogProduct = ref<CatalogProduct | null>(null)
+const pendingDuplicateRowIndex = ref(-1)
 const showProductPlacementDialog = ref(false)
 
 function handleProductSelect(p: CatalogProduct) {
+  const matchIdx = findMatchingProductRowIndex(form.equipmentItems, p)
+  if (matchIdx >= 0 && isRowMissingPrsDetails(form.equipmentItems[matchIdx]!)) {
+    hydrateEquipmentRowWithProduct(form, matchIdx, p)
+    return
+  }
   if (findFirstEmptyEquipmentRowIndex(form.equipmentItems) >= 0) {
     applyCatalogProductToForm(form, p, 'fill-empty')
     return
   }
+  pendingDuplicateRowIndex.value = matchIdx
   pendingCatalogProduct.value = p
   showProductPlacementDialog.value = true
 }
@@ -615,6 +625,7 @@ function handleAddProductAsNewRow() {
   if (!pendingCatalogProduct.value) return
   applyCatalogProductToForm(form, pendingCatalogProduct.value, 'append')
   pendingCatalogProduct.value = null
+  pendingDuplicateRowIndex.value = -1
   showProductPlacementDialog.value = false
 }
 
@@ -622,6 +633,7 @@ function handleReplaceFirstProduct() {
   if (!pendingCatalogProduct.value) return
   applyCatalogProductToForm(form, pendingCatalogProduct.value, 'replace-first')
   pendingCatalogProduct.value = null
+  pendingDuplicateRowIndex.value = -1
   showProductPlacementDialog.value = false
 }
 
@@ -866,8 +878,9 @@ onClickOutside(suggestionsContainer, () => {
     :open="showProductPlacementDialog"
     :product="pendingCatalogProduct"
     :existing-count="form.equipmentItems.length"
+    :duplicate-row-index="pendingDuplicateRowIndex"
     :first-item-label="form.equipmentItems[0]?.equipmentName"
-    @update:open="open => { showProductPlacementDialog = open; if (!open) pendingCatalogProduct = null }"
+    @update:open="open => { showProductPlacementDialog = open; if (!open) { pendingCatalogProduct = null; pendingDuplicateRowIndex = -1 } }"
     @add-row="handleAddProductAsNewRow"
     @replace-first="handleReplaceFirstProduct"
   />
