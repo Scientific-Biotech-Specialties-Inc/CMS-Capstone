@@ -39,14 +39,14 @@ function close() {
 <template>
   <Dialog :open="open" @update:open="emit('update:open', $event)">
     <DialogContent class="sm:max-w-[460px] rounded-2xl border-0 p-6 shadow-2xl font-poppins">
-      <DialogHeader class="items-start text-left space-y-2">
-        <div class="inline-flex size-10 items-center justify-center rounded-xl bg-blue-50 text-brand-navy border border-blue-100">
-          <Package class="size-5" />
+      <DialogHeader class="items-center text-center space-y-2">
+        <div class="mx-auto mb-2 inline-flex size-12 items-center justify-center rounded-2xl bg-blue-50 text-brand-navy border border-blue-100">
+          <Package class="size-6" />
         </div>
-        <DialogTitle class="text-lg font-bold text-slate-800">
+        <DialogTitle class="text-center text-lg font-bold text-slate-800">
           Add Product to Equipment List
         </DialogTitle>
-        <DialogDescription class="text-xs font-montserrat text-slate-500 leading-relaxed">
+        <DialogDescription class="text-center text-xs font-montserrat text-slate-500 leading-relaxed">
           All existing equipment rows already contain details. Choose whether to add
           <strong class="font-semibold text-slate-700">{{ product?.productName }}</strong>
           <span v-if="product?.productCode" class="font-mono text-slate-600"> ({{ product.productCode }})</span>

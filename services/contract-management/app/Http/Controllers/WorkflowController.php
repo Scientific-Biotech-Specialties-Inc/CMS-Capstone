@@ -56,7 +56,6 @@ class WorkflowController extends Controller
                 'required',
                 'string',
                 'max:255',
-                Rule::unique('contract_categories', 'category_name')->where('is_active', 1),
             ],
         ])->validate();
 
@@ -65,7 +64,7 @@ class WorkflowController extends Controller
             (int) $request->get('auth_id'),
             (string) $request->get('auth_role', '')
         );
-        app(RealtimeEventPublisher::class)->publish('workflows', 'contract_type_created', $created->category_id ?? null, null, (int) $request->get('auth_id'));
+        app(RealtimeEventPublisher::class)->publish('workflows', 'contract_type_created', $created['contract_type_id'] ?? null, null, (int) $request->get('auth_id'));
 
         return response()->json(['data' => $created], 201);
     }
@@ -89,6 +88,7 @@ class WorkflowController extends Controller
      */
     public function destroyContractType(Request $request, int $id)
     {
+        $this->hydrateJsonBodyIfEmpty($request);
         $validated = $request->validate([
             'reason' => ['required', 'string', 'min:5', 'max:500'],
         ]);
@@ -103,6 +103,27 @@ class WorkflowController extends Controller
         app(RealtimeEventPublisher::class)->publish('workflows', 'contract_type_deleted', $id, null, (int) $request->get('auth_id'));
 
         return response()->json($result);
+    }
+
+    /**
+     * POST /workflows/contract-types/{id}/reactivate — restore a deactivated
+     * contract type so it appears in dropdowns again.
+     */
+    public function reactivateContractType(Request $request, int $id)
+    {
+        $actorId = (int) $request->get('auth_id');
+        $result = $this->workflowService->reactivateContractType(
+            $id,
+            $actorId,
+            (string) $request->get('auth_role', '')
+        );
+
+        app(RealtimeEventPublisher::class)->publish('workflows', 'contract_type_reactivated', $id, null, $actorId);
+
+        return response()->json([
+            'data'    => $result,
+            'message' => 'Contract type reactivated and restored to dropdowns.',
+        ]);
     }
 
     /**
@@ -206,7 +227,16 @@ class WorkflowController extends Controller
      */
     public function update(Request $request, $id)
     {
-        $validated = $this->validatePayload($request, true);
+        $existing = $this->workflowService->getWorkflow((int) $id);
+        $hasContracts = Contract::where('category_id', (int) $request->input('contract_type_id', $existing->contract_type_id))->exists();
+        $hasActive = \App\Models\Workflow::where('contract_type_id', $existing->contract_type_id)
+            ->where('status', 'active')
+            ->whereNull('superseded_at')
+            ->exists();
+        $isUnusedDraftOnCleanType = $existing->status === 'draft' && !$hasContracts && !$hasActive && !$existing->instances()->exists();
+        $requiresRemark = !$isUnusedDraftOnCleanType || $request->input('status') === 'active';
+
+        $validated = $this->validatePayload($request, $requiresRemark);
 
         $token = (string) ($request->bearerToken() ?: $request->cookie('access_token', ''));
         $sessionId = $request->header('X-Session-ID') ?: $request->cookie('session_id');
@@ -240,23 +270,81 @@ class WorkflowController extends Controller
     }
 
     /**
-     * POST /workflows/{id}/duplicate — one-time duplication onto a
-     * different contract type, as a new draft (decision #10).
+     * POST /workflows/{id}/deactivate — archive the contract type (hide from
+     * dropdowns) and fall ongoing contracts back to default Manager approval.
+     */
+    public function deactivate(Request $request, $id)
+    {
+        $validated = $request->validate([
+            'reason'          => ['required', 'string', 'min:5', 'max:500'],
+            'edit_auth_token' => ['nullable', 'string', 'max:120'],
+            'password'        => ['nullable', 'string'],
+        ]);
+
+        $workflow = $this->workflowService->getWorkflow((int) $id);
+        $token = (string) ($request->bearerToken() ?: $request->cookie('access_token', ''));
+        $sessionId = $request->header('X-Session-ID') ?: $request->cookie('session_id');
+        $actorId = (int) $request->get('auth_id');
+        $actorRole = (string) $request->get('auth_role', '');
+
+        $this->assertEditAuthorizedIfContractsExist(
+            $request,
+            $actorId,
+            (int) $workflow->contract_type_id,
+            true,
+            $token,
+            $sessionId
+        );
+
+        $result = $this->workflowService->deactivateWorkflow(
+            (int) $id,
+            $actorId,
+            trim($validated['reason']),
+            $actorRole
+        );
+
+        app(RealtimeEventPublisher::class)->publish('workflows', 'deactivated', (int) $id, null, $actorId);
+        if ($result['fallback_contracts_count'] > 0) {
+            app(RealtimeEventPublisher::class)->publish('contracts', 'workflow_deactivated_fallback', null, null, $actorId);
+        }
+
+        return response()->json([
+            'data' => $this->formatWorkflow($result['workflow']),
+            'meta' => [
+                'contract_type_id'         => $result['contract_type_id'],
+                'contract_type_archived'   => true,
+                'fallback_contracts_count' => $result['fallback_contracts_count'],
+            ],
+            'message' => 'Workflow deactivated and contract type archived.',
+        ]);
+    }
+
+    /**
+     * POST /workflows/{id}/duplicate — use an existing workflow as a template
+     * to create a new draft workflow on a brand-new contract type (or an
+     * existing target_contract_type_id for backward compatibility).
      */
     public function duplicate(Request $request, $id)
     {
         $request->validate([
-            'target_contract_type_id' => 'required|integer|exists:contract_categories,category_id',
-            'name' => 'required|string|max:255',
+            'new_contract_type_name'  => 'required_without:target_contract_type_id|nullable|string|max:255',
+            'target_contract_type_id' => 'required_without:new_contract_type_name|nullable|integer|exists:contract_categories,category_id',
+            'name'                    => 'required|string|max:255',
         ]);
 
         $actorId = (int) $request->get('auth_id');
+        $actorRole = (string) $request->get('auth_role', '');
+        $newTypeName = $request->filled('new_contract_type_name')
+            ? trim((string) $request->input('new_contract_type_name'))
+            : null;
 
         $workflow = $this->workflowService->duplicateWorkflow(
             (int) $id,
-            (int) $request->input('target_contract_type_id'),
-            $request->input('name'),
-            $actorId
+            $request->filled('target_contract_type_id') ? (int) $request->input('target_contract_type_id') : null,
+            trim((string) $request->input('name')),
+            $actorId,
+            $newTypeName,
+            $actorRole
         );
 
         app(RealtimeEventPublisher::class)->publish('workflows', 'duplicated', $workflow->id, null, $actorId);
@@ -265,11 +353,12 @@ class WorkflowController extends Controller
     }
 
     /**
-     * DELETE /workflows/{id} — only allowed if no contract has ever run
-     * through it (no approval_instances reference it).
+     * DELETE /workflows/{id} — hard-deletes unused workflows, or archives
+     * historically-run drafts out of the Drafts list.
      */
     public function destroy(Request $request, $id)
     {
+        $this->hydrateJsonBodyIfEmpty($request);
         $validated = $request->validate([
             'reason' => ['required', 'string', 'min:5', 'max:500'],
         ]);
@@ -284,6 +373,26 @@ class WorkflowController extends Controller
         app(RealtimeEventPublisher::class)->publish('workflows', 'deleted', $id, null, (int) $request->get('auth_id'));
 
         return response()->json(['message' => 'Workflow deleted successfully.']);
+    }
+
+    /**
+     * PHP's built-in server / certain proxies do not always parse JSON bodies on
+     * HTTP DELETE requests; fall back to php://input and query string safely.
+     */
+    private function hydrateJsonBodyIfEmpty(Request $request): void
+    {
+        if (!$request->filled('reason')) {
+            $raw = file_get_contents('php://input');
+            if ($raw) {
+                $decoded = json_decode($raw, true);
+                if (is_array($decoded)) {
+                    $request->merge($decoded);
+                }
+            }
+        }
+        if (!$request->filled('reason') && $request->query('reason')) {
+            $request->merge(['reason' => (string) $request->query('reason')]);
+        }
     }
 
     private function validatePayload(Request $request, bool $requiresRemark): array

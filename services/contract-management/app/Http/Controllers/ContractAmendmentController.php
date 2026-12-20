@@ -219,13 +219,13 @@ class ContractAmendmentController extends Controller
 
         $validator = Validator::make($normalized, [
             'contract_id'     => 'required|integer|exists:contracts,contract_id',
-            'bp_name'         => 'required|string|max:255',
-            'category'        => 'required|string|max:255',
-            'item_code'       => 'required|string|max:255',
-            'description'     => 'required|string',
-            'serial_number'   => 'required|string|max:255',
-            'sbu_number'      => 'required|string|max:255',
-            'region'          => 'required|string|in:Luzon,Visayas,Mindanao',
+            'bp_name'         => 'nullable|string|max:255',
+            'category'        => 'nullable|string|max:255',
+            'item_code'       => 'nullable|string|max:255',
+            'description'     => 'nullable|string',
+            'serial_number'   => 'nullable|string|max:255',
+            'sbu_number'      => 'nullable|string|max:255',
+            'region'          => 'nullable|string|in:Luzon,Visayas,Mindanao',
             'start_date'      => 'required|date',
             'end_date'        => 'required|date|after:start_date',
             'reason'          => 'required|string',
@@ -240,7 +240,7 @@ class ContractAmendmentController extends Controller
         $userId = $request->get('auth_id');
         $role   = $request->get('auth_role');
 
-        $targetContract = Contract::with(['workflowStatus', 'documents'])->findOrFail($incoming['contract_id']);
+        $targetContract = Contract::with(['workflowStatus', 'documents', 'category', 'region'])->findOrFail($incoming['contract_id']);
         if (in_array($role, ['Sales', 'Employee'], true) && (int) $targetContract->created_by !== (int) $userId) {
             return response()->json(['message' => 'Forbidden.'], 403);
         }
@@ -302,16 +302,25 @@ class ContractAmendmentController extends Controller
         $isManagerRole = in_array($role, ['Manager', 'Admin']);
         $initialStatus = $isManagerRole ? 'Approved' : 'Pending';
 
+        // Enforce immutability of contract identity fields: only dates, reason, and documents may be amended
+        $immutableBpName       = $targetContract->bp_name ?: ($incoming['bp_name'] ?? '');
+        $immutableCategory     = $targetContract->category?->category_name ?: ($incoming['category'] ?? '');
+        $immutableItemCode     = $targetContract->item_code ?: ($incoming['item_code'] ?? '');
+        $immutableDescription  = $targetContract->description ?: ($incoming['description'] ?? '');
+        $immutableSerialNumber = $targetContract->serial_number ?: ($incoming['serial_number'] ?? '');
+        $immutableSbuNumber    = $targetContract->sbu_number ?: ($incoming['sbu_number'] ?? '');
+        $immutableRegion       = $targetContract->region?->region_name ?: ($incoming['region'] ?? '');
+
         $amd = ContractAmendment::create([
             'contract_id'      => $incoming['contract_id'],
-            'bp_name'          => $incoming['bp_name'],
-            'category'         => $incoming['category'],
-            'item_code'        => $incoming['item_code'],
+            'bp_name'          => $immutableBpName,
+            'category'         => $immutableCategory,
+            'item_code'        => $immutableItemCode,
             'product_snapshot' => $targetContract->product_snapshot,
-            'description'      => $incoming['description'],
-            'serial_number'    => $incoming['serial_number'],
-            'sbu_number'       => $incoming['sbu_number'],
-            'region'           => $incoming['region'],
+            'description'      => $immutableDescription,
+            'serial_number'    => $immutableSerialNumber,
+            'sbu_number'       => $immutableSbuNumber,
+            'region'           => $immutableRegion,
             'start_date'       => $incoming['start_date'],
             'end_date'         => $incoming['end_date'],
             'reason'           => $incoming['reason'],
@@ -412,8 +421,8 @@ class ContractAmendmentController extends Controller
         if (!$isManagerRole) {
             try {
                 $contractId = (int) $amd->contract_id;
-                $contractName = trim("{$amd->bp_name} ({$amd->item_code})");
-                $notifMsg   = "{$creatorName} submitted an amendment request for {$contractName}.";
+                $contractLabel = \App\Services\NotificationService::contractLabel(Contract::find($contractId), $contractId);
+                $notifMsg   = "{$creatorName} submitted an amendment request for {$contractLabel}.";
                 $this->notificationService->push($contractId, 'amendment_submitted', $notifMsg, 'Manager,Admin');
             } catch (\Exception $e) {
                 \Illuminate\Support\Facades\Log::error('Amendment submitted notification failed: ' . $e->getMessage());
@@ -616,8 +625,8 @@ class ContractAmendmentController extends Controller
             // Notify the amendment creator that their request was approved
             try {
                 $contractId = (int) $amd->contract_id;
-                $contractName = trim("{$amd->bp_name} ({$amd->item_code})");
-                $notifMsg   = "Your amendment request for {$contractName} has been Approved by {$managerName}.";
+                $contractLabel = \App\Services\NotificationService::contractLabel($contract);
+                $notifMsg   = "Your amendment request for {$contractLabel} has been Approved by {$managerName}.";
                 $this->notificationService->push($contractId, 'amendment_approved', $notifMsg, 'Sales,Employee,Manager,Admin', (int) $amd->created_by);
             } catch (\Exception $e) {
                 \Illuminate\Support\Facades\Log::error('Amendment approved notification failed: ' . $e->getMessage());
@@ -644,8 +653,8 @@ class ContractAmendmentController extends Controller
             // Notify the amendment creator that their request was rejected
             try {
                 $contractId = (int) $amd->contract_id;
-                $contractName = trim("{$amd->bp_name} ({$amd->item_code})");
-                $notifMsg   = "Your amendment request for {$contractName} has been Rejected by {$managerName}.";
+                $contractLabel = \App\Services\NotificationService::contractLabel(Contract::find($contractId), $contractId);
+                $notifMsg   = "Your amendment request for {$contractLabel} has been Rejected by {$managerName}.";
                 $this->notificationService->push($contractId, 'amendment_rejected', $notifMsg, 'Sales,Employee,Manager,Admin', (int) $amd->created_by);
             } catch (\Exception $e) {
                 \Illuminate\Support\Facades\Log::error('Amendment rejected notification failed: ' . $e->getMessage());

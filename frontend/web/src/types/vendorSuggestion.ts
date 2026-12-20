@@ -45,3 +45,20 @@ export interface VendorSuggestionReviewForm {
   tinNumber:    string
   bpCode:       string
 }
+
+export interface SavedSuggestedVendor {
+  candidateId:   number
+  vendorId?:     number
+  vendorType:    'supplier' | 'partner'
+  name:          string
+  industry:      string
+  region:        string
+  classTier?:    PartnerClassTier
+  contactPerson: string
+  email:         string
+  phone:         string
+  address:       string
+  tinNumber?:    string
+  bpCode?:       string
+  savedAt:       string
+}

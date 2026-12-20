@@ -632,7 +632,8 @@ class ContractController extends Controller
             if (empty($userName)) {
                 $userName = $authUser['username'] ?? 'A Sales & Marketing Employee';
             }
-            $notifMessage = "{$userName} sent a contract and is requesting to review it.";
+            $contractLabel = \App\Services\NotificationService::contractLabel($contract);
+            $notifMessage = "{$userName} sent {$contractLabel} and is requesting a review.";
 
             try {
                 app(\App\Services\NotificationService::class)->push(
@@ -775,6 +776,17 @@ class ContractController extends Controller
         }
 
         $cat = $this->resolveCategory($incoming['category']);
+        if (!$cat) {
+            // Allow keeping the contract's own existing category even if that
+            // contract type was archived/deactivated after the contract was created.
+            $currentCat = $contract->category;
+            if (
+                $currentCat
+                && mb_strtolower(trim((string) $currentCat->category_name)) === mb_strtolower(trim($incoming['category']))
+            ) {
+                $cat = $currentCat;
+            }
+        }
         if (!$cat) {
             return response()->json([
                 'message' => 'The selected contract category is invalid.',
@@ -1093,10 +1105,11 @@ class ContractController extends Controller
         );
 
         try {
+            $contractLabel = \App\Services\NotificationService::contractLabel($contract);
             app(\App\Services\NotificationService::class)->push(
                 (int) $contract->contract_id,
                 'manager_approval_request',
-                "Draft contract {$contract->bp_name} ({$contract->item_code}) has been submitted for approval.",
+                "Draft contract {$contractLabel} has been submitted for approval.",
                 'Manager,Admin'
             );
         } catch (\Exception $e) {
@@ -1459,7 +1472,8 @@ class ContractController extends Controller
         }
 
         if (in_array($request->approval_status, ['Approved', 'Rejected']) && $contract->created_by) {
-            $message = "Your contract request for {$contract->bp_name} ({$contract->item_code}) has been {$request->approval_status}.";
+            $contractLabel = \App\Services\NotificationService::contractLabel($contract);
+            $message = "Your contract request {$contractLabel} has been {$request->approval_status}.";
             try {
                 app(\App\Services\NotificationService::class)->push(
                     (int) $contract->contract_id,
@@ -1583,15 +1597,16 @@ class ContractController extends Controller
                 ->all();
         }
 
+        $contractLabel = \App\Services\NotificationService::contractLabel($contract);
         if (!empty($targetRoles)) {
             $targetRolesStr = implode(',', $targetRoles);
             $type = 'approval_step_nudge';
-            $message = "Employee {$userName} is requesting approval on Contract {$contract->bp_name} ({$contract->item_code}) — awaiting {$targetRolesStr}.";
+            $message = "Employee {$userName} is requesting approval on {$contractLabel} — awaiting {$targetRolesStr}.";
             $successMessage = 'Responsible role notified successfully.';
         } else {
             $targetRolesStr = 'Manager,Admin';
             $type = 'manager_approval_request';
-            $message = "Employee {$userName} asked for approval on Contract {$contract->bp_name} ({$contract->item_code}).";
+            $message = "Employee {$userName} asked for approval on {$contractLabel}.";
             $successMessage = 'Manager notified successfully.';
         }
 

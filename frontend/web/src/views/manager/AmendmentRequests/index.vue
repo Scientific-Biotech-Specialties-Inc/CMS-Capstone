@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { Search, MoreHorizontal, Loader2, Eye } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/composables/useToast'
+import { useUrlNumberParam, useUrlStringParam } from '@/composables/useUrlQueryState'
 import { useApiCache } from '@/composables/useApiCache'
 import { useAmendmentStore } from '@/composables/useAmendmentStore'
 import { onDomainSync } from '@/composables/useRealtimeSync'
@@ -24,10 +25,10 @@ const { state: cacheState, fetchContracts } = useApiCache()
 const amendmentStore = useAmendmentStore()
 const router = useRouter()
 
-const activeFilter = ref<'all' | 'pending' | 'approved' | 'rejected'>('pending') // Default to pending for managers
-const sortDir      = ref<SortDirection>('desc')
-const searchQuery  = ref('')
-const currentPage  = ref(1)
+const activeFilter = useUrlStringParam<'all' | 'pending' | 'approved' | 'rejected'>('tab', 'pending', ['all', 'pending', 'approved', 'rejected']) // Default to pending for managers
+const sortDir      = useUrlStringParam<SortDirection>('sort', 'desc', ['asc', 'desc'])
+const searchQuery  = useUrlStringParam('q', '')
+const currentPage  = useUrlNumberParam('page', 1)
 const itemsPerPage = 10
 
 const loadingContracts = ref(false)

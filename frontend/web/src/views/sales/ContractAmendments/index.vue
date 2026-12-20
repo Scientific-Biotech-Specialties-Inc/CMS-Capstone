@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, onMounted } from 'vue'
+import { computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { Search, MoreHorizontal, Eye } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { useAmendmentStore } from '@/composables/useAmendmentStore'
+import { useUrlNumberParam, useUrlStringParam } from '@/composables/useUrlQueryState'
 import { onDomainSync } from '@/composables/useRealtimeSync'
 import SortOrderToggle from '@/components/shared/SortOrderToggle.vue'
 import { sortByCreatedAt, type SortDirection } from '@/utils/contractSort'
@@ -20,10 +21,10 @@ import {
 const amendmentStore = useAmendmentStore()
 const router = useRouter()
 
-const activeFilter = ref<'all' | 'pending' | 'approved' | 'rejected'>('all')
-const sortDir      = ref<SortDirection>('desc')
-const searchQuery  = ref('')
-const currentPage  = ref(1)
+const activeFilter = useUrlStringParam<'all' | 'pending' | 'approved' | 'rejected'>('tab', 'all', ['all', 'pending', 'approved', 'rejected'])
+const sortDir      = useUrlStringParam<SortDirection>('sort', 'desc', ['asc', 'desc'])
+const searchQuery  = useUrlStringParam('q', '')
+const currentPage  = useUrlNumberParam('page', 1)
 const itemsPerPage = 10
 
 onMounted(() => {

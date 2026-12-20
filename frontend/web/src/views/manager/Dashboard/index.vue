@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { LayoutDashboard, Sparkles, TrendingUp } from 'lucide-vue-next'
 import { useAuth } from '@/composables/useAuth'
+import { useUrlStringParam } from '@/composables/useUrlQueryState'
 import { useApiCache } from '@/composables/useApiCache'
 import { onDomainSync } from '@/composables/useRealtimeSync'
 import { useToast } from '@/composables/useToast'
@@ -19,7 +20,7 @@ const canUseAiInsights = computed(() => hasPermission('cms.ai.risk_assessment'))
 const canViewPartners = computed(() => hasPermission('cms.partners.view'))
 
 type Tab = 'overview' | 'diagnostic' | 'predictive'
-const activeTab = ref<Tab>('overview')
+const activeTab = useUrlStringParam<Tab>('tab', 'overview', ['overview', 'diagnostic', 'predictive'])
 
 interface PartnerItem {
   id: string

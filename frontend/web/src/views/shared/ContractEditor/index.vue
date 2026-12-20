@@ -365,7 +365,7 @@ async function createPdfBlob(): Promise<Blob> {
 async function handleAttachToContract() {
   const html = getCombinedHtml()
   if (!html.trim()) {
-    toastError('Empty Document', 'Cannot attach an empty document.')
+    toastError('Empty Document', 'Cannot save an empty document.')
     return
   }
 
@@ -422,7 +422,7 @@ async function handleAttachToContract() {
       newDoc.uploadStatus = 'success'
       attachAmendmentDoc(targetContractId, newDoc)
       clearDraft()
-      success('Document Attached to Amendment', 'Your revised document has been added to the amendment draft.')
+      success('Amendment Document Saved', 'Your revised document has been saved to the amendment draft.')
 
       document.body.style.pointerEvents = 'auto'
       document.body.style.overflow = ''
@@ -448,7 +448,7 @@ async function handleAttachToContract() {
       })
       if (!attachRes.ok) {
         const attachData = await attachRes.json().catch(() => ({}))
-        toastError('Attachment Error', attachData.message || 'Could not attach the generated PDF to the contract draft.')
+        toastError('Save Error', attachData.message || 'Could not save the generated PDF to the contract draft.')
         return
       }
       newDoc.uploadStatus = 'success'
@@ -475,7 +475,7 @@ async function handleAttachToContract() {
       })
     }
 
-    success('Contract Attached', 'Document attached to contract draft.')
+    success('Document Saved', 'Contract document has been saved to your draft.')
 
     document.body.style.pointerEvents = 'auto'
     document.body.style.overflow = ''
@@ -483,8 +483,8 @@ async function handleAttachToContract() {
     const backRoute = returnPath || (draft.role ? `/${draft.role}/contracts/create` : '/sales/contracts/create')
     router.push(backRoute)
   } catch (err: any) {
-    console.error('Error attaching contract:', err)
-    toastError('Attachment Error', err?.message || 'Could not attach contract.')
+    console.error('Error saving contract document:', err)
+    toastError('Save Error', err?.message || 'Could not save contract document.')
   } finally {
     isAttaching.value = false
     document.body.style.pointerEvents = 'auto'
@@ -896,7 +896,7 @@ onMounted(() => {
           Print / PDF
         </Button>
 
-        <!-- Attach & Save Contract -->
+        <!-- Save Document -->
         <Button
           size="sm"
           @click="handleAttachToContract"
@@ -906,8 +906,8 @@ onMounted(() => {
           <Loader2 v-if="isAttaching" class="w-3.5 h-3.5 animate-spin" />
           <FileCheck2 v-else class="w-3.5 h-3.5" />
           {{ isAttaching
-            ? (draft.amendmentMode ? 'Saving to Amendment...' : 'Attaching & Saving...')
-            : (draft.amendmentMode ? 'Attach to Amendment' : 'Attach & Save Contract') }}
+            ? (draft.amendmentMode ? 'Saving Amendment Document...' : 'Saving Document...')
+            : (draft.amendmentMode ? 'Save Amendment Document' : 'Save Document') }}
         </Button>
       </div>
     </header>

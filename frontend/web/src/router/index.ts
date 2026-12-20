@@ -133,6 +133,12 @@ const routes: Array<RouteRecordRaw> = [
         meta: { requiresPermission: 'cms.ai.vendor_suggestions' },
       },
       {
+        path: 'vendor-suggestions/saved',
+        name: 'admin-vendor-suggestions-saved',
+        component: () => import('@/views/admin/VendorSuggestions/SavedSuggestionsView.vue'),
+        meta: { requiresPermission: 'cms.ai.vendor_suggestions' },
+      },
+      {
         path: 'partners/:code/edit',
         name: 'admin-partners-edit',
         component: () => import('@/views/admin/Partners/EditPartnerPage.vue'),
@@ -308,6 +314,12 @@ const routes: Array<RouteRecordRaw> = [
         component: () => import('@/views/admin/VendorSuggestions/ReviewSuggestions.vue'),
         meta: { requiresPermission: 'cms.ai.vendor_suggestions' },
       },
+      {
+        path: 'vendor-suggestions/saved',
+        name: 'manager-vendor-suggestions-saved',
+        component: () => import('@/views/admin/VendorSuggestions/SavedSuggestionsView.vue'),
+        meta: { requiresPermission: 'cms.ai.vendor_suggestions' },
+      },
     ],
   },
 
@@ -447,6 +459,12 @@ const routes: Array<RouteRecordRaw> = [
         component: () => import('@/views/admin/VendorSuggestions/ReviewSuggestions.vue'),
         meta: { requiresPermission: 'cms.ai.vendor_suggestions' },
       },
+      {
+        path: 'vendor-suggestions/saved',
+        name: 'sales-vendor-suggestions-saved',
+        component: () => import('@/views/admin/VendorSuggestions/SavedSuggestionsView.vue'),
+        meta: { requiresPermission: 'cms.ai.vendor_suggestions' },
+      },
     ],
   },
 
@@ -526,6 +544,11 @@ router.beforeEach(async (to: RouteLocationNormalized) => {
   // new custom roles (e.g. "Regulatory Officer") become routable just by
   // tagging a nav_group on them in auth-module — no CMS code change needed.
   const allowedNavGroups = ['admin', 'manager', 'staff']
+
+  // Ensure permissions & navGroup are hydrated on hard refresh before checking role isolation.
+  if (requiresAuth && isAuthenticated.value && !navGroup.value) {
+    await ensurePermissionsLoaded()
+  }
 
   // If the user's role has no recognized nav_group, block them entirely
   if (!allowedNavGroups.includes(navGroup.value || '')) {

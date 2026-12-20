@@ -1,20 +1,21 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, watch } from 'vue'
 import { CheckCheck } from 'lucide-vue-next'
 import NotificationList from '@/components/shared/NotificationList.vue'
 import EmailLogTable from './EmailLogTable.vue'
 import { useNotifications } from '@/composables/useNotifications'
 import { useEmailLogs } from '@/composables/useEmailLogs'
 import { useToast } from '@/composables/useToast'
+import { useUrlNumberParam, useUrlStringParam } from '@/composables/useUrlQueryState'
 import type { TabKey } from '@/types/notification'
 
 const { notifications, unreadCount, fetchNotifications, markRead, markAllRead, updateState, deletePermanent, deletePermanentBatch } = useNotifications()
 const { logs, loading: logsLoading, currentPage, lastPage, totalLogs, fetchLogs } = useEmailLogs()
 const { success } = useToast()
 
-const activeTab   = ref<TabKey>('all')
-const searchQuery = ref('')
-const currentNotifPage = ref(1)
+const activeTab        = useUrlStringParam<TabKey>('tab', 'all', ['all', 'system', 'archive', 'favorite', 'email_logs'])
+const searchQuery      = useUrlStringParam('q', '')
+const currentNotifPage = useUrlNumberParam('page', 1)
 const itemsPerPage = 15
 
 const allCount      = computed(() => notifications.value.filter(n => !n.isArchived && n.type !== 'system').length)

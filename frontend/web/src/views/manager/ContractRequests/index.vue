@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { Loader2, XCircle } from 'lucide-vue-next'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
+import { useUrlNumberParam, useUrlStringParam } from '@/composables/useUrlQueryState'
 import RequestsTable      from './RequestsTable.vue'
 import { requestContractRouteId } from '@/types/contractRequest'
 import type { ContractRequest, RequestFilterTab } from '@/types/contractRequest'
@@ -68,10 +69,10 @@ onDomainSync(['contracts', 'approvals'], () => {
   void fetchRequestsCached(undefined, true, true).catch(() => {})
 })
 
-const activeFilter = ref<RequestFilterTab>('all')
-const sortDir      = ref<SortDirection>('desc')
-const searchQuery  = ref('')
-const currentPage  = ref(1)
+const activeFilter = useUrlStringParam<RequestFilterTab>('tab', 'all')
+const sortDir      = useUrlStringParam<SortDirection>('sort', 'desc', ['asc', 'desc'])
+const searchQuery  = useUrlStringParam('q', '')
+const currentPage  = useUrlNumberParam('page', 1)
 const itemsPerPage = 15
 
 const statCards = computed(() => ({
@@ -280,14 +281,12 @@ function closeRejectConfirm() {
   <!-- Reject Confirmation Dialog -->
   <Dialog :open="showRejectConfirm" @update:open="val => { if (!val) closeRejectConfirm() }">
     <DialogContent class="max-w-md p-6 gap-4 font-sans" @pointer-down-outside="closeRejectConfirm">
-      <DialogHeader class="space-y-2">
-        <div class="flex items-center gap-2.5 text-red-600">
-          <div class="w-8 h-8 rounded-full bg-red-100 flex items-center justify-center shrink-0">
-            <XCircle class="w-5 h-5 text-red-600" />
-          </div>
-          <DialogTitle class="text-base font-bold text-black font-poppins">Reject Contract Request</DialogTitle>
+      <DialogHeader class="text-center space-y-2">
+        <div class="mx-auto mb-2 w-12 h-12 rounded-2xl bg-red-50 flex items-center justify-center shrink-0">
+          <XCircle class="w-6 h-6 text-red-600" />
         </div>
-        <DialogDescription class="text-xs text-black/60 leading-relaxed font-montserrat pt-1">
+        <DialogTitle class="text-center text-base font-bold text-black font-poppins">Reject Contract Request</DialogTitle>
+        <DialogDescription class="text-center text-xs text-black/60 leading-relaxed font-montserrat pt-1">
           Are you sure you want to reject this contract request<span v-if="pendingPartnerName"> from <strong class="text-black font-semibold">{{ pendingPartnerName }}</strong></span>?
           Please provide a reason below. The requester will be notified.
         </DialogDescription>

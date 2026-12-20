@@ -33,12 +33,12 @@ function submit() {
 <template>
   <Dialog :open="open" @update:open="val => { if (!val && !sending) emit('update:open', false) }">
     <DialogContent class="max-w-md rounded-2xl p-6">
-      <DialogHeader>
-        <div class="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-[#EEF2FF] text-brand-navy">
-          <Mail class="h-5 w-5" />
+      <DialogHeader class="text-center">
+        <div class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EEF2FF] text-brand-navy">
+          <Mail class="h-6 w-6" />
         </div>
-        <DialogTitle class="text-lg font-bold text-slate-900">{{ nudgeLabel }}</DialogTitle>
-        <DialogDescription class="font-montserrat text-xs text-slate-600 leading-relaxed">
+        <DialogTitle class="text-center text-lg font-bold text-slate-900">{{ nudgeLabel }}</DialogTitle>
+        <DialogDescription class="text-center font-montserrat text-xs text-slate-600 leading-relaxed">
           Send a reminder notification and email to
           <strong class="text-slate-800">{{ targetRoles.length ? targetRoles.join(', ') : 'Manager' }}</strong>.
           You may include a short note below.

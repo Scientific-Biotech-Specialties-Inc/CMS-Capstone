@@ -132,10 +132,10 @@ final class ContractExecutionTest extends TestCase
         ]);
         app()->call([(new NotifyExecutionReviewers($eventId)), 'handle']);
 
-        $number = $this->contract->getKey();
+        $label = \App\Services\NotificationService::contractLabel($this->contract);
         Http::assertSent(fn ($request) => str_ends_with($request->url(), '/internal/push')
             && $request['target_user_id'] === 43
-            && $request['message'] === "Contract Number #{$number} with a submitted signed PDF is waiting for confirmation from Manager or CEO.");
+            && $request['message'] === "{$label} with a submitted signed PDF is waiting for confirmation from Manager or CEO.");
     }
 
     public function test_execution_show_auto_heals_approved_contract_and_links_latest_pdf_draft(): void

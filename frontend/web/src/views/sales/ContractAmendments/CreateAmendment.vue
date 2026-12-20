@@ -8,6 +8,7 @@ import { useAuth } from '@/composables/useAuth'
 import { useApiCache } from '@/composables/useApiCache'
 import { useAmendmentStore } from '@/composables/useAmendmentStore'
 import { useAmendmentDraft } from '@/composables/useAmendmentDraft'
+import { useContractTypes } from '@/composables/useContractTypes'
 import DocumentUpload from '../Contracts/DocumentUpload.vue'
 import ExistingContractDocs from './ExistingContractDocs.vue'
 import { isContractSignedLocked, type ContractRegion, type UploadedDoc } from '@/types/contract'
@@ -122,25 +123,6 @@ const touched = reactive<Record<keyof FormState, boolean>>({
 })
 
 const errors = computed(() => ({
-  businessPartner: touched.businessPartner && !form.businessPartner.trim() ? 'Business partner is required.' : '',
-  category:        touched.category        && !form.category               ? 'Category is required.' : '',
-  itemCode:        touched.itemCode        && !form.itemCode.trim()
-    ? 'Item code is required.'
-    : touched.itemCode && !/^ITM-\d{4}$/.test(form.itemCode.trim())
-    ? 'Item code must start with ITM- followed by 4 digits (e.g., ITM-0041).'
-    : '',
-  description:     touched.description     && !form.description.trim()     ? 'Description is required.' : '',
-  serialNo:        touched.serialNo        && !form.serialNo.trim()
-    ? 'Serial number is required.'
-    : touched.serialNo && !/^SN-\d{4}-\d{4}$/.test(form.serialNo.trim())
-    ? 'Serial number must be in the format SN-YYYY-xxxx (e.g., SN-2024-0041).'
-    : '',
-  sbuNumber:       touched.sbuNumber       && !form.sbuNumber.trim()
-    ? 'SBU number is required.'
-    : touched.sbuNumber && !/^SBU-\d{3}$/.test(form.sbuNumber.trim())
-    ? 'SBU number must start with SBU- followed by 3 digits (e.g., SBU-001).'
-    : '',
-  region:          touched.region          && !form.region                 ? 'Region is required.' : '',
   startDate:       touched.startDate       && !form.startDate              ? 'Start date is required.' : '',
   endDate:         touched.endDate         && !form.endDate
     ? 'End date is required.'
@@ -150,31 +132,28 @@ const errors = computed(() => ({
   reason:          touched.reason          && !form.reason.trim()          ? 'Reason for amendment is required.' : '',
 }))
 
-const categories = [
-  'Service Agreement',
-  'Partnership Agreement',
-  'Supply Contract',
-  'Equipment Lease',
-  'Equipment Maintenance',
-]
+const { contractTypes, fetchContractTypes } = useContractTypes()
+onMounted(() => { void fetchContractTypes() })
+const categories = computed(() => {
+  const current = form.category
+  return current && !contractTypes.value.includes(current)
+    ? [current, ...contractTypes.value]
+    : contractTypes.value
+})
 
 const regions: ContractRegion[] = ['Luzon', 'Visayas', 'Mindanao']
 
 function touchAll() {
-  (Object.keys(touched) as (keyof FormState)[]).forEach(k => { touched[k] = true })
+  touched.startDate = true
+  touched.endDate = true
+  touched.reason = true
 }
 
 function isValid() {
-  return (
-    form.businessPartner.trim() &&
-    form.category &&
-    form.itemCode.trim() && /^ITM-\d{4}$/.test(form.itemCode.trim()) &&
-    form.description.trim() &&
-    form.serialNo.trim() && /^SN-\d{4}-\d{4}$/.test(form.serialNo.trim()) &&
-    form.sbuNumber.trim() && /^SBU-\d{3}$/.test(form.sbuNumber.trim()) &&
-    form.region &&
+  return Boolean(
     form.startDate &&
-    form.endDate && form.endDate > form.startDate &&
+    form.endDate &&
+    form.endDate > form.startDate &&
     form.reason.trim()
   )
 }
@@ -203,13 +182,13 @@ async function confirmSubmit() {
   showConfirm.value = false
   try {
     const payload = {
-      businessPartner: form.businessPartner,
-      category:        form.category,
-      itemCode:        form.itemCode,
-      description:     form.description,
-      serialNo:        form.serialNo,
-      sbuNumber:       form.sbuNumber,
-      region:          form.region as ContractRegion,
+      businessPartner: contract.value.businessPartner,
+      category:        contract.value.category,
+      itemCode:        contract.value.itemCode,
+      description:     contract.value.description,
+      serialNo:        contract.value.serialNo,
+      sbuNumber:       contract.value.sbuNumber || '',
+      region:          contract.value.region as ContractRegion,
       startDate:       isContractSigned.value ? originalStartDate.value : form.startDate,
       endDate:         isContractSigned.value ? originalEndDate.value : form.endDate,
       docs:            [...newDocs.value],
@@ -307,6 +286,15 @@ onMounted(async () => {
       newDocs.value = []
     }
 
+    // Always pin immutable contract identity fields to canonical contract values
+    form.businessPartner = c.businessPartner
+    form.category        = c.category
+    form.itemCode        = c.itemCode
+    form.description     = c.description
+    form.serialNo        = c.serialNo
+    form.sbuNumber       = c.sbuNumber || ''
+    form.region          = c.region
+
     // Re-pin dates to original contract values when signed so stale drafts cannot bypass the lock
     if (isContractSigned.value) {
       form.startDate = originalStartDate.value
@@ -384,111 +372,130 @@ onMounted(async () => {
         </div>
       </div>
 
-      <!-- Section: Contract Info -->
+      <!-- Section: Contract Info (Read-Only) -->
       <div class="px-6 py-5 border-b border-black/6">
-        <h2 class="text-xs font-semibold text-black/40 uppercase tracking-widest mb-4">Contract Details</h2>
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <h2 class="text-xs font-semibold text-black/40 uppercase tracking-widest">Contract Details</h2>
+          <span class="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
+            <Lock class="w-3 h-3 text-slate-400" />
+            Read-only — only dates, reason, and documents can be amended
+          </span>
+        </div>
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
           <!-- Business Partner -->
           <div class="flex flex-col gap-1.5">
-            <label class="text-xs font-semibold text-black/55">Business Partner <span class="text-red-500">*</span></label>
+            <div class="flex items-center justify-between gap-2">
+              <label class="text-xs font-semibold text-black/55">Business Partner</label>
+              <span class="inline-flex items-center gap-1 text-[10px] font-medium text-slate-400">
+                <Lock class="w-3 h-3" /> Locked
+              </span>
+            </div>
             <input
-              v-model="form.businessPartner"
-              @blur="touched.businessPartner = true"
+              :value="form.businessPartner"
               type="text"
-              class="h-9 rounded-lg border px-3 text-sm focus:outline-none focus:ring-2 transition w-full"
-              :class="errors.businessPartner
-                ? 'border-red-400 focus:border-red-400 focus:ring-red-200/50'
-                : 'border-black/12 focus:border-brand-blue focus:ring-brand-blue/15'"
+              disabled
+              readonly
+              aria-readonly="true"
+              class="h-9 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm text-slate-500 cursor-not-allowed w-full"
             />
-            <p v-if="errors.businessPartner" class="text-xs text-red-500">{{ errors.businessPartner }}</p>
           </div>
 
-          <!-- Category -->
+          <!-- Category (Contract Type) -->
           <div class="flex flex-col gap-1.5">
-            <label class="text-xs font-semibold text-black/55">Category <span class="text-red-500">*</span></label>
+            <div class="flex items-center justify-between gap-2">
+              <label class="text-xs font-semibold text-black/55">Contract Type</label>
+              <span class="inline-flex items-center gap-1 text-[10px] font-medium text-slate-400">
+                <Lock class="w-3 h-3" /> Locked
+              </span>
+            </div>
             <select
-              v-model="form.category"
-              @blur="touched.category = true"
-              class="h-9 rounded-lg border px-3 text-sm bg-white focus:outline-none focus:ring-2 transition"
-              :class="[
-                !form.category ? 'text-black/30' : 'text-black',
-                errors.category
-                  ? 'border-red-400 focus:border-red-400 focus:ring-red-200/50'
-                  : 'border-black/12 focus:border-brand-blue focus:ring-brand-blue/15'
-              ]">
+              :value="form.category"
+              disabled
+              aria-readonly="true"
+              class="h-9 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm text-slate-500 cursor-not-allowed"
+            >
               <option value="" disabled>Select category</option>
               <option v-for="c in categories" :key="c" :value="c">{{ c }}</option>
+              <option v-if="form.category && !categories.includes(form.category)" :value="form.category">{{ form.category }}</option>
             </select>
-            <p v-if="errors.category" class="text-xs text-red-500">{{ errors.category }}</p>
           </div>
 
           <!-- SBU Number -->
           <div class="flex flex-col gap-1.5">
-            <label class="text-xs font-semibold text-black/55">SBU Number <span class="text-red-500">*</span></label>
+            <div class="flex items-center justify-between gap-2">
+              <label class="text-xs font-semibold text-black/55">SBU Number</label>
+              <span class="inline-flex items-center gap-1 text-[10px] font-medium text-slate-400">
+                <Lock class="w-3 h-3" /> Locked
+              </span>
+            </div>
             <input
-              v-model="form.sbuNumber"
-              @blur="touched.sbuNumber = true"
+              :value="form.sbuNumber"
               type="text"
-              placeholder="e.g. SBU-001"
-              class="h-9 rounded-lg border px-3 text-sm font-mono focus:outline-none focus:ring-2 transition"
-              :class="errors.sbuNumber
-                ? 'border-red-400 focus:border-red-400 focus:ring-red-200/50'
-                : 'border-black/12 focus:border-brand-blue focus:ring-brand-blue/15'"
+              disabled
+              readonly
+              aria-readonly="true"
+              class="h-9 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-mono text-slate-500 cursor-not-allowed"
             />
-            <p v-if="errors.sbuNumber" class="text-xs text-red-500">{{ errors.sbuNumber }}</p>
           </div>
         </div>
       </div>
 
-      <!-- Section: Item Details -->
+      <!-- Section: Item Details (Read-Only) -->
       <div class="px-6 py-5 border-b border-black/6">
         <h2 class="text-xs font-semibold text-black/40 uppercase tracking-widest mb-4">Item Details</h2>
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
           <!-- Item Code -->
           <div class="flex flex-col gap-1.5">
-            <label class="text-xs font-semibold text-black/55">Item Code <span class="text-red-500">*</span></label>
+            <div class="flex items-center justify-between gap-2">
+              <label class="text-xs font-semibold text-black/55">Item Code</label>
+              <span class="inline-flex items-center gap-1 text-[10px] font-medium text-slate-400">
+                <Lock class="w-3 h-3" /> Locked
+              </span>
+            </div>
             <input
-              v-model="form.itemCode"
-              @blur="touched.itemCode = true"
+              :value="form.itemCode"
               type="text"
-              placeholder="e.g. ITM-0041"
-              class="h-9 rounded-lg border px-3 text-sm font-mono focus:outline-none focus:ring-2 transition"
-              :class="errors.itemCode
-                ? 'border-red-400 focus:border-red-400 focus:ring-red-200/50'
-                : 'border-black/12 focus:border-brand-blue focus:ring-brand-blue/15'"
+              disabled
+              readonly
+              aria-readonly="true"
+              class="h-9 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-mono text-slate-500 cursor-not-allowed"
             />
-            <p v-if="errors.itemCode" class="text-xs text-red-500">{{ errors.itemCode }}</p>
           </div>
 
           <!-- Description -->
           <div class="flex flex-col gap-1.5">
-            <label class="text-xs font-semibold text-black/55">Description <span class="text-red-500">*</span></label>
+            <div class="flex items-center justify-between gap-2">
+              <label class="text-xs font-semibold text-black/55">Description</label>
+              <span class="inline-flex items-center gap-1 text-[10px] font-medium text-slate-400">
+                <Lock class="w-3 h-3" /> Locked
+              </span>
+            </div>
             <input
-              v-model="form.description"
-              @blur="touched.description = true"
+              :value="form.description"
               type="text"
-              class="h-9 rounded-lg border px-3 text-sm focus:outline-none focus:ring-2 transition"
-              :class="errors.description
-                ? 'border-red-400 focus:border-red-400 focus:ring-red-200/50'
-                : 'border-black/12 focus:border-brand-blue focus:ring-brand-blue/15'"
+              disabled
+              readonly
+              aria-readonly="true"
+              class="h-9 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm text-slate-500 cursor-not-allowed"
             />
-            <p v-if="errors.description" class="text-xs text-red-500">{{ errors.description }}</p>
           </div>
 
           <!-- Serial No -->
           <div class="flex flex-col gap-1.5">
-            <label class="text-xs font-semibold text-black/55">Serial No <span class="text-red-500">*</span></label>
+            <div class="flex items-center justify-between gap-2">
+              <label class="text-xs font-semibold text-black/55">Serial No</label>
+              <span class="inline-flex items-center gap-1 text-[10px] font-medium text-slate-400">
+                <Lock class="w-3 h-3" /> Locked
+              </span>
+            </div>
             <input
-              v-model="form.serialNo"
-              @blur="touched.serialNo = true"
+              :value="form.serialNo"
               type="text"
-              placeholder="e.g. SN-2024-0041"
-              class="h-9 rounded-lg border px-3 text-sm font-mono focus:outline-none focus:ring-2 transition"
-              :class="errors.serialNo
-                ? 'border-red-400 focus:border-red-400 focus:ring-red-200/50'
-                : 'border-black/12 focus:border-brand-blue focus:ring-brand-blue/15'"
+              disabled
+              readonly
+              aria-readonly="true"
+              class="h-9 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-mono text-slate-500 cursor-not-allowed"
             />
-            <p v-if="errors.serialNo" class="text-xs text-red-500">{{ errors.serialNo }}</p>
           </div>
         </div>
       </div>
@@ -497,23 +504,23 @@ onMounted(async () => {
       <div class="px-6 py-5 border-b border-black/6">
         <h2 class="text-xs font-semibold text-black/40 uppercase tracking-widest mb-4">Schedule & Location</h2>
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <!-- Region -->
+          <!-- Region (Read-Only) -->
           <div class="flex flex-col gap-1.5">
-            <label class="text-xs font-semibold text-black/55">Region <span class="text-red-500">*</span></label>
+            <div class="flex items-center justify-between gap-2">
+              <label class="text-xs font-semibold text-black/55">Region</label>
+              <span class="inline-flex items-center gap-1 text-[10px] font-medium text-slate-400">
+                <Lock class="w-3 h-3" /> Locked
+              </span>
+            </div>
             <select
-              v-model="form.region"
-              @blur="touched.region = true"
-              class="h-9 rounded-lg border px-3 text-sm bg-white focus:outline-none focus:ring-2 transition"
-              :class="[
-                !form.region ? 'text-black/30' : 'text-black',
-                errors.region
-                  ? 'border-red-400 focus:border-red-400 focus:ring-red-200/50'
-                  : 'border-black/12 focus:border-brand-blue focus:ring-brand-blue/15'
-              ]">
+              :value="form.region"
+              disabled
+              aria-readonly="true"
+              class="h-9 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm text-slate-500 cursor-not-allowed"
+            >
               <option value="" disabled>Select region</option>
               <option v-for="r in regions" :key="r" :value="r">{{ r }}</option>
             </select>
-            <p v-if="errors.region" class="text-xs text-red-500">{{ errors.region }}</p>
           </div>
 
           <!-- Start Date -->

@@ -69,7 +69,10 @@ class TsIntegrationController extends Controller
             $contractId = (int) $m[1];
         }
 
-        $label = $data['serial_number'] ?? $data['equipment_uid'] ?? ($contractId ? "Contract #{$contractId}" : 'TS Equipment');
+        $contract = $contractId ? Contract::find($contractId) : null;
+        $label = $contract
+            ? \App\Services\NotificationService::contractUid($contract)
+            : ($data['serial_number'] ?? $data['equipment_uid'] ?? ($contractId ? "CTR-{$contractId}" : 'TS Equipment'));
         $message = trim((string) ($data['message'] ?? "TS event '{$data['event']}' received for {$label}."));
 
         try {

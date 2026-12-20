@@ -298,8 +298,8 @@ class ApprovalEngineService
                 (int) $instance->contract_id,
                 'approval_task_escalated',
                 sprintf(
-                    'Contract %s approval step was escalated for missing/unavailable reviewer: %s',
-                    $contract?->bp_name ?? "#{$instance->contract_id}",
+                    '%s approval step was escalated for missing/unavailable reviewer: %s',
+                    NotificationService::contractLabel($contract, (int) $instance->contract_id),
                     $reason
                 ),
                 'Admin,Super Admin'
@@ -366,8 +366,8 @@ class ApprovalEngineService
                 (int) $instance->contract_id,
                 'approval_task_reassigned',
                 sprintf(
-                    'You have been assigned as backup reviewer for Contract %s (%s).',
-                    $contract?->bp_name ?? "#{$instance->contract_id}",
+                    'You have been assigned as backup reviewer for %s (%s).',
+                    NotificationService::contractLabel($contract, (int) $instance->contract_id),
                     $reason
                 ),
                 'Admin,Manager,Sales,Employee',
@@ -677,8 +677,8 @@ class ApprovalEngineService
                 (int) $contract->contract_id,
                 'approval_workflow_restarted',
                 sprintf(
-                    'Approval workflow for contract %s was restarted on "%s" (Run #%d): %s',
-                    $contract->bp_name ?? "#{$contract->contract_id}",
+                    'Approval workflow for %s was restarted on "%s" (Run #%d): %s',
+                    NotificationService::contractLabel($contract),
                     $workflow->name,
                     $newInstance->run_number,
                     $reason
@@ -749,6 +749,59 @@ class ApprovalEngineService
         }
 
         return $restarted;
+    }
+
+    /**
+     * Cancel pending/on-hold workflow tasks and mark awaiting approval instances
+     * as superseded for a deactivated/archived contract type so existing ongoing
+     * contracts fall back cleanly to default Manager approval.
+     *
+     * @return int Number of superseded approval instances.
+     */
+    public function fallbackTypeContractsToManager(int $contractTypeId, string $reason): int
+    {
+        $contractIds = Contract::where('category_id', $contractTypeId)
+            ->pluck('contract_id')
+            ->all();
+
+        if (empty($contractIds)) {
+            return 0;
+        }
+
+        $instances = ApprovalInstance::whereIn('contract_id', $contractIds)
+            ->awaitingOutcome()
+            ->lockForUpdate()
+            ->get();
+
+        if ($instances->isEmpty()) {
+            return 0;
+        }
+
+        $instanceIds = $instances->pluck('id')->all();
+
+        ApprovalTask::whereIn('instance_id', $instanceIds)
+            ->whereIn('status', ['pending', 'on_hold'])
+            ->update([
+                'status'  => 'canceled',
+                'comment' => "Workflow archived — fell back to Manager approval: {$reason}",
+            ]);
+
+        ApprovalInstance::whereIn('id', $instanceIds)->update([
+            'status'         => 'superseded',
+            'restart_reason' => "Workflow archived — fell back to Manager approval: {$reason}",
+        ]);
+
+        // Ensure affected contracts remain visible as Pending for default Manager approval
+        // if they were paused in revisions_required without an approved timestamp.
+        $pendingId = ContractApprovalStatus::where('status_name', 'Pending')->value('approval_status_id');
+        if ($pendingId !== null) {
+            Contract::whereIn('contract_id', $instances->pluck('contract_id')->all())
+                ->whereNull('internal_approved_at')
+                ->where('approval_status_id', '!=', ContractApprovalStatus::where('status_name', 'Approved')->value('approval_status_id'))
+                ->update(['notify_manager_count' => 0]);
+        }
+
+        return $instances->count();
     }
 
     private function isContractRestartable(Contract $contract): bool
@@ -975,8 +1028,8 @@ class ApprovalEngineService
         try {
             $contract = Contract::find($instance->contract_id);
             $message = sprintf(
-                'Contract %s is on hold: no active user currently holds the "%s" role required at this approval step.',
-                $contract?->bp_name ?? "#{$instance->contract_id}",
+                '%s is on hold: no active user currently holds the "%s" role required at this approval step.',
+                NotificationService::contractLabel($contract, (int) $instance->contract_id),
                 $roleName
             );
 

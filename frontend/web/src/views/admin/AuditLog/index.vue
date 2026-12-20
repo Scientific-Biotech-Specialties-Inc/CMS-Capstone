@@ -5,6 +5,7 @@ import { exportToExcel } from '@/utils/excelExport'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
+import { useUrlNumberParam, useUrlStringParam } from '@/composables/useUrlQueryState'
 import { onDomainSync } from '@/composables/useRealtimeSync'
 import type { SortDirection } from '@/utils/contractSort'
 import AuditLogFilters from './AuditLogFilters.vue'
@@ -20,11 +21,11 @@ const totalLogs = ref(0)
 const totalPages = ref(1)
 const isFetching = ref(false)
 
-const searchQuery  = ref('')
-const actionFilter = ref<ActionType | 'All'>('All')
-const dateFilter   = ref('')
-const sortDir      = ref<SortDirection>('desc')
-const currentPage  = ref(1)
+const searchQuery  = useUrlStringParam('q', '')
+const actionFilter = useUrlStringParam<ActionType | 'All'>('action', 'All')
+const dateFilter   = useUrlStringParam('date', '')
+const sortDir      = useUrlStringParam<SortDirection>('sort', 'desc', ['asc', 'desc'])
+const currentPage  = useUrlNumberParam('page', 1)
 const PAGE_SIZE    = 15
 
 const contractApiUrl = import.meta.env.VITE_CONTRACT_API_URL || '/api/contract'
