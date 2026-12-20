@@ -348,8 +348,8 @@ class UploadDocumentTest extends TestCase
             'serialNo' => 'SN-99',
             'sbuNumber' => 'SBU-99',
             'region' => 'Luzon',
-            'startDate' => '2026-06-01',
-            'endDate' => '2026-07-01',
+            'startDate' => now()->toDateString(),
+            'endDate' => now()->addMonth()->toDateString(),
             'document_ids' => [$docId]
         ]);
 
@@ -418,8 +418,8 @@ class UploadDocumentTest extends TestCase
             'serialNo' => 'SN-99',
             'sbuNumber' => 'SBU-99',
             'region' => 'Luzon',
-            'startDate' => '2026-06-01',
-            'endDate' => '2026-07-01',
+            'startDate' => now()->toDateString(),
+            'endDate' => now()->addMonth()->toDateString(),
             'document_ids' => [$doc1Id, $doc2Id]
         ]);
 
@@ -442,8 +442,8 @@ class UploadDocumentTest extends TestCase
             'serialNo' => 'SN-99',
             'sbuNumber' => 'SBU-99',
             'region' => 'Luzon',
-            'startDate' => '2026-06-01',
-            'endDate' => '2026-07-01',
+            'startDate' => now()->toDateString(),
+            'endDate' => now()->addMonth()->toDateString(),
             'document_ids' => [$doc1Id]
         ]);
 
@@ -509,8 +509,8 @@ class UploadDocumentTest extends TestCase
             'serialNo' => 'SN-99',
             'sbuNumber' => 'SBU-99',
             'region' => 'Luzon',
-            'startDate' => '2026-06-01',
-            'endDate' => '2026-07-01',
+            'startDate' => now()->toDateString(),
+            'endDate' => now()->addMonth()->toDateString(),
             'document_ids' => [$docId]
         ]);
 

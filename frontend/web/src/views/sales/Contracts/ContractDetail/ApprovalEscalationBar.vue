@@ -47,7 +47,8 @@ async function submitEscalation() {
     <div class="flex items-center gap-2.5 text-xs text-amber-900">
       <AlertTriangle class="w-4 h-4 text-amber-600 shrink-0" />
       <span>
-        Reviewer unavailable or missing for <strong>{{ tasks.map(t => t.role_name).join(', ') }}</strong>? Escalate to Admin without editing the workflow.
+        {{ tasks.some(t => t.status === 'on_hold') ? 'No active reviewer is assigned for' : 'Still awaiting a decision after 48 hours for' }}
+        <strong>{{ tasks.map(t => t.role_name).join(', ') }}</strong>? Escalate to Admin without editing the workflow.
       </span>
     </div>
     <div class="flex flex-wrap gap-2">

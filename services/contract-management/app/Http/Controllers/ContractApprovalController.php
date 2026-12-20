@@ -80,6 +80,12 @@ class ContractApprovalController extends Controller
 
         $contract = Contract::where('contract_code', $id)->orWhere('contract_id', $id)->firstOrFail();
 
+        if ($contract->isExpiredReadOnly()) {
+            return response()->json([
+                'message' => Contract::EXPIRED_READONLY_MESSAGE,
+            ], 422);
+        }
+
         // Separation of Duties: a contract creator cannot record high-risk approval decisions on their own contract.
         if (
             config('services.features.enforce_sod')

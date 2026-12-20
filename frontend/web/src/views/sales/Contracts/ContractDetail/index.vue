@@ -37,13 +37,30 @@ import { nudgeLabelFor } from '@/types/contractWorkflow'
 import { compareSnapshotToCurrent, computeVersionDiff } from '@/utils/versionHistoryDiff'
 import { useApprovalProgress } from '@/composables/useApprovalProgress'
 import { stageRequiresDocument, useContractExecution, type ExecutionAction } from '@/composables/useContractExecution'
-import { AlertCircle } from 'lucide-vue-next'
+import { AlertCircle, Lock } from 'lucide-vue-next'
 
 const route  = useRoute()
 const router = useRouter()
 const { state: authState, role, navGroup, hasPermission } = useAuth()
 const isManager = computed(() => role.value === 'Manager' || role.value === 'Admin')
 const isOwner   = computed(() => !!contract.value && (contract.value.approvalStatus === 'Draft' || !contract.value.createdBy.startsWith('User #')))
+const isExpiredLocked = computed(() => {
+  if (!contract.value || contract.value.approvalStatus === 'Draft') return false
+  if (contract.value.isExpiredReadOnly) return true
+  if (!contract.value.endDate) return false
+  return remainingDays(contract.value.endDate) < 0
+})
+const canRenewDraft = computed(() =>
+  hasPermission('cms.contracts.create')
+  || ['Admin', 'Super Admin', 'Employee', 'Sales', 'Manager'].includes(role.value ?? '')
+)
+const canEscalateApproval = computed(() => {
+  if (!contract.value || isExpiredLocked.value) return false
+  if (['Approved', 'Rejected', 'Draft'].includes(contract.value.approvalStatus)) return false
+  if (['Admin', 'Super Admin'].includes(role.value ?? '')) return false
+  const myId = authState.user?.id ?? null
+  return myId !== null && contract.value.createdById !== null && contract.value.createdById === myId
+})
 const canUseContractGenerator = computed(() => hasPermission('cms.ai.contract_generator'))
 const canManageDraft = computed(() => {
   if (!contract.value) return false
@@ -278,11 +295,13 @@ function mapApiToContract(data: any): StoredContract {
     approvalStatus:  (data.approval_status ?? 'Pending') as ContractApprovalStatus,
     workflowStatus:  (data.workflow_status ?? null) as ContractWorkflowStatus | null,
     lifecycleStatus: data.lifecycle_status,
+    isExpiredReadOnly: Boolean(data.is_expired_readonly),
     executionRequired: data.execution_required,
     hasPendingApprovalWorkflow: data.has_pending_approval_workflow,
     rejectionReason: data.rejection_reason ?? undefined,
     contractLink:    '',
     createdBy,
+    createdById: data.created_by !== null && data.created_by !== undefined ? Number(data.created_by) : null,
     docs: (data.documents ?? []).map((d: any): UploadedDoc => ({
       id: d.document_id || d._id,
       name: d.file_name,
@@ -893,6 +912,56 @@ function startEdit() {
   isEditing.value = true
 }
 
+function handleRenewAsDraft() {
+  if (!contract.value) return
+  const c = contract.value
+  const draftRole: 'sales' | 'manager' | 'admin' = route.path.startsWith('/admin')
+    ? 'admin'
+    : route.path.startsWith('/manager')
+    ? 'manager'
+    : 'sales'
+
+  setGeneratedDoc(null)
+  saveDraft(
+    {
+      businessPartner: c.businessPartner,
+      category: c.category,
+      itemCode: c.itemCode,
+      description: c.description,
+      serialNo: c.serialNo,
+      sbuNumber: c.sbuNumber ?? '',
+      sbsiBranch: c.sbsiBranch ?? '',
+      equipmentName: c.equipmentName ?? '',
+      brand: c.brand ?? '',
+      model: c.model ?? '',
+      equipmentItems: (c.equipmentItems && c.equipmentItems.length > 0
+        ? c.equipmentItems
+        : [{
+            itemCode: c.itemCode,
+            description: c.description,
+            serialNo: c.serialNo,
+            sbuNumber: c.sbuNumber ?? '',
+            equipmentName: c.equipmentName ?? '',
+            brand: c.brand ?? '',
+            model: c.model ?? '',
+            fromPrs: false,
+            lockedFields: [],
+          }]
+      ).map(item => ({
+        ...item,
+        lockedFields: item.lockedFields ? [...item.lockedFields] : undefined,
+      })),
+      region: c.region,
+      startDate: '',
+      endDate: '',
+      prsActivityId: '',
+    },
+    [],
+    draftRole,
+  )
+  router.push(`${backPath.value}/new`)
+}
+
 function cancelEdit() {
   isEditing.value = false
 }
@@ -1263,9 +1332,12 @@ const activeSnapForDiff = computed(() => {
         :can-generate-contract="canUseContractGenerator"
         :can-edit-draft="canManageDraft"
         :can-submit-draft="canManageDraft"
-        :amendment-locked="isSignedContract"
+        :amendment-locked="isSignedContract || isExpiredLocked"
+        :expired-locked="isExpiredLocked"
+        :can-renew-draft="canRenewDraft"
         @back="viewingSnapshotVersion !== null ? clearSnapshotMode(true) : router.push(backPath)"
         @edit="handleEditClick"
+        @renew-draft="handleRenewAsDraft"
         @execution-action="handleExecutionAction"
         @open-history="openHistoryDrawer"
         @save="triggerSaveEdit"
@@ -1308,8 +1380,24 @@ const activeSnapForDiff = computed(() => {
       <InternalApprovalActions v-if="!viewingSnapshotVersion && !isEditing && myTasks.length > 1" :tasks="myTasks"
         :save="(task, outcome, reason) => decide(id, task, outcome, reason)" @changed="refreshExecution" />
 
+      <!-- Expired Read-Only Banner -->
+      <div
+        v-if="!viewingSnapshotVersion && !isEditing && isExpiredLocked"
+        class="bg-red-50/70 rounded-xl border border-red-200 px-5 py-4 flex flex-wrap items-center justify-between gap-3"
+      >
+        <div class="flex items-center gap-3">
+          <Lock class="w-4 h-4 text-red-600 shrink-0" />
+          <div>
+            <p class="text-sm font-semibold text-red-700">Expired — Read-Only</p>
+            <p class="text-xs text-red-600/85 font-montserrat">
+              This contract has passed its end date and can no longer be edited, approved, or updated. Use Renew as Draft to start a new contract with updated dates and a fresh document.
+            </p>
+          </div>
+        </div>
+      </div>
+
       <ApprovalEscalationBar
-        v-if="!viewingSnapshotVersion && !isEditing && isEngine && escalatableTasks.length"
+        v-if="!viewingSnapshotVersion && !isEditing && isEngine && canEscalateApproval && escalatableTasks.length"
         :contract-id="id"
         :tasks="escalatableTasks"
         @escalated="fetchWorkflowProgress(id)"

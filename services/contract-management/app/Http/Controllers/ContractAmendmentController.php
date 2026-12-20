@@ -201,9 +201,19 @@ class ContractAmendmentController extends Controller
     {
         $data = $request->all();
 
+        $contractId = $this->resolveContractId($data['contract_id'] ?? $data['contractId'] ?? null);
+        if ($contractId) {
+            $targetContract = Contract::with('approvalStatus')->find($contractId);
+            if ($targetContract && $targetContract->isExpiredReadOnly()) {
+                return response()->json([
+                    'message' => Contract::EXPIRED_READONLY_MESSAGE,
+                ], 422);
+            }
+        }
+
         // Normalize camelCase fields from frontend
         $normalized = [
-            'contract_id'     => $this->resolveContractId($data['contract_id'] ?? $data['contractId'] ?? null),
+            'contract_id'     => $contractId,
             'bp_name'         => $data['bp_name'] ?? $data['businessPartner'] ?? null,
             'category'        => $data['category'] ?? null,
             'item_code'       => $data['item_code'] ?? $data['itemCode'] ?? null,

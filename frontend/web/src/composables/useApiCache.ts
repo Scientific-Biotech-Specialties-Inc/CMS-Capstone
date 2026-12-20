@@ -169,11 +169,13 @@ function mapApiContract(d: any, currentUserId: number | null, firstName?: string
     signedDocumentId: d.signed_document_id ?? null,
     notarizedDocumentId: d.notarized_document_id ?? null,
     lifecycleStatus: d.lifecycle_status,
+    isExpiredReadOnly: Boolean(d.is_expired_readonly),
     executionRequired: d.execution_required,
     hasPendingApprovalWorkflow: d.has_pending_approval_workflow,
     hasCategoryWorkflow: d.has_category_workflow,
     contractLink: '',
     createdBy,
+    createdById: d.created_by !== null && d.created_by !== undefined ? Number(d.created_by) : null,
     rejectionReason: d.rejection_reason ?? undefined,
     docs: (d.documents ?? []).map((doc: any) => ({
       id: doc.document_id || doc._id,

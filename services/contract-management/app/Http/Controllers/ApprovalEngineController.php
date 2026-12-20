@@ -174,6 +174,12 @@ class ApprovalEngineController extends Controller
 
         $contract = Contract::where('contract_code', $id)->orWhere('contract_id', $id)->firstOrFail();
 
+        if ($contract->isExpiredReadOnly()) {
+            return response()->json([
+                'message' => Contract::EXPIRED_READONLY_MESSAGE,
+            ], 422);
+        }
+
         $task = ApprovalTask::whereHas('instance', function ($q) use ($contract) {
             $q->where('contract_id', $contract->contract_id);
         })->findOrFail($taskId);
@@ -217,6 +223,12 @@ class ApprovalEngineController extends Controller
         $contract = Contract::where('contract_code', $id)
             ->orWhere('contract_id', is_numeric($id) ? (int) $id : 0)
             ->firstOrFail();
+
+        if ($contract->isExpiredReadOnly()) {
+            return response()->json([
+                'message' => Contract::EXPIRED_READONLY_MESSAGE,
+            ], 422);
+        }
 
         $workflow = $this->engine->resolveActiveWorkflow((int) $contract->category_id);
         if (!$workflow) {
@@ -375,6 +387,7 @@ class ApprovalEngineController extends Controller
             'override_reason'           => $task->override_reason,
             'escalated_at'              => $task->escalated_at?->toIso8601String(),
             'escalation_reason'         => $task->escalation_reason,
+            'created_at'                => $task->created_at?->toIso8601String(),
             'is_current'                => (bool) $isCurrent,
             'status'                    => $task->status,
             'acted_by_user_id'          => $task->acted_by_user_id,

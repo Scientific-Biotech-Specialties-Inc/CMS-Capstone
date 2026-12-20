@@ -78,11 +78,13 @@ export interface Contract {
   signedDocumentId?: string | null
   notarizedDocumentId?: string | null
   lifecycleStatus?: ContractLifecycleStatus
+  isExpiredReadOnly?: boolean
   executionRequired?: boolean
   hasPendingApprovalWorkflow?: boolean
   hasCategoryWorkflow?: boolean
   contractLink:    string
   createdBy:       string
+  createdById?:    number | null
   docs:            UploadedDoc[]
   rejectionReason?: string
   prsActivityId?:  number

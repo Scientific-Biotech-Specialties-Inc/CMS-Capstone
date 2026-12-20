@@ -161,6 +161,28 @@ class Contract extends Model
         return $this->approvalInstances()->awaitingOutcome();
     }
 
+    public const EXPIRED_READONLY_MESSAGE = 'This contract has expired and is read-only. Use Renew as Draft to create a new contract.';
+
+    /**
+     * Returns true when a non-Draft contract's end_date has already passed,
+     * regardless of approval status or execution stage.
+     */
+    public function isExpiredReadOnly(): bool
+    {
+        if (!$this->end_date) {
+            return false;
+        }
+        $statusName = $this->relationLoaded('approvalStatus')
+            ? $this->approvalStatus?->status_name
+            : ContractApprovalStatus::where('approval_status_id', $this->approval_status_id)->value('status_name');
+
+        if ($statusName === 'Draft') {
+            return false;
+        }
+
+        return $this->end_date->copy()->startOfDay()->lt(Carbon::today());
+    }
+
     public function scopeDateMonitored(Builder $query): Builder
     {
         return $query->where('approval_status_id', 2)->where(function (Builder $query): void {
