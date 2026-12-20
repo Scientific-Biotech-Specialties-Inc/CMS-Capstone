@@ -235,8 +235,35 @@ class ApprovalCoverageTest extends TestCase
     public function test_escalate_reassign_and_sod_enforcement(): void
     {
         [$contract, , $task] = $this->seedStuckContract(350, 'pending', 10);
-        $this->fakeAuth(10, 'Sales');
         $this->fakeHolders(350, [55]);
+
+        // Non-owner cannot escalate
+        $this->fakeAuth(20, 'Employee');
+        $this->withHeaders(['Authorization' => 'Bearer tok'])
+            ->postJson("/api/contracts/{$contract->contract_id}/approval-tasks/{$task->id}/escalate", [
+                'reason' => 'Attempt escalation by another employee.',
+            ])
+            ->assertStatus(403);
+
+        // Admin cannot escalate
+        $this->fakeAuth(99, 'Admin');
+        $this->withHeaders(['Authorization' => 'Bearer tok'])
+            ->postJson("/api/contracts/{$contract->contract_id}/approval-tasks/{$task->id}/escalate", [
+                'reason' => 'Attempt escalation by admin user.',
+            ])
+            ->assertStatus(403);
+
+        // Owner cannot escalate a pending task before 48 hours
+        $this->fakeAuth(10, 'Sales');
+        $this->withHeaders(['Authorization' => 'Bearer tok'])
+            ->postJson("/api/contracts/{$contract->contract_id}/approval-tasks/{$task->id}/escalate", [
+                'reason' => 'Too early escalation before 48h window.',
+            ])
+            ->assertStatus(422);
+
+        // After 48 hours, owner can escalate
+        $task->created_at = now()->subHours(49);
+        $task->save();
 
         $this->withHeaders(['Authorization' => 'Bearer tok'])
             ->postJson("/api/contracts/{$contract->contract_id}/approval-tasks/{$task->id}/escalate", [
@@ -335,5 +362,67 @@ class ApprovalCoverageTest extends TestCase
         $this->assertNotNull($proxyAudit);
         $this->assertSame('Super Admin', $proxyAudit->new_data['actor_role'] ?? null);
         $this->assertSame('Granting temporary coverage during leave', $proxyAudit->new_data['reason'] ?? null);
+    }
+
+    public function test_on_hold_task_can_be_escalated_immediately_by_owner(): void
+    {
+        [$contract, , $task] = $this->seedStuckContract(350, 'on_hold', 10);
+        $this->fakeAuth(10, 'Employee');
+
+        $this->withHeaders(['Authorization' => 'Bearer tok'])
+            ->postJson("/api/contracts/{$contract->contract_id}/approval-tasks/{$task->id}/escalate", [
+                'reason' => 'No active reviewer exists for this step.',
+            ])
+            ->assertOk();
+
+        $this->assertNotNull($task->fresh()->escalated_at);
+    }
+
+    public function test_expired_non_draft_contract_is_read_only_across_mutations(): void
+    {
+        [$contract, , $task] = $this->seedStuckContract(350, 'on_hold', 10);
+        $contract->update([
+            'start_date' => now()->subYear()->toDateString(),
+            'end_date'   => now()->subDay()->toDateString(),
+        ]);
+
+        $this->assertTrue($contract->fresh()->isExpiredReadOnly());
+
+        // Owner cannot escalate expired contract
+        $this->fakeAuth(10, 'Employee');
+        $this->withHeaders(['Authorization' => 'Bearer tok'])
+            ->postJson("/api/contracts/{$contract->contract_id}/approval-tasks/{$task->id}/escalate", [
+                'reason' => 'Trying to escalate expired contract.',
+            ])
+            ->assertStatus(422)
+            ->assertJsonFragment(['message' => \App\Models\Contract::EXPIRED_READONLY_MESSAGE]);
+
+        // Admin cannot edit, updateStatus, decide, or create amendment on expired contract
+        $this->fakeAuth(99, 'Admin');
+        $this->withHeaders(['Authorization' => 'Bearer tok'])
+            ->putJson("/api/contracts/{$contract->contract_id}", [
+                'bp_name' => 'Edited',
+            ])
+            ->assertStatus(422);
+
+        $this->withHeaders(['Authorization' => 'Bearer tok'])
+            ->postJson("/api/contracts/{$contract->contract_id}/approval-tasks/{$task->id}/decision", [
+                'decision' => 'approved',
+            ])
+            ->assertStatus(422);
+
+        $this->withHeaders(['Authorization' => 'Bearer tok'])
+            ->postJson('/api/contract-amendments', [
+                'contract_id' => $contract->contract_id,
+                'start_date'  => now()->toDateString(),
+                'end_date'    => now()->addMonth()->toDateString(),
+            ])
+            ->assertStatus(422)
+            ->assertJsonFragment(['message' => \App\Models\Contract::EXPIRED_READONLY_MESSAGE]);
+
+        // Draft contracts with past end_date remain editable
+        $draftStatus = \App\Models\ContractApprovalStatus::firstOrCreate(['status_name' => 'Draft']);
+        $contract->update(['approval_status_id' => $draftStatus->approval_status_id]);
+        $this->assertFalse($contract->fresh()->isExpiredReadOnly());
     }
 }

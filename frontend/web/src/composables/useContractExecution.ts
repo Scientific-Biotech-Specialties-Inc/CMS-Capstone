@@ -40,6 +40,7 @@ export interface ExecutionState {
   enabled: boolean
   stage: ContractWorkflowStatus | null
   paused: boolean
+  expired_locked?: boolean
   awaiting_confirmation: boolean
   draft_document_id: string | null
   signed_document_id?: string | null

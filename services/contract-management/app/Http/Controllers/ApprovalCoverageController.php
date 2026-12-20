@@ -225,11 +225,37 @@ class ApprovalCoverageController extends Controller
         ]);
 
         $task = $this->resolveContractTask($id, $taskId);
+        $contract = $task->instance?->contract;
+        if ($contract && $contract->isExpiredReadOnly()) {
+            return response()->json(['message' => Contract::EXPIRED_READONLY_MESSAGE], 422);
+        }
+
+        $actorRole = (string) $request->get('auth_role', '');
+        $actorId = (int) $request->get('auth_id');
+        if (in_array($actorRole, ['Admin', 'Super Admin'], true)) {
+            return response()->json(['message' => 'Only the contract owner can escalate an approval task.'], 403);
+        }
+        if (!$contract || $contract->created_by === null || (int) $contract->created_by !== $actorId) {
+            return response()->json(['message' => 'Only the contract owner can escalate an approval task.'], 403);
+        }
+        $approvalStatus = $contract->approvalStatus?->status_name;
+        if (in_array($approvalStatus, ['Approved', 'Rejected'], true)) {
+            return response()->json(['message' => 'Only pending contracts can be escalated.'], 422);
+        }
+        if (!in_array($task->status, ['pending', 'on_hold'], true)) {
+            return response()->json(['message' => 'Only pending or on-hold tasks can be escalated.'], 422);
+        }
+        if ($task->status === 'pending' && $task->created_at && $task->created_at->gt(now()->subHours(48))) {
+            return response()->json([
+                'message' => 'A pending task can only be escalated after 48 hours without a decision.',
+            ], 422);
+        }
+
         $updated = $this->engine->escalateTask(
             $task,
-            (int) $request->get('auth_id'),
+            $actorId,
             trim($validated['reason']),
-            (string) $request->get('auth_role', '')
+            $actorRole
         );
 
         return response()->json(['data' => $updated]);
@@ -246,6 +272,9 @@ class ApprovalCoverageController extends Controller
         ]);
 
         $task = $this->resolveContractTask($id, $taskId);
+        if ($task->instance?->contract?->isExpiredReadOnly()) {
+            return response()->json(['message' => Contract::EXPIRED_READONLY_MESSAGE], 422);
+        }
         $updated = $this->engine->reassignTask(
             $task,
             (int) $validated['user_id'],
@@ -268,6 +297,9 @@ class ApprovalCoverageController extends Controller
         ]);
 
         $task = $this->resolveContractTask($id, $taskId);
+        if ($task->instance?->contract?->isExpiredReadOnly()) {
+            return response()->json(['message' => Contract::EXPIRED_READONLY_MESSAGE], 422);
+        }
         $updated = $this->engine->adminOverrideDecision(
             $task,
             (int) $request->get('auth_id'),

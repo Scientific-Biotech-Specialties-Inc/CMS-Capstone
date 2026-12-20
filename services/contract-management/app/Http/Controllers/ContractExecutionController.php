@@ -30,7 +30,8 @@ final class ContractExecutionController extends Controller
         $action->autoHeal($contract);
         $stage = $contract->workflowStatus?->status_name;
         $isApproved = $contract->approvalStatus?->status_name === 'Approved';
-        $canAdvance = $isApproved && isset(ApplyExecutionAction::NEXT[$stage]);
+        $expiredLocked = $contract->isExpiredReadOnly();
+        $canAdvance = $isApproved && !$expiredLocked && isset(ApplyExecutionAction::NEXT[$stage]);
         $owner = $policy->owns($request, $contract);
         $canSubmit = $canAdvance && $policy->canSubmit($request, $contract);
         $reviewers = $canAdvance ? $action->reviewers($contract) : [];
@@ -63,6 +64,7 @@ final class ContractExecutionController extends Controller
             'enabled' => $isApproved || $contract->execution_required,
             'stage' => $stage,
             'paused' => $paused,
+            'expired_locked' => $expiredLocked,
             'draft_document_id' => $contract->execution_draft_id,
             'signed_document_id' => $contract->signed_document_id,
             'notarized_document_id' => $contract->notarized_document_id,
@@ -70,11 +72,11 @@ final class ContractExecutionController extends Controller
             'awaiting_confirmation' => $pending !== null,
             'history' => $historyEvents->map(fn (ContractExecutionEvent $item): array => $this->event($item, $contract, $docsById))->values(),
             'allowed' => [
-                'submit' => $canAdvance && !$paused && !$pending && $canSubmit,
-                'confirm' => $canAdvance && !$paused && $pending && $canConfirmDecision,
-                'pause' => $canAdvance && !$paused && !$contract->signed_document_id && $canManage,
-                'resume' => $paused && $canManage,
-                'revise' => $paused && $canSubmit,
+                'submit' => !$expiredLocked && $canAdvance && !$paused && !$pending && $canSubmit,
+                'confirm' => !$expiredLocked && $canAdvance && !$paused && $pending && $canConfirmDecision,
+                'pause' => !$expiredLocked && $canAdvance && !$paused && !$contract->signed_document_id && $canManage,
+                'resume' => !$expiredLocked && $paused && $canManage,
+                'revise' => !$expiredLocked && $paused && $canSubmit,
                 'auto_confirm' => $policy->hasBypass($request) && ($stage !== 'For Signing' || $reviewer),
             ],
         ]]);
@@ -83,6 +85,11 @@ final class ContractExecutionController extends Controller
     public function store(ContractExecutionRequest $request, string $id, ApplyExecutionAction $action, ContractExecutionPolicy $policy): JsonResponse
     {
         $contract = $this->contract($request, $id, $policy);
+        if ($contract->isExpiredReadOnly()) {
+            return response()->json([
+                'message' => Contract::EXPIRED_READONLY_MESSAGE,
+            ], 422);
+        }
         $event = $action->handle($contract, $request, $request->validated());
         if ($event->wasRecentlyCreated && $event->state === 'pending') {
             try {

@@ -22,7 +22,7 @@ export function useApprovalProgress() {
   // contracts — the nudge button falls back to "Notify Manager".
   const currentStepRoles = ref<string[]>([])
   const myTasks = ref<{ id: number; role_name: string }[]>([])
-  const escalatableTasks = ref<{ id: number; role_name: string; status: string; escalated_at: string | null }[]>([])
+  const escalatableTasks = ref<{ id: number; role_name: string; status: string; escalated_at: string | null; created_at: string | null }[]>([])
   let aborter: AbortController | null = null
 
   function apiBase(): string {
@@ -69,14 +69,25 @@ export function useApprovalProgress() {
       currentStepRoles.value = engineActive && Array.isArray(data.current_step_roles) ? data.current_step_roles : []
       if (engineActive && Array.isArray(data.runs) && data.runs.length > 0) {
         const latestRun = data.runs[data.runs.length - 1]
+        const fortyEightHoursMs = 48 * 60 * 60 * 1000
+        const nowMs = Date.now()
         escalatableTasks.value = (latestRun.groups ?? [])
           .flatMap((g: any) => g.tasks ?? [])
-          .filter((t: any) => t.is_current && (t.status === 'pending' || t.status === 'on_hold'))
+          .filter((t: any) => {
+            if (!t.is_current) return false
+            if (t.status === 'on_hold') return true
+            if (t.status === 'pending' && t.created_at) {
+              const createdMs = new Date(t.created_at).getTime()
+              return Number.isFinite(createdMs) && nowMs - createdMs >= fortyEightHoursMs
+            }
+            return false
+          })
           .map((t: any) => ({
             id: t.id,
             role_name: t.role_name ?? `Role #${t.auth_role_id}`,
             status: t.status,
             escalated_at: t.escalated_at ?? null,
+            created_at: t.created_at ?? null,
           }))
       } else {
         escalatableTasks.value = []

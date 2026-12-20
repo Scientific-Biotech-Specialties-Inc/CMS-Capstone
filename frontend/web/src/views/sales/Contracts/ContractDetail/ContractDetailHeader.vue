@@ -35,12 +35,14 @@ const props = defineProps<{
   canEditDraft?: boolean
   canSubmitDraft?: boolean
   amendmentLocked?: boolean
+  expiredLocked?: boolean
+  canRenewDraft?: boolean
   executionState?: ExecutionState | null
   executionSubmitLabel?: string
 }>()
 
 defineEmits<{ 
-  back: []; edit: []; save: []; cancel: []; notifyStep: []; submitDraft: []; generateContract: [];
+  back: []; edit: []; save: []; cancel: []; notifyStep: []; submitDraft: []; generateContract: []; renewDraft: [];
   approve: []; toggleReject: []; confirmReject: []; openHistory: []; openRiskAssessment: []; openWorkflowTracker: [];
   executionAction: [action: ExecutionAction]
 }>()
@@ -103,6 +105,13 @@ function daysDisplay(days: number) {
             @click="$emit('openRiskAssessment')"
           />
           <LockedStatusBadge v-if="approvalLocked" size="md" />
+          <span
+            v-if="expiredLocked"
+            class="px-3 py-1 text-xs font-semibold rounded-full border border-red-200 bg-red-50 text-red-700 inline-flex items-center gap-1.5"
+          >
+            <Lock class="w-3.5 h-3.5" />
+            Expired Read-Only
+          </span>
           <SourceSystemBadge
             :source-system="contract.sourceSystem"
             :source-reference-id="contract.sourceReferenceId"
@@ -157,8 +166,20 @@ function daysDisplay(days: number) {
             </span>
           </template>
 
+          <!-- Expired Contract: Read-Only, offer Renew as Draft -->
+          <template v-if="expiredLocked && !isSnapshot">
+            <Button
+              v-if="canRenewDraft"
+              @click="$emit('renewDraft')"
+              class="h-10 px-5 text-sm bg-brand-navy hover:bg-brand-dark text-white font-semibold shadow-sm flex items-center gap-2"
+            >
+              <FilePenLine class="w-4 h-4" />
+              Renew as Draft
+            </Button>
+          </template>
+
           <!-- Manager / Actionable Task: Approve / Reject -->
-          <template v-if="contract.approvalStatus === 'Pending' && !isSnapshot && ((isManager && !isEngineRouted) || hasActionableTask)">
+          <template v-if="!expiredLocked && contract.approvalStatus === 'Pending' && !isSnapshot && ((isManager && !isEngineRouted) || hasActionableTask)">
             <template v-if="!showRejectInput">
               <Button @click="$emit('toggleReject')" :disabled="actionInProgress" variant="outline"
                 class="h-11 px-6 border-black/15 text-black/65 hover:text-red-600 hover:border-red-200 hover:bg-red-50 font-semibold">
@@ -183,13 +204,13 @@ function daysDisplay(days: number) {
 
           <!-- Notify responsible role (Phase 7: manager-targeted legacy,
                role-aware "Nudge {Role}" for engine-routed contracts) -->
-          <button v-if="!isManager && !hasActionableTask && !disabled && !isSnapshot && (contract.approvalStatus === 'Pending' || (isEngineRouted && !['Approved', 'Rejected', 'Draft'].includes(contract.approvalStatus)))" @click="$emit('notifyStep')"
+          <button v-if="!expiredLocked && !isManager && !hasActionableTask && !disabled && !isSnapshot && (contract.approvalStatus === 'Pending' || (isEngineRouted && !['Approved', 'Rejected', 'Draft'].includes(contract.approvalStatus)))" @click="$emit('notifyStep')"
             class="px-6 py-2.5 bg-white border border-brand-navy text-brand-navy rounded-lg text-sm font-semibold flex items-center gap-2 hover:bg-brand-navy/5 transition-colors shadow-sm">
             {{ nudgeLabel ?? 'Notify Manager' }}
           </button>
 
           <!-- Approved Contract Actions: Execution Status Update & Create Amendment -->
-          <template v-if="!showRejectInput && !isSnapshot && contract.approvalStatus === 'Approved'">
+          <template v-if="!expiredLocked && !showRejectInput && !isSnapshot && contract.approvalStatus === 'Approved'">
             <!-- Confirm Pending Submission -->
             <template v-if="executionState?.allowed?.confirm">
               <Button @click="$emit('executionAction', 'confirm')" :disabled="actionInProgress"

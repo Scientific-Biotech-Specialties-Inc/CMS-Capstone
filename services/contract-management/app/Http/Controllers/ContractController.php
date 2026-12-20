@@ -168,6 +168,7 @@ class ContractController extends Controller
             'end_date'                   => $contract->end_date?->toDateString(),
             'contract_value'             => $contract->contract_value !== null ? (float) $contract->contract_value : null,
             'lifecycle_status'           => $contract->lifecycle_status,
+            'is_expired_readonly'        => $contract->isExpiredReadOnly(),
             'execution_required'         => $contract->execution_required,
             'created_by'                 => $contract->created_by,
             'creator_name'               => $contract->creator_name ?? ($contract->source_system === 'PRS' ? 'PRS Employee' : null),
@@ -742,6 +743,12 @@ class ContractController extends Controller
             return response()->json(['message' => 'Contract not found.'], 404);
         }
 
+        if ($contract->isExpiredReadOnly()) {
+            return response()->json([
+                'message' => Contract::EXPIRED_READONLY_MESSAGE,
+            ], 422);
+        }
+
         if (!empty($contract->signed_document_id)) {
             return response()->json([
                 'message' => 'Signed contracts are legally binding and cannot be edited directly. Submit a formal contract amendment instead.',
@@ -1229,6 +1236,12 @@ class ContractController extends Controller
             return response()->json(['message' => 'Contract not found.'], 404);
         }
 
+        if ($contract->isExpiredReadOnly()) {
+            return response()->json([
+                'message' => Contract::EXPIRED_READONLY_MESSAGE,
+            ], 422);
+        }
+
         if (!empty($contract->signed_document_id)) {
             return response()->json([
                 'message' => 'Signed contracts are legally binding and cannot be deleted.',
@@ -1455,6 +1468,12 @@ class ContractController extends Controller
             ->orWhere('contract_id', is_numeric($id) ? (int) $id : 0)
             ->firstOrFail();
 
+        if ($contract->isExpiredReadOnly()) {
+            return response()->json([
+                'message' => Contract::EXPIRED_READONLY_MESSAGE,
+            ], 422);
+        }
+
         $role = $request->get('auth_role');
         if (in_array($role, ['Sales', 'Employee']) && $contract->created_by !== null && (int) $contract->created_by !== (int) $request->get('auth_id')) {
             return response()->json(['message' => 'Forbidden.'], 403);
@@ -1643,6 +1662,12 @@ class ContractController extends Controller
         $contract = Contract::where('contract_code', $id)
             ->orWhere('contract_id', is_numeric($id) ? (int) $id : 0)
             ->firstOrFail();
+
+        if ($contract->isExpiredReadOnly()) {
+            return response()->json([
+                'message' => Contract::EXPIRED_READONLY_MESSAGE,
+            ], 422);
+        }
 
         $role = $request->get('auth_role');
         if (in_array($role, ['Sales', 'Employee']) && $contract->created_by !== null && (int) $contract->created_by !== (int) $request->get('auth_id')) {
