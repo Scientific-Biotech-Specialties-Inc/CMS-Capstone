@@ -4,14 +4,15 @@ import { CheckCheck } from 'lucide-vue-next'
 import NotificationList from '@/components/shared/NotificationList.vue'
 import { useNotifications } from '@/composables/useNotifications'
 import { useToast } from '@/composables/useToast'
+import { useUrlNumberParam, useUrlStringParam } from '@/composables/useUrlQueryState'
 import type { TabKey } from '@/types/notification'
 
 const { notifications, unreadCount, fetchNotifications, markRead, markAllRead, updateState, deletePermanent, deletePermanentBatch } = useNotifications()
 const { success } = useToast()
 
-const activeTab   = ref<TabKey>('all')
-const searchQuery = ref('')
-const currentPage = ref(1)
+const activeTab   = useUrlStringParam<TabKey>('tab', 'all')
+const searchQuery = useUrlStringParam('q', '')
+const currentPage = useUrlNumberParam('page', 1)
 const itemsPerPage = 15
 
 const allCount      = computed(() => notifications.value.filter(n => !n.isArchived && n.type !== 'system').length)

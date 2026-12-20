@@ -5,6 +5,7 @@ import { exportToExcel } from '@/utils/excelExport'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
+import { useUrlNumberParam, useUrlStringParam } from '@/composables/useUrlQueryState'
 import { useLoader } from '@/composables/useLoader'
 import { useRoleSystems } from '@/composables/useRoleSystems'
 import { onDomainSync } from '@/composables/useRealtimeSync'
@@ -153,9 +154,9 @@ const statCards = computed(() => {
 })
 
 type TabValue = string
-const activeTab   = ref<TabValue>('all')
-const sortDir     = ref<SortDirection>('desc')
-const searchQuery = ref('')
+const activeTab   = useUrlStringParam<TabValue>('tab', 'all')
+const sortDir     = useUrlStringParam<SortDirection>('sort', 'desc', ['asc', 'desc'])
+const searchQuery = useUrlStringParam('q', '')
 
 const filteredUsers = computed(() => {
   const list = users.value.filter(u => {
@@ -168,7 +169,7 @@ const filteredUsers = computed(() => {
   return sortByCreatedAt(list, sortDir.value, u => u.createdAt, u => Number(u.id) || 0)
 })
 
-const currentPage  = ref(1)
+const currentPage  = useUrlNumberParam('page', 1)
 const itemsPerPage = 15
 watch([activeTab, sortDir, searchQuery], () => { currentPage.value = 1 })
 

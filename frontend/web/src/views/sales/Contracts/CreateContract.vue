@@ -535,9 +535,10 @@ onMounted(() => {
       Object.assign(form, saved.form)
       contractDocs.value = [...saved.docs]
     }
-    // Deactivate active draft state but preserve draft.generatedDoc for re-editing
-    draft.active = false
   }
+  watch([form, contractDocs], () => {
+    saveDraft(form, contractDocs.value, 'sales')
+  }, { deep: true })
 
   // 2. Otherwise auto-populate fields from PRS integration query params
   const link = readPrsContractLink(route.query)
@@ -874,7 +875,7 @@ onClickOutside(suggestionsContainer, () => {
 
       <!-- Footer -->
       <div class="px-6 py-4 flex items-center justify-end gap-3">
-        <Button variant="outline" @click="router.push('/sales/contracts')"
+        <Button variant="outline" @click="clearDraft(); router.push('/sales/contracts')"
           class="h-9 px-5 text-sm border-black/15 text-black/60 hover:text-black">
           Cancel
         </Button>

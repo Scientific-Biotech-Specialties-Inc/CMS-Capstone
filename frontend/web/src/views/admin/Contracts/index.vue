@@ -6,6 +6,7 @@ import { exportToExcel } from '@/utils/excelExport'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
+import { useUrlNumberParam, useUrlStringParam } from '@/composables/useUrlQueryState'
 import { useApiCache } from '@/composables/useApiCache'
 import { onDomainSync } from '@/composables/useRealtimeSync'
 import ContractsTable       from './ContractsTable.vue'
@@ -24,16 +25,16 @@ const { state: cacheState, fetchContracts: fetchContractsCached } = useApiCache(
 const contracts = computed(() => cacheState.contracts || [])
 const loading   = computed(() => cacheState.contractsLoading)
 
-const activeFilter          = ref<FilterTab>('all')
-const searchQuery           = ref('')
-const categoryFilter        = ref('')
-const regionFilter          = ref('')
-const statusFilter          = ref<StatusFilter>('')
-const executionStatusFilter = ref('')
-const sortDir               = ref<SortDirection>('desc')
-const startDateFilter       = ref('')
-const endDateFilter         = ref('')
-const currentPage           = ref(1)
+const activeFilter          = useUrlStringParam<FilterTab>('tab', 'all', ['all', 'draft', 'pending_execution', 'active', 'expiring', 'expired', 'inactive'])
+const searchQuery           = useUrlStringParam('q', '')
+const categoryFilter        = useUrlStringParam('category', '')
+const regionFilter          = useUrlStringParam('region', '')
+const statusFilter          = useUrlStringParam<StatusFilter>('status', '')
+const executionStatusFilter = useUrlStringParam('exec', '')
+const sortDir               = useUrlStringParam<SortDirection>('sort', 'desc', ['asc', 'desc'])
+const startDateFilter       = useUrlStringParam('start', '')
+const endDateFilter         = useUrlStringParam('end', '')
+const currentPage           = useUrlNumberParam('page', 1)
 const itemsPerPage          = 15
 
 const showDeleteConfirm = ref(false)

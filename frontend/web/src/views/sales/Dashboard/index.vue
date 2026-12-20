@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { LayoutDashboard, Sparkles, TrendingUp } from 'lucide-vue-next'
 import { remainingDays } from '@/types/contract'
 import { useAuth } from '@/composables/useAuth'
+import { useUrlStringParam } from '@/composables/useUrlQueryState'
 import { useToast } from '@/composables/useToast'
 import { useApiCache } from '@/composables/useApiCache'
 import { onDomainSync } from '@/composables/useRealtimeSync'
@@ -16,7 +17,7 @@ const { error } = useToast()
 const canUseAiInsights = computed(() => hasPermission('cms.ai.risk_assessment'))
 
 type Tab = 'overview' | 'diagnostic' | 'predictive'
-const activeTab = ref<Tab>('overview')
+const activeTab = useUrlStringParam<Tab>('tab', 'overview', ['overview', 'diagnostic', 'predictive'])
 
 // ── Live clock ──────────────────────────────────────────────────
 const now = ref(new Date())
