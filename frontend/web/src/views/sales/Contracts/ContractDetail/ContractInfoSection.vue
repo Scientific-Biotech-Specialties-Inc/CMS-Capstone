@@ -50,10 +50,20 @@ const palette = BRAND_PALETTE
 
 const displayEquipmentItems = computed<EquipmentItem[]>(() => {
   if (props.contract.equipmentItems && props.contract.equipmentItems.length > 0) {
-    return props.contract.equipmentItems
+    return props.contract.equipmentItems.map((item, idx) => ({
+      ...item,
+      itemCode: item.itemCode || (idx === 0 ? props.contract.itemCode : ''),
+      description: item.description || (idx === 0 ? props.contract.description : ''),
+      serialNo: item.serialNo || (idx === 0 ? props.contract.serialNo : ''),
+      sbuNumber: item.sbuNumber || (idx === 0 ? (props.contract.sbuNumber ?? '') : ''),
+    }))
   }
-  if (props.contract.equipmentName || props.contract.brand || props.contract.model) {
+  if (props.contract.itemCode || props.contract.description || props.contract.serialNo || props.contract.sbuNumber || props.contract.equipmentName || props.contract.brand || props.contract.model) {
     return [{
+      itemCode: props.contract.itemCode ?? '',
+      description: props.contract.description ?? '',
+      serialNo: props.contract.serialNo ?? '',
+      sbuNumber: props.contract.sbuNumber ?? '',
       equipmentName: props.contract.equipmentName ?? '',
       brand: props.contract.brand ?? '',
       model: props.contract.model ?? '',
@@ -221,46 +231,52 @@ onClickOutside(suggestionsContainer, () => {
       
       <!-- View mode table -->
       <div v-if="!isEditing" class="overflow-x-auto">
-        <table class="w-full text-left border-collapse">
-          <thead>
-            <tr class="bg-black/[0.018] border-y border-black/[0.04]">
-              <th class="px-8 py-4 text-[11px] font-bold text-black/50 uppercase tracking-wide">Item Code</th>
-              <th class="px-8 py-4 text-[11px] font-bold text-black/50 uppercase tracking-wide">Description</th>
-              <th class="px-8 py-4 text-[11px] font-bold text-black/50 uppercase tracking-wide">Serial No</th>
-              <th class="px-8 py-4 text-[11px] font-bold text-black/50 uppercase tracking-wide">SBU Number</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr class="hover:bg-black/[0.02] transition-colors">
-              <td class="px-8 py-6 text-[15px] text-black font-semibold">{{ contract.itemCode }}</td>
-              <td class="px-8 py-6 text-[15px] text-black">{{ contract.description }}</td>
-              <td class="px-8 py-6 text-[15px] text-black">{{ contract.serialNo }}</td>
-              <td class="px-8 py-6 text-[15px] text-black">{{ contract.sbuNumber || '—' }}</td>
-            </tr>
-          </tbody>
-        </table>
-        <dl v-if="displayEquipmentItems.length <= 1" class="grid gap-4 px-8 py-4 border-t border-black/[0.05] sm:grid-cols-3">
-          <div>
-            <dt class="text-xs font-semibold text-black/50">Equipment / Machine Name</dt>
-            <dd class="text-sm font-medium text-black mt-0.5">{{ displayEquipmentItems[0]?.equipmentName || '—' }}</dd>
-          </div>
-          <div>
-            <dt class="text-xs font-semibold text-black/50">Brand</dt>
-            <dd class="text-sm font-medium text-black mt-0.5">{{ displayEquipmentItems[0]?.brand || '—' }}</dd>
-          </div>
-          <div>
-            <dt class="text-xs font-semibold text-black/50">Model</dt>
-            <dd class="text-sm font-medium text-black mt-0.5">{{ displayEquipmentItems[0]?.model || '—' }}</dd>
-          </div>
-        </dl>
-        <div v-else class="px-8 py-4 border-t border-black/[0.05]">
-          <p class="text-xs font-semibold text-black/50 mb-3">Equipment / Machines ({{ displayEquipmentItems.length }})</p>
+        <template v-if="displayEquipmentItems.length <= 1">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-black/[0.018] border-y border-black/[0.04]">
+                <th class="px-8 py-4 text-[11px] font-bold text-black/50 uppercase tracking-wide">Item Code</th>
+                <th class="px-8 py-4 text-[11px] font-bold text-black/50 uppercase tracking-wide">Description</th>
+                <th class="px-8 py-4 text-[11px] font-bold text-black/50 uppercase tracking-wide">Serial No</th>
+                <th class="px-8 py-4 text-[11px] font-bold text-black/50 uppercase tracking-wide">SBU Number</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="hover:bg-black/[0.02] transition-colors">
+                <td class="px-8 py-6 text-[15px] text-black font-semibold">{{ displayEquipmentItems[0]?.itemCode || contract.itemCode }}</td>
+                <td class="px-8 py-6 text-[15px] text-black">{{ displayEquipmentItems[0]?.description || contract.description }}</td>
+                <td class="px-8 py-6 text-[15px] text-black">{{ displayEquipmentItems[0]?.serialNo || contract.serialNo }}</td>
+                <td class="px-8 py-6 text-[15px] text-black">{{ displayEquipmentItems[0]?.sbuNumber || contract.sbuNumber || '—' }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <dl class="grid gap-4 px-8 py-4 border-t border-black/[0.05] sm:grid-cols-3">
+            <div>
+              <dt class="text-xs font-semibold text-black/50">Equipment / Machine Name</dt>
+              <dd class="text-sm font-medium text-black mt-0.5">{{ displayEquipmentItems[0]?.equipmentName || '—' }}</dd>
+            </div>
+            <div>
+              <dt class="text-xs font-semibold text-black/50">Brand</dt>
+              <dd class="text-sm font-medium text-black mt-0.5">{{ displayEquipmentItems[0]?.brand || '—' }}</dd>
+            </div>
+            <div>
+              <dt class="text-xs font-semibold text-black/50">Model</dt>
+              <dd class="text-sm font-medium text-black mt-0.5">{{ displayEquipmentItems[0]?.model || '—' }}</dd>
+            </div>
+          </dl>
+        </template>
+        <div v-else class="px-8 pb-6 pt-2">
+          <p class="text-xs font-semibold text-black/50 mb-3">Items ({{ displayEquipmentItems.length }})</p>
           <div class="overflow-x-auto rounded-lg border border-black/[0.06]">
             <table class="w-full text-left border-collapse">
               <thead>
                 <tr class="bg-slate-50 border-b border-black/[0.05]">
-                  <th class="px-4 py-2.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider w-12">#</th>
-                  <th class="px-4 py-2.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Equipment / Machine Name</th>
+                  <th class="px-4 py-2.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider w-10">#</th>
+                  <th class="px-4 py-2.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Item Code</th>
+                  <th class="px-4 py-2.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Description</th>
+                  <th class="px-4 py-2.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Serial No</th>
+                  <th class="px-4 py-2.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">SBU</th>
+                  <th class="px-4 py-2.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Equipment / Machine</th>
                   <th class="px-4 py-2.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Brand</th>
                   <th class="px-4 py-2.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Model</th>
                 </tr>
@@ -268,6 +284,10 @@ onClickOutside(suggestionsContainer, () => {
               <tbody class="divide-y divide-black/[0.04]">
                 <tr v-for="(item, idx) in displayEquipmentItems" :key="idx">
                   <td class="px-4 py-2.5 text-xs font-semibold text-black/40">{{ idx + 1 }}</td>
+                  <td class="px-4 py-2.5 text-sm font-mono font-semibold text-black whitespace-nowrap">{{ item.itemCode || '—' }}</td>
+                  <td class="px-4 py-2.5 text-sm text-black">{{ item.description || '—' }}</td>
+                  <td class="px-4 py-2.5 text-sm font-mono text-black whitespace-nowrap">{{ item.serialNo || '—' }}</td>
+                  <td class="px-4 py-2.5 text-sm font-mono text-black whitespace-nowrap">{{ item.sbuNumber || '—' }}</td>
                   <td class="px-4 py-2.5 text-sm font-medium text-black">{{ item.equipmentName || '—' }}</td>
                   <td class="px-4 py-2.5 text-sm text-black">{{ item.brand || '—' }}</td>
                   <td class="px-4 py-2.5 text-sm text-black">{{ item.model || '—' }}</td>
@@ -280,71 +300,6 @@ onClickOutside(suggestionsContainer, () => {
 
       <!-- Edit mode grid -->
       <div v-else class="p-8 pt-0 grid grid-cols-1 md:grid-cols-4 gap-4">
-        <!-- Item Code -->
-        <div class="flex flex-col gap-1.5">
-          <label class="text-xs font-semibold text-black/50">
-            Item Code <span class="text-red-500">*</span>
-          </label>
-          <input
-            v-model="editForm.itemCode"
-            @blur="touched.itemCode = true"
-            type="text"
-            placeholder="e.g. ITM-0041"
-            class="h-9 rounded-lg border px-3 text-sm font-mono placeholder:text-black/25 focus:outline-none focus:ring-2 transition mt-1"
-            :class="fieldCls('itemCode', !editForm.itemCode)"
-          />
-          <p v-if="touched.itemCode && !editForm.itemCode" class="text-xs text-red-500">Item code is required.</p>
-        </div>
-
-        <!-- Description -->
-        <div class="flex flex-col gap-1.5">
-          <label class="text-xs font-semibold text-black/50">
-            Description <span class="text-red-500">*</span>
-          </label>
-          <input
-            v-model="editForm.description"
-            @blur="touched.description = true"
-            type="text"
-            placeholder="e.g. Network Infrastructure"
-            class="h-9 rounded-lg border px-3 text-sm placeholder:text-black/25 focus:outline-none focus:ring-2 transition mt-1"
-            :class="fieldCls('description', !editForm.description)"
-          />
-          <p v-if="touched.description && !editForm.description" class="text-xs text-red-500">Description is required.</p>
-        </div>
-
-        <!-- Serial No -->
-        <div class="flex flex-col gap-1.5">
-          <label class="text-xs font-semibold text-black/50">
-            Serial No <span class="text-red-500">*</span>
-          </label>
-          <input
-            v-model="editForm.serialNo"
-            @blur="touched.serialNo = true"
-            type="text"
-            placeholder="e.g. SN-2024-0041"
-            class="h-9 rounded-lg border px-3 text-sm font-mono placeholder:text-black/25 focus:outline-none focus:ring-2 transition mt-1"
-            :class="fieldCls('serialNo', !editForm.serialNo)"
-          />
-          <p v-if="touched.serialNo && !editForm.serialNo" class="text-xs text-red-500">Serial number is required.</p>
-        </div>
-
-        <!-- SBU Number -->
-        <div class="flex flex-col gap-1.5">
-          <label class="text-xs font-semibold text-black/50">
-            SBU Number <span class="text-red-500">*</span>
-          </label>
-          <input
-            v-model="editForm.sbuNumber"
-            @blur="touched.sbuNumber = true"
-            type="text"
-            placeholder="e.g. SBU-001"
-            class="h-9 rounded-lg border px-3 text-sm font-mono placeholder:text-black/25 focus:outline-none focus:ring-2 transition mt-1"
-            :class="fieldCls('sbuNumber', !editForm.sbuNumber)"
-          />
-          <p v-if="touched.sbuNumber && !editForm.sbuNumber" class="text-xs text-red-500">SBU number is required.</p>
-        </div>
-
-        <!-- Equipment / Machine Name, Brand, Model (Repeatable Rows) -->
         <EquipmentItemsInput
           v-model="editForm.equipmentItems"
           :required="false"

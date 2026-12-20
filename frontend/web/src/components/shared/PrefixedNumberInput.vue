@@ -134,7 +134,7 @@ function onBlur(e: FocusEvent) {
       :inputmode="numericOnly ? 'numeric' : undefined"
       :placeholder="placeholder"
       :disabled="disabled"
-      class="flex-1 min-w-0 h-9 rounded-lg border px-3 text-sm font-mono placeholder:text-black/25 focus:outline-none focus:ring-2 transition"
+      class="flex-1 min-w-0 h-9 rounded-lg border px-3 text-sm font-mono placeholder:text-black/25 focus:outline-none focus:ring-2 transition disabled:bg-black/[0.04] disabled:text-black/60 disabled:cursor-not-allowed disabled:focus:ring-0"
       :class="error
         ? 'border-red-400 focus:border-red-400 focus:ring-red-200/50'
         : 'border-black/12 focus:border-brand-blue focus:ring-brand-blue/15'"

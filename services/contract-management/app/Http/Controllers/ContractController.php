@@ -35,7 +35,7 @@ class ContractController extends Controller
         $this->approvalEngine = $approvalEngine;
     }
 
-    private static function normalizeEquipmentItemsPayload(mixed $rawItems): ?array
+    private static function normalizeEquipmentItemsPayload(mixed $rawItems, bool $enforcePrs = true): ?array
     {
         if (!is_array($rawItems)) {
             return null;
@@ -46,18 +46,77 @@ class ContractController extends Controller
             if (!is_array($row)) {
                 continue;
             }
-            $name  = isset($row['equipment_name']) ? trim((string) $row['equipment_name']) : (isset($row['equipmentName']) ? trim((string) $row['equipmentName']) : '');
-            $brand = isset($row['brand']) ? trim((string) $row['brand']) : '';
-            $model = isset($row['model']) ? trim((string) $row['model']) : '';
+            $productIdRaw = $row['product_id'] ?? $row['productId'] ?? null;
+            $productId = (is_numeric($productIdRaw) && (int) $productIdRaw > 0) ? (int) $productIdRaw : null;
+            $itemCode = trim((string) ($row['item_code'] ?? $row['itemCode'] ?? ''));
+            $description = trim((string) ($row['description'] ?? ''));
+            $serialNumber = trim((string) ($row['serial_number'] ?? $row['serialNo'] ?? ''));
+            $sbuNumber = trim((string) ($row['sbu_number'] ?? $row['sbuNumber'] ?? ''));
+            $name = trim((string) ($row['equipment_name'] ?? $row['equipmentName'] ?? ''));
+            $brand = trim((string) ($row['brand'] ?? ''));
+            $model = trim((string) ($row['model'] ?? ''));
+            $fromPrs = (bool) ($row['from_prs'] ?? $row['fromPrs'] ?? ($productId !== null));
+            $lockedFields = [];
 
-            if ($name === '' && $brand === '' && $model === '') {
+            if ($enforcePrs && $productId !== null) {
+                $product = \App\Models\Product::query()->find($productId);
+                if ($product) {
+                    $fromPrs = true;
+                    $prsMap = [
+                        'item_code'      => trim((string) ($product->item_code ?? '')),
+                        'sbu_number'     => trim((string) ($product->sbu_number ?: \App\Models\Product::formatSbuNumber($product->sbu))),
+                        'description'    => trim((string) ($product->description ?: $product->product_name)),
+                        'serial_number'  => trim((string) ($product->serial_number ?? '')),
+                        'equipment_name' => trim((string) ($product->product_name ?? '')),
+                        'brand'          => trim((string) ($product->brand ?? $product->manufacturer ?? '')),
+                        'model'          => trim((string) ($product->model ?? '')),
+                    ];
+                    if ($prsMap['item_code'] !== '') {
+                        $itemCode = $prsMap['item_code'];
+                        $lockedFields[] = 'item_code';
+                    }
+                    if ($prsMap['description'] !== '') {
+                        $description = $prsMap['description'];
+                        $lockedFields[] = 'description';
+                    }
+                    if ($prsMap['serial_number'] !== '') {
+                        $serialNumber = $prsMap['serial_number'];
+                        $lockedFields[] = 'serial_number';
+                    }
+                    if ($prsMap['sbu_number'] !== '') {
+                        $sbuNumber = $prsMap['sbu_number'];
+                        $lockedFields[] = 'sbu_number';
+                    }
+                    if ($prsMap['equipment_name'] !== '') {
+                        $name = $prsMap['equipment_name'];
+                        $lockedFields[] = 'equipment_name';
+                    }
+                    if ($prsMap['brand'] !== '') {
+                        $brand = $prsMap['brand'];
+                        $lockedFields[] = 'brand';
+                    }
+                    if ($prsMap['model'] !== '') {
+                        $model = $prsMap['model'];
+                        $lockedFields[] = 'model';
+                    }
+                }
+            }
+
+            if ($productId === null && $itemCode === '' && $description === '' && $serialNumber === '' && $sbuNumber === '' && $name === '' && $brand === '' && $model === '') {
                 continue;
             }
 
             $items[] = [
+                'product_id'     => $productId,
+                'item_code'      => $itemCode !== '' ? $itemCode : null,
+                'description'    => $description !== '' ? $description : null,
+                'serial_number'  => $serialNumber !== '' ? $serialNumber : null,
+                'sbu_number'     => $sbuNumber !== '' ? $sbuNumber : null,
                 'equipment_name' => $name !== '' ? $name : null,
                 'brand'          => $brand !== '' ? $brand : null,
                 'model'          => $model !== '' ? $model : null,
+                'from_prs'       => $fromPrs,
+                'locked_fields'  => $lockedFields,
             ];
         }
 
@@ -68,11 +127,17 @@ class ContractController extends Controller
     {
         $equipmentItems = is_array($contract->equipment_items) && count($contract->equipment_items) > 0
             ? array_values($contract->equipment_items)
-            : (($contract->equipment_name || $contract->brand || $contract->model)
+            : (($contract->equipment_name || $contract->brand || $contract->model || $contract->item_code)
                 ? [[
+                    'product_id'     => $contract->product_id,
+                    'item_code'      => $contract->item_code,
+                    'description'    => $contract->description,
+                    'serial_number'  => $contract->serial_number,
+                    'sbu_number'     => $contract->sbu_number,
                     'equipment_name' => $contract->equipment_name,
                     'brand'          => $contract->brand,
                     'model'          => $contract->model,
+                    'from_prs'       => $contract->product_id !== null,
                 ]]
                 : []);
 
@@ -448,10 +513,10 @@ class ContractController extends Controller
             'bp_name'         => $data['bp_name'] ?? $data['businessPartner'] ?? null,
             'category'        => $data['category'] ?? null,
             'status'          => $data['status'] ?? $data['workflow_status'] ?? null,
-            'item_code'       => $data['item_code'] ?? $data['itemCode'] ?? null,
-            'description'     => $data['description'] ?? null,
-            'serial_number'   => $data['serial_number'] ?? $data['serialNo'] ?? null,
-            'sbu_number'      => $data['sbu_number'] ?? $data['sbuNumber'] ?? null,
+            'item_code'       => ($firstEquipment['item_code'] ?? null) ?: ($data['item_code'] ?? $data['itemCode'] ?? null),
+            'description'     => ($firstEquipment['description'] ?? null) ?: ($data['description'] ?? null),
+            'serial_number'   => ($firstEquipment['serial_number'] ?? null) ?: ($data['serial_number'] ?? $data['serialNo'] ?? null),
+            'sbu_number'      => ($firstEquipment['sbu_number'] ?? null) ?: ($data['sbu_number'] ?? $data['sbuNumber'] ?? null),
             'sbsi_branch'     => $data['sbsi_branch'] ?? $data['sbsiBranch'] ?? null,
             'equipment_name'  => $firstEquipment !== null ? $firstEquipment['equipment_name'] : ($data['equipment_name'] ?? $data['equipmentName'] ?? $product?->product_name),
             'brand'           => $firstEquipment !== null ? $firstEquipment['brand'] : ($data['brand'] ?? $product?->brand ?? $product?->manufacturer),
@@ -478,9 +543,17 @@ class ContractController extends Controller
             'brand'           => 'nullable|string|max:255',
             'model'           => 'nullable|string|max:255',
             'equipment_items'                  => 'nullable|array|max:20',
+            'equipment_items.*.product_id'     => 'nullable|integer|min:1',
+            'equipment_items.*.item_code'      => 'nullable|string|max:255',
+            'equipment_items.*.description'    => 'nullable|string',
+            'equipment_items.*.serial_number'  => 'nullable|string|max:255',
+            'equipment_items.*.sbu_number'     => 'nullable|string|max:255',
             'equipment_items.*.equipment_name' => 'nullable|string|max:255',
             'equipment_items.*.brand'          => 'nullable|string|max:255',
             'equipment_items.*.model'          => 'nullable|string|max:255',
+            'equipment_items.*.from_prs'       => 'nullable|boolean',
+            'equipment_items.*.locked_fields'  => 'nullable|array',
+            'equipment_items.*.locked_fields.*' => 'string',
             'region'          => 'required|string|in:Luzon,Visayas,Mindanao',
             'start_date'      => 'required|date',
             'end_date'        => 'required|date|after:start_date',
@@ -698,10 +771,10 @@ class ContractController extends Controller
             'bp_name'         => $data['bp_name'] ?? $data['businessPartner'] ?? null,
             'category'        => $data['category'] ?? null,
             'status'          => $data['status'] ?? $data['workflow_status'] ?? null,
-            'item_code'       => $data['item_code'] ?? $data['itemCode'] ?? null,
-            'description'     => $data['description'] ?? null,
-            'serial_number'   => $data['serial_number'] ?? $data['serialNo'] ?? null,
-            'sbu_number'      => $data['sbu_number'] ?? $data['sbuNumber'] ?? null,
+            'item_code'       => ($firstUpdateEquipment['item_code'] ?? null) ?: ($data['item_code'] ?? $data['itemCode'] ?? null),
+            'description'     => ($firstUpdateEquipment['description'] ?? null) ?: ($data['description'] ?? null),
+            'serial_number'   => ($firstUpdateEquipment['serial_number'] ?? null) ?: ($data['serial_number'] ?? $data['serialNo'] ?? null),
+            'sbu_number'      => ($firstUpdateEquipment['sbu_number'] ?? null) ?: ($data['sbu_number'] ?? $data['sbuNumber'] ?? null),
             'sbsi_branch'     => $data['sbsi_branch'] ?? $data['sbsiBranch'] ?? $contract->sbsi_branch,
             'equipment_name'  => $hasEquipmentItemsKey
                 ? ($firstUpdateEquipment['equipment_name'] ?? null)
@@ -734,9 +807,17 @@ class ContractController extends Controller
             'brand'           => 'nullable|string|max:255',
             'model'           => 'nullable|string|max:255',
             'equipment_items'                  => 'nullable|array|max:20',
+            'equipment_items.*.product_id'     => 'nullable|integer|min:1',
+            'equipment_items.*.item_code'      => 'nullable|string|max:255',
+            'equipment_items.*.description'    => 'nullable|string',
+            'equipment_items.*.serial_number'  => 'nullable|string|max:255',
+            'equipment_items.*.sbu_number'     => 'nullable|string|max:255',
             'equipment_items.*.equipment_name' => 'nullable|string|max:255',
             'equipment_items.*.brand'          => 'nullable|string|max:255',
             'equipment_items.*.model'          => 'nullable|string|max:255',
+            'equipment_items.*.from_prs'       => 'nullable|boolean',
+            'equipment_items.*.locked_fields'  => 'nullable|array',
+            'equipment_items.*.locked_fields.*' => 'string',
             'region'          => 'required|string|in:Luzon,Visayas,Mindanao',
             'start_date'      => 'required|date',
             'end_date'        => 'required|date|after:start_date',
