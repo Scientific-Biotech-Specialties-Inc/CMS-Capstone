@@ -4,7 +4,18 @@ import type { ContractRegion, EquipmentItem, UploadedDoc } from '@/types/contrac
 const DRAFT_STORAGE_KEY = 'cms_create_contract_draft_v1'
 
 function emptyEquipmentRow(): EquipmentItem {
-  return { equipmentName: '', brand: '', model: '' }
+  return {
+    productId: null,
+    itemCode: '',
+    description: '',
+    serialNo: '',
+    sbuNumber: '',
+    equipmentName: '',
+    brand: '',
+    model: '',
+    fromPrs: false,
+    lockedFields: [],
+  }
 }
 
 export interface DraftForm {
@@ -201,8 +212,20 @@ export interface SaveDraftTarget {
 export function useCreateContractDraft() {
   function saveDraft(form: DraftForm, docs: UploadedDoc[], role: Draft['role'], target?: SaveDraftTarget) {
     const clonedItems = form.equipmentItems && form.equipmentItems.length > 0
-      ? form.equipmentItems.map(item => ({ ...item }))
-      : [{ equipmentName: form.equipmentName || '', brand: form.brand || '', model: form.model || '' }]
+      ? form.equipmentItems.map(item => ({
+          ...item,
+          lockedFields: item.lockedFields ? [...item.lockedFields] : undefined,
+        }))
+      : [{
+          productId: form.productId ?? null,
+          itemCode: form.itemCode || '',
+          description: form.description || '',
+          serialNo: form.serialNo || '',
+          sbuNumber: form.sbuNumber || '',
+          equipmentName: form.equipmentName || '',
+          brand: form.brand || '',
+          model: form.model || '',
+        }]
     draft.form = { ...form, equipmentItems: clonedItems }
     draft.docs   = [...docs]
     draft.role   = role
@@ -221,8 +244,20 @@ export function useCreateContractDraft() {
     if (!draft.active) hydrateFromSession()
     if (!draft.active) return null
     const clonedItems = draft.form.equipmentItems && draft.form.equipmentItems.length > 0
-      ? draft.form.equipmentItems.map(item => ({ ...item }))
-      : [{ equipmentName: draft.form.equipmentName || '', brand: draft.form.brand || '', model: draft.form.model || '' }]
+      ? draft.form.equipmentItems.map(item => ({
+          ...item,
+          lockedFields: item.lockedFields ? [...item.lockedFields] : undefined,
+        }))
+      : [{
+          productId: draft.form.productId ?? null,
+          itemCode: draft.form.itemCode || '',
+          description: draft.form.description || '',
+          serialNo: draft.form.serialNo || '',
+          sbuNumber: draft.form.sbuNumber || '',
+          equipmentName: draft.form.equipmentName || '',
+          brand: draft.form.brand || '',
+          model: draft.form.model || '',
+        }]
     return { ...draft, form: { ...draft.form, equipmentItems: clonedItems }, docs: [...draft.docs] }
   }
 

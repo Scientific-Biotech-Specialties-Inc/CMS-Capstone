@@ -26,10 +26,26 @@ export type ContractRegion = 'Luzon' | 'Visayas' | 'Mindanao'
 export type FilterTab = 'all' | 'draft' | ContractLifecycleStatus
 export type StatusFilter   = '' | ContractApprovalStatus | ContractWorkflowStatus
 
+export type EquipmentItemLockableField =
+  | 'itemCode'
+  | 'description'
+  | 'serialNo'
+  | 'sbuNumber'
+  | 'equipmentName'
+  | 'brand'
+  | 'model'
+
 export interface EquipmentItem {
+  productId?:    number | null
+  itemCode?:     string
+  description?:  string
+  serialNo?:     string
+  sbuNumber?:    string
   equipmentName: string
   brand:         string
   model:         string
+  fromPrs?:      boolean
+  lockedFields?: EquipmentItemLockableField[]
 }
 
 export interface Contract {

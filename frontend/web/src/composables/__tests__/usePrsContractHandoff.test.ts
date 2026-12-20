@@ -7,6 +7,7 @@ import {
   readPrsContractLink,
   usePrsContractHandoff,
   type CatalogProduct,
+  type EquipmentFormRow,
 } from '../usePrsContractHandoff'
 import ProductCatalogSelect from '@/components/shared/ProductCatalogSelect.vue'
 
@@ -132,7 +133,7 @@ describe('PRS catalog sync error handling', () => {
       sbuNumber: '',
       description: '',
       serialNo: '',
-      equipmentItems: [{ equipmentName: '', brand: '', model: '' }],
+      equipmentItems: [{ equipmentName: '', brand: '', model: '' }] as EquipmentFormRow[],
     }
 
     expect(isEquipmentRowEmpty(form.equipmentItems[0])).toBe(true)
@@ -141,6 +142,10 @@ describe('PRS catalog sync error handling', () => {
     applyCatalogProductToForm(form, prodA, 'fill-empty')
     expect(form.equipmentItems).toHaveLength(1)
     expect(form.equipmentItems[0]?.equipmentName).toBe('AnaeroGen 2.5L')
+    expect(form.equipmentItems[0]?.itemCode).toBe('ITM-0101')
+    expect(form.equipmentItems[0]?.sbuNumber).toBe('SBU-004')
+    expect(form.equipmentItems[0]?.fromPrs).toBe(true)
+    expect(form.equipmentItems[0]?.lockedFields).toContain('itemCode')
     expect(form.itemCode).toBe('ITM-0101')
     expect(findFirstEmptyEquipmentRowIndex(form.equipmentItems)).toBe(-1)
 
@@ -150,7 +155,10 @@ describe('PRS catalog sync error handling', () => {
     applyCatalogProductToForm(form, prodB, 'fill-empty')
     expect(form.equipmentItems).toHaveLength(2)
     expect(form.equipmentItems[0]?.equipmentName).toBe('AnaeroGen 2.5L')
+    expect(form.equipmentItems[0]?.itemCode).toBe('ITM-0101')
     expect(form.equipmentItems[1]?.equipmentName).toBe('Sysmex XN-1000')
+    expect(form.equipmentItems[1]?.itemCode).toBe('ITM-0202')
+    expect(form.equipmentItems[1]?.sbuNumber).toBe('SBU-002')
     expect(form.itemCode).toBe('ITM-0101')
 
     // User picks a third product when all rows are full -> append creates row 2

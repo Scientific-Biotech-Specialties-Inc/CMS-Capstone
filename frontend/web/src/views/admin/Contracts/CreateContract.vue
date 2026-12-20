@@ -7,10 +7,16 @@ import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
 import {
   applyCatalogProductToForm,
+  createEmptyEquipmentRow,
+  createEquipmentTouchedRow,
   findFirstEmptyEquipmentRowIndex,
+  isEquipmentItemRowValid,
   readPrsContractLink,
+  serializeEquipmentItemsForApi,
   usePrsContractHandoff,
+  validateEquipmentItemRow,
   type CatalogProduct,
+  type EquipmentItemTouched,
 } from '@/composables/usePrsContractHandoff'
 import ProductCatalogSelect from '@/components/shared/ProductCatalogSelect.vue'
 import ProductPlacementDialog from '@/components/shared/ProductPlacementDialog.vue'
@@ -22,7 +28,6 @@ import type { OcrExtractedData } from '@/types/ocr'
 import { useCreateContractDraft } from '@/composables/useCreateContractDraft'
 import OcrImportDialog from '@/views/admin/Contracts/OcrImportDialog.vue'
 import ConfirmationDialog from '@/components/shared/ConfirmationDialog.vue'
-import PrefixedNumberInput from '@/components/shared/PrefixedNumberInput.vue'
 import FormSelect from '@/components/shared/FormSelect.vue'
 import { useDocumentUpload } from '@/composables/useDocumentUpload'
 import { useSbsiBranches } from '@/composables/useSbsiBranches'
@@ -81,21 +86,39 @@ function handleOcrSuccess(data: OcrExtractedData, file: File) {
     form.category = data.category
     touched.category = true
   }
-  if (data.item_code) {
-    form.itemCode = data.item_code
-    touched.itemCode = true
-  }
-  if (data.description) {
-    form.description = data.description
-    touched.description = true
-  }
-  if (data.serial_number) {
-    form.serialNo = data.serial_number
-    touched.serialNo = true
-  }
-  if (data.sbu_number) {
-    form.sbuNumber = data.sbu_number
-    touched.sbuNumber = true
+  if (data.item_code || data.description || data.serial_number || data.sbu_number) {
+    const first = form.equipmentItems[0] ?? createEmptyEquipmentRow()
+    if (!first.fromPrs) {
+      const nextFirst = { ...first }
+      if (!equipmentTouched.value[0]) {
+        equipmentTouched.value[0] = createEquipmentTouchedRow()
+      }
+      if (data.item_code) {
+        form.itemCode = data.item_code
+        nextFirst.itemCode = data.item_code
+        touched.itemCode = true
+        equipmentTouched.value[0].itemCode = true
+      }
+      if (data.description) {
+        form.description = data.description
+        nextFirst.description = data.description
+        touched.description = true
+        equipmentTouched.value[0].description = true
+      }
+      if (data.serial_number) {
+        form.serialNo = data.serial_number
+        nextFirst.serialNo = data.serial_number
+        touched.serialNo = true
+        equipmentTouched.value[0].serialNo = true
+      }
+      if (data.sbu_number) {
+        form.sbuNumber = data.sbu_number
+        nextFirst.sbuNumber = data.sbu_number
+        touched.sbuNumber = true
+        equipmentTouched.value[0].sbuNumber = true
+      }
+      form.equipmentItems = [nextFirst, ...form.equipmentItems.slice(1)]
+    }
   }
   if (data.region && data.region !== 'Unknown') {
     form.region = data.region as ContractRegion
@@ -162,7 +185,7 @@ const form = reactive<FormState>({
   equipmentName:   '',
   brand:           '',
   model:           '',
-  equipmentItems:  [{ equipmentName: '', brand: '', model: '' }],
+  equipmentItems:  [createEmptyEquipmentRow()],
   region:          '',
   startDate:       '',
   endDate:         '',
@@ -254,49 +277,68 @@ const categories = computed(() => contractTypes.value)
 
 const regions: ContractRegion[] = ['Luzon', 'Visayas', 'Mindanao']
 
-const equipmentTouched = ref<Array<{ brand: boolean; model: boolean }>>([{ brand: false, model: false }])
+const equipmentTouched = ref<EquipmentItemTouched[]>([createEquipmentTouchedRow()])
 
 watch(
   () => form.equipmentItems,
   (items) => {
     const first = items[0]
+    form.productId = first?.productId ?? undefined
+    form.itemCode = first?.itemCode ?? ''
+    form.description = first?.description ?? ''
+    form.serialNo = first?.serialNo ?? ''
+    form.sbuNumber = first?.sbuNumber ?? ''
     form.equipmentName = first?.equipmentName ?? ''
     form.brand = first?.brand ?? ''
     form.model = first?.model ?? ''
     while (equipmentTouched.value.length < items.length) {
-      equipmentTouched.value.push({ brand: false, model: false })
+      equipmentTouched.value.push(createEquipmentTouchedRow())
     }
   },
   { deep: true }
 )
 
 const equipmentErrors = computed(() =>
-  form.equipmentItems.map((item, idx) => ({
-    brand: equipmentTouched.value[idx]?.brand && !String(item.brand || '').trim() ? 'Brand is required.' : '',
-    model: equipmentTouched.value[idx]?.model && !String(item.model || '').trim() ? 'Model is required.' : '',
-  }))
+  form.equipmentItems.map((item, idx) =>
+    validateEquipmentItemRow(
+      item,
+      equipmentTouched.value[idx] ?? createEquipmentTouchedRow(),
+      idx === 0 ? serverErrors : undefined,
+    )
+  )
 )
 
 function handleEquipmentBlur(index: number, field: keyof EquipmentItem) {
-  if (field === 'brand' || field === 'model') {
+  if (
+    field === 'itemCode'
+    || field === 'description'
+    || field === 'serialNo'
+    || field === 'sbuNumber'
+    || field === 'brand'
+    || field === 'model'
+  ) {
     if (!equipmentTouched.value[index]) {
-      equipmentTouched.value[index] = { brand: false, model: false }
+      equipmentTouched.value[index] = createEquipmentTouchedRow()
     }
     equipmentTouched.value[index][field] = true
   }
 }
 
 function handleAddEquipmentRow() {
-  equipmentTouched.value.push({ brand: false, model: false })
+  equipmentTouched.value.push(createEquipmentTouchedRow())
 }
 
 function handleRemoveEquipmentRow(index: number) {
   equipmentTouched.value.splice(index, 1)
 }
 
+function handleClearPrsRow(index: number) {
+  equipmentTouched.value[index] = createEquipmentTouchedRow()
+}
+
 function touchAll() {
   (Object.keys(touched) as (keyof FormState)[]).forEach(k => { touched[k] = true })
-  equipmentTouched.value = form.equipmentItems.map(() => ({ brand: true, model: true }))
+  equipmentTouched.value = form.equipmentItems.map(() => createEquipmentTouchedRow(true))
 }
 
 function isValid() {
@@ -305,13 +347,9 @@ function isValid() {
     !suspendedVendorMatch.value &&
     (vendorOptions.value.length === 0 || isVerifiedPartner.value) &&
     form.category &&
-    form.itemCode.trim() && /^ITM-\d{4}$/.test(form.itemCode.trim()) &&
-    form.description.trim() &&
-    form.serialNo.trim() && /^SN-\d{4}-\d{4}$/.test(form.serialNo.trim()) &&
-    form.sbuNumber.trim() && /^SBU-\d{3}$/.test(form.sbuNumber.trim()) &&
     form.sbsiBranch &&
     form.equipmentItems.length > 0 &&
-    form.equipmentItems.every(item => String(item.brand || '').trim() && String(item.model || '').trim()) &&
+    form.equipmentItems.every(item => isEquipmentItemRowValid(item)) &&
     form.region &&
     form.startDate && form.startDate >= minDate && form.startDate <= maxDate &&
     form.endDate && form.endDate <= maxDate &&
@@ -396,11 +434,7 @@ async function handleSubmit() {
       equipment_name: String(form.equipmentItems[0]?.equipmentName || '').trim() || null,
       brand:         String(form.equipmentItems[0]?.brand || '').trim(),
       model:         String(form.equipmentItems[0]?.model || '').trim(),
-      equipment_items: form.equipmentItems.map(item => ({
-        equipment_name: String(item.equipmentName || '').trim() || null,
-        brand: String(item.brand || '').trim(),
-        model: String(item.model || '').trim(),
-      })),
+      equipment_items: serializeEquipmentItemsForApi(form.equipmentItems),
       region:        form.region,
       start_date:    form.startDate,
       end_date:      form.endDate,
@@ -592,6 +626,11 @@ function handleReplaceFirstProduct() {
 }
 
 function handleProductClear() {
+  const first = form.equipmentItems[0]
+  if (first && (first.fromPrs || first.productId)) {
+    form.equipmentItems = [createEmptyEquipmentRow(), ...form.equipmentItems.slice(1)]
+    equipmentTouched.value[0] = createEquipmentTouchedRow()
+  }
   form.productId = undefined
 }
 
@@ -699,70 +738,7 @@ onClickOutside(suggestionsContainer, () => {
           @clear="handleProductClear"
         />
         <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
-
-          <!-- Item Code -->
-          <div class="flex flex-col gap-1.5">
-            <label class="text-xs font-semibold text-black/55">Item Code <span class="text-red-500">*</span></label>
-            <PrefixedNumberInput
-              v-model="form.itemCode"
-              prefix="ITM-"
-              placeholder="0041"
-              numeric-only
-              :max-length="4"
-              :error="!!errors.itemCode"
-              @blur="touched.itemCode = true"
-            />
-            <p v-if="errors.itemCode" class="text-xs text-red-500">{{ errors.itemCode }}</p>
-          </div>
-
-          <!-- Description -->
-          <div class="flex flex-col gap-1.5">
-            <label class="text-xs font-semibold text-black/55">Description <span class="text-red-500">*</span></label>
-            <input
-              v-model="form.description"
-              @blur="touched.description = true"
-              type="text"
-              placeholder="e.g. Network Infrastructure"
-              class="h-9 rounded-lg border px-3 text-sm placeholder:text-black/25 focus:outline-none focus:ring-2 transition"
-              :class="errors.description
-                ? 'border-red-400 focus:border-red-400 focus:ring-red-200/50'
-                : 'border-black/12 focus:border-brand-blue focus:ring-brand-blue/15'"
-            />
-            <p v-if="errors.description" class="text-xs text-red-500">{{ errors.description }}</p>
-          </div>
-
-          <!-- Serial No -->
-          <div class="flex flex-col gap-1.5">
-            <label class="text-xs font-semibold text-black/55">Serial No <span class="text-red-500">*</span></label>
-            <PrefixedNumberInput
-              v-model="form.serialNo"
-              prefix="SN-"
-              placeholder="2026-0041"
-              numeric-only
-              :auto-dash-after="4"
-              :max-length="9"
-              :error="!!errors.serialNo"
-              @blur="touched.serialNo = true"
-            />
-            <p v-if="errors.serialNo" class="text-xs text-red-500">{{ errors.serialNo }}</p>
-          </div>
-
-          <!-- SBU Number -->
-          <div class="flex flex-col gap-1.5">
-            <label class="text-xs font-semibold text-black/55">SBU Number <span class="text-red-500">*</span></label>
-            <PrefixedNumberInput
-              v-model="form.sbuNumber"
-              prefix="SBU-"
-              placeholder="001"
-              numeric-only
-              :max-length="3"
-              :error="!!errors.sbuNumber"
-              @blur="touched.sbuNumber = true"
-            />
-            <p v-if="errors.sbuNumber" class="text-xs text-red-500">{{ errors.sbuNumber }}</p>
-          </div>
-
-          <!-- Equipment / Machine Name, Brand, Model (Repeatable Rows) -->
+          <!-- Item Code, Description, Serial No, SBU Number, Equipment / Machine Name, Brand, Model (Repeatable Rows) -->
           <EquipmentItemsInput
             v-model="form.equipmentItems"
             :errors="equipmentErrors"
@@ -770,8 +746,8 @@ onClickOutside(suggestionsContainer, () => {
             @blur-field="handleEquipmentBlur"
             @add-row="handleAddEquipmentRow"
             @remove-row="handleRemoveEquipmentRow"
+            @clear-prs="handleClearPrsRow"
           />
-
         </div>
       </div>
 

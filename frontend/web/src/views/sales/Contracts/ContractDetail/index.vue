@@ -14,7 +14,8 @@ import { useEmailPreferences } from '@/composables/useEmailPreferences'
 import { useCreateContractDraft } from '@/composables/useCreateContractDraft'
 import { useNotifications } from '@/composables/useNotifications'
 import { isContractSignedLocked, remainingDays } from '@/types/contract'
-import type { ContractApprovalStatus, ContractWorkflowStatus, ContractRegion, UploadedDoc, SupportingExpenseSummary } from '@/types/contract'
+import type { ContractApprovalStatus, ContractWorkflowStatus, ContractRegion, EquipmentItem, UploadedDoc, SupportingExpenseSummary } from '@/types/contract'
+import { createEmptyEquipmentRow, mapApiEquipmentItems, serializeEquipmentItemsForApi } from '@/composables/usePrsContractHandoff'
 import type { StoredContract } from '@/composables/useContractStore'
 import ContractDetailHeader       from './ContractDetailHeader.vue'
 import ContractInfoSection        from './ContractInfoSection.vue'
@@ -270,15 +271,7 @@ function mapApiToContract(data: any): StoredContract {
     equipmentName:   data.equipment_name ?? '',
     brand:           data.brand ?? '',
     model:           data.model ?? '',
-    equipmentItems:  Array.isArray(data.equipment_items) && data.equipment_items.length > 0
-      ? data.equipment_items.map((item: any) => ({
-          equipmentName: item?.equipment_name ?? item?.equipmentName ?? '',
-          brand: item?.brand ?? '',
-          model: item?.model ?? '',
-        }))
-      : (data.equipment_name || data.brand || data.model
-          ? [{ equipmentName: data.equipment_name ?? '', brand: data.brand ?? '', model: data.model ?? '' }]
-          : []),
+    equipmentItems:  mapApiEquipmentItems(data),
     region:          (data.region ?? '') as ContractRegion,
     startDate:       data.start_date ?? '',
     endDate:         data.end_date ?? '',
@@ -810,7 +803,7 @@ const editForm = reactive({
   equipmentName:   '',
   brand:           '',
   model:           '',
-  equipmentItems:  [{ equipmentName: '', brand: '', model: '' }] as Array<{ equipmentName: string; brand: string; model: string }>,
+  equipmentItems:  [createEmptyEquipmentRow()] as EquipmentItem[],
   region:          '' as ContractRegion | '',
   startDate:       '',
   endDate:         '',
@@ -842,10 +835,10 @@ const dateError = computed(() =>
 const isFormValid = computed(() =>
   !!editForm.businessPartner &&
   !!editForm.category &&
-  !!editForm.itemCode &&
-  !!editForm.description &&
-  !!editForm.serialNo &&
-  !!editForm.sbuNumber &&
+  !!(editForm.equipmentItems[0]?.itemCode || editForm.itemCode) &&
+  !!(editForm.equipmentItems[0]?.description || editForm.description) &&
+  !!(editForm.equipmentItems[0]?.serialNo || editForm.serialNo) &&
+  !!(editForm.equipmentItems[0]?.sbuNumber || editForm.sbuNumber) &&
   !!editForm.region &&
   !!editForm.startDate &&
   !!editForm.endDate &&
@@ -871,11 +864,24 @@ function startEdit() {
     brand:           contract.value.brand ?? '',
     model:           contract.value.model ?? '',
     equipmentItems:  contract.value.equipmentItems && contract.value.equipmentItems.length > 0
-      ? contract.value.equipmentItems.map(item => ({ ...item }))
+      ? contract.value.equipmentItems.map((item, idx) => ({
+          ...item,
+          itemCode: item.itemCode || (idx === 0 ? contract.value!.itemCode : ''),
+          description: item.description || (idx === 0 ? contract.value!.description : ''),
+          serialNo: item.serialNo || (idx === 0 ? contract.value!.serialNo : ''),
+          sbuNumber: item.sbuNumber || (idx === 0 ? (contract.value!.sbuNumber ?? '') : ''),
+          lockedFields: item.lockedFields ? [...item.lockedFields] : undefined,
+        }))
       : [{
+          itemCode: contract.value.itemCode ?? '',
+          description: contract.value.description ?? '',
+          serialNo: contract.value.serialNo ?? '',
+          sbuNumber: contract.value.sbuNumber ?? '',
           equipmentName: contract.value.equipmentName ?? '',
           brand: contract.value.brand ?? '',
           model: contract.value.model ?? '',
+          fromPrs: false,
+          lockedFields: [],
         }],
     region:          contract.value.region,
     startDate:       contract.value.startDate,
@@ -908,24 +914,20 @@ async function confirmSaveEdit() {
   showConfirm.value = false
   savingEdit.value = true
   try {
+    const firstItem = editForm.equipmentItems[0]
     const payload: Record<string, unknown> = {
       bp_name:       editForm.businessPartner,
       category:      editForm.category,
-      item_code:     editForm.itemCode,
-      description:   editForm.description,
-      serial_number: editForm.serialNo,
-      sbu_number:    editForm.sbuNumber,
+      item_code:     String(firstItem?.itemCode || editForm.itemCode || '').trim(),
+      description:   String(firstItem?.description || editForm.description || '').trim(),
+      serial_number: String(firstItem?.serialNo || editForm.serialNo || '').trim(),
+      sbu_number:    String(firstItem?.sbuNumber || editForm.sbuNumber || '').trim(),
       sbsi_branch:   editForm.sbsiBranch || null,
-      equipment_name: String(editForm.equipmentItems[0]?.equipmentName || '').trim() || null,
-      brand:         String(editForm.equipmentItems[0]?.brand || '').trim() || null,
-      model:         String(editForm.equipmentItems[0]?.model || '').trim() || null,
-      equipment_items: editForm.equipmentItems
-        .map(item => ({
-          equipment_name: String(item.equipmentName || '').trim() || null,
-          brand: String(item.brand || '').trim() || null,
-          model: String(item.model || '').trim() || null,
-        }))
-        .filter(item => item.equipment_name || item.brand || item.model),
+      equipment_name: String(firstItem?.equipmentName || '').trim() || null,
+      brand:         String(firstItem?.brand || '').trim() || null,
+      model:         String(firstItem?.model || '').trim() || null,
+      equipment_items: serializeEquipmentItemsForApi(editForm.equipmentItems)
+        .filter(item => item.item_code || item.description || item.serial_number || item.sbu_number || item.equipment_name || item.brand || item.model),
       region:        editForm.region,
       start_date:    editForm.startDate,
       end_date:      editForm.endDate,
