@@ -143,6 +143,9 @@ class AuditLogController extends Controller
                 $action = 'Playbook Clause Created';
             }
 
+            $remark = trim((string) ($new_data['edit_remark'] ?? $new_data['reason'] ?? $new_data['remark'] ?? ''));
+            $remarkSuffix = $remark !== '' ? " — Remark: \"{$remark}\"" : '';
+
             $description = '';
             if ($action === 'Contract Created') {
                 $description = "Created Contract #{$log->entity_id}";
@@ -180,9 +183,47 @@ class AuditLogController extends Controller
             } elseif ($log->action === 'playbook_clause_updated' || $log->action === 'playbook_clause_created') {
                 $code = $new_data['clause_code'] ?? $old_data['clause_code'] ?? "#{$log->entity_id}";
                 $title = $new_data['title'] ?? $old_data['title'] ?? '';
-                $remark = $new_data['remark'] ?? '';
                 $verb = $log->action === 'playbook_clause_created' ? 'Created' : 'Updated';
-                $description = trim("{$verb} playbook clause {$code}" . ($title !== '' ? " ({$title})" : '') . ($remark !== '' ? " — Remark: \"{$remark}\"" : ''));
+                $description = trim("{$verb} playbook clause {$code}" . ($title !== '' ? " ({$title})" : '') . $remarkSuffix);
+            } elseif (in_array($log->action, ['workflow_created', 'workflow_updated', 'workflow_activated', 'workflow_deactivated', 'workflow_deleted'], true)) {
+                $wfName = $new_data['name'] ?? $old_data['name'] ?? "#{$log->entity_id}";
+                $verb = match ($log->action) {
+                    'workflow_created'     => 'Created',
+                    'workflow_updated'     => 'Updated',
+                    'workflow_activated'   => 'Activated',
+                    'workflow_deactivated' => 'Deactivated',
+                    'workflow_deleted'     => 'Deleted',
+                };
+                $restartCount = isset($new_data['restarted_contract_ids']) && is_array($new_data['restarted_contract_ids'])
+                    ? count($new_data['restarted_contract_ids'])
+                    : 0;
+                $extra = $restartCount > 0 ? " (restarted {$restartCount} contract" . ($restartCount === 1 ? '' : 's') . ')' : '';
+                $description = trim("{$verb} workflow \"{$wfName}\"{$extra}{$remarkSuffix}");
+            } elseif (in_array($log->action, ['contract_type_created', 'contract_type_updated', 'contract_type_deleted', 'contract_type_archived'], true)) {
+                $catName = $new_data['category_name'] ?? $old_data['category_name'] ?? "#{$log->entity_id}";
+                $verb = match ($log->action) {
+                    'contract_type_created'  => 'Created',
+                    'contract_type_updated'  => 'Updated',
+                    'contract_type_deleted'  => 'Deleted',
+                    'contract_type_archived' => 'Archived',
+                };
+                $description = trim("{$verb} contract type \"{$catName}\"{$remarkSuffix}");
+            } elseif ($log->action === 'role_ai_permissions_updated') {
+                $roleLabel = $new_data['role_name'] ?? (string) $log->entity_id;
+                $perms = isset($new_data['permissions']) && is_array($new_data['permissions'])
+                    ? implode(', ', $new_data['permissions'])
+                    : 'none';
+                $permsText = $perms !== '' ? $perms : 'none';
+                $description = trim("Updated AI permissions for {$roleLabel} ({$permsText}){$remarkSuffix}");
+            } elseif ($log->action === 'backup_settings_updated') {
+                $description = trim("Updated database backup settings{$remarkSuffix}");
+            } elseif ($log->action === 'database_backup_deleted') {
+                $fileName = $old_data['file_name'] ?? "#{$log->entity_id}";
+                $description = trim("Deleted database backup \"{$fileName}\"{$remarkSuffix}");
+            } elseif (in_array($log->action, ['approval_instance_restarted', 'approval_task_reassigned', 'approval_task_escalated', 'approval_task_admin_override', 'approval_step_nudged', 'role_fallback_updated', 'role_fallback_deleted', 'proxy_delegation_created'], true)) {
+                $label = ucfirst(str_replace('_', ' ', strtolower($log->action)));
+                $ref = $new_data['role_name'] ?? $old_data['role_name'] ?? "#{$log->entity_id}";
+                $description = trim("{$label} ({$ref}){$remarkSuffix}");
             } elseif ($log->action === 'permission_denied') {
                 $reqPerm = $new_data['required_permission'] ?? 'N/A';
                 $description = "Access Denied: Lacks '{$reqPerm}' permission";
@@ -190,9 +231,10 @@ class AuditLogController extends Controller
                 'ROLE_CREATED', 'ROLE_UPDATED', 'ROLE_DELETED', 'ROLE_ASSIGNED', 
                 'ROLE_PERMISSIONS_UPDATED', 'PERMISSION_ROLES_UPDATED'
             ])) {
-                $description = $new_data['message'] ?? (ucfirst(strtolower($log->action)) . " {$log->entity_type}");
+                $description = trim(($new_data['message'] ?? (ucfirst(strtolower($log->action)) . " {$log->entity_type}")) . $remarkSuffix);
             } else {
-                $description = $new_data['message'] ?? (ucfirst(str_replace('_', ' ', strtolower($log->action))) . " {$log->entity_type}");
+                $base = $new_data['message'] ?? (ucfirst(str_replace('_', ' ', strtolower($log->action))) . " {$log->entity_type}");
+                $description = str_contains($base, $remark) && $remark !== '' ? $base : trim($base . $remarkSuffix);
             }
 
             $performedAtStr = $log->performed_at 

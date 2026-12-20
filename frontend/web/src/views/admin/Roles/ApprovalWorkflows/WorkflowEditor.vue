@@ -120,7 +120,7 @@ function onDraftClick() {
 }
 
 function onActivateClick() {
-  if (isCleanTypeDraft.value) {
+  if (isCleanTypeDraft.value && !isEditing.value) {
     void doSave('active', { restart_scope: 'none', restart_contract_ids: [] })
   } else {
     showActivation.value = true

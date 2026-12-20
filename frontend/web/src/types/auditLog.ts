@@ -17,6 +17,8 @@ export type ActionType =
   | 'approval_task_escalated' | 'approval_task_admin_override'
   | 'approval_step_nudged' | 'role_fallback_updated'
   | 'role_fallback_deleted' | 'proxy_delegation_created'
+  | 'role_ai_permissions_updated' | 'backup_settings_updated'
+  | 'database_backup_deleted'
 
 export interface LogEntry {
   id: string
@@ -81,6 +83,9 @@ export const actionOptions: Array<ActionType | 'All'> = [
   'role_fallback_updated',
   'role_fallback_deleted',
   'proxy_delegation_created',
+  'role_ai_permissions_updated',
+  'backup_settings_updated',
+  'database_backup_deleted',
 ]
 
 export const actionBadge: Record<ActionType, string> = {
@@ -130,6 +135,9 @@ export const actionBadge: Record<ActionType, string> = {
   'role_fallback_updated':        'bg-brand-blue/8 text-brand-blue border-brand-blue/20',
   'role_fallback_deleted':        'bg-red-50 text-red-600 border-red-200',
   'proxy_delegation_created':     'bg-brand-navy/8 text-brand-navy border-brand-navy/20',
+  'role_ai_permissions_updated':  'bg-amber-50 text-amber-700 border-amber-200',
+  'backup_settings_updated':      'bg-amber-50 text-amber-700 border-amber-200',
+  'database_backup_deleted':      'bg-red-50 text-red-600 border-red-200',
 }
 
 const actionMap: Record<string, string> = {
@@ -158,6 +166,9 @@ const actionMap: Record<string, string> = {
   role_fallback_updated: 'Role Fallback Updated',
   role_fallback_deleted: 'Role Fallback Deleted',
   proxy_delegation_created: 'Proxy Assigned',
+  role_ai_permissions_updated: 'AI Permissions Updated',
+  backup_settings_updated: 'Backup Settings Updated',
+  database_backup_deleted: 'Backup Deleted',
   deleted: 'Deleted'
 }
 
