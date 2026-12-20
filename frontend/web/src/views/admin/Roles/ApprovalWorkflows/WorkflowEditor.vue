@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, ref, computed } from 'vue'
+import { reactive, ref, computed, watch, onMounted } from 'vue'
 import { Save, Loader2 } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/composables/useToast'
@@ -34,10 +34,14 @@ const { error: toastError } = useToast()
 const { saveWorkflow, lastSaveMeta, getStoredEditAuthToken } = useWorkflowBuilder()
 
 const isEditing = computed(() => !!props.workflow)
+const hasExistingContracts = computed(() => (props.contractType.total_contracts_count ?? 0) > 0)
 const createsVersion = computed(() => props.workflow?.status === 'active' || props.workflow?.has_runs === true)
 const activeVersion = computed(() => props.contractType.active_workflow?.id)
+const isCleanTypeDraft = computed(() => !hasExistingContracts.value && !activeVersion.value && !createsVersion.value)
 const activationLabel = computed(() => (activeVersion.value || createsVersion.value ? 'Activate New Version' : 'Activate'))
-const requiresRemarkForDraft = computed(() => isEditing.value || (props.contractType.total_contracts_count ?? 0) > 0)
+const requiresRemarkForDraft = computed(() => !isCleanTypeDraft.value)
+
+const draftStorageKey = computed(() => `cms_wf_draft:${props.contractType.contract_type_id}:${props.workflow?.id ?? 'new'}`)
 
 const showActivation = ref(false)
 const showDraftRemark = ref(false)
@@ -59,12 +63,67 @@ const steps = ref<WorkflowStep[]>(
 const saving = ref(false)
 const reviewers = ref<ExecutionReviewers>({ ...props.workflow?.execution_reviewers })
 const saveError = ref<string | null>(null)
+const restoredUnsaved = ref(false)
+
+function persistUnsavedDraft() {
+  try {
+    sessionStorage.setItem(
+      draftStorageKey.value,
+      JSON.stringify({
+        name: form.name,
+        resubmitMode: form.resubmitMode,
+        steps: steps.value,
+        reviewers: reviewers.value,
+      }),
+    )
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function clearUnsavedDraft() {
+  try {
+    sessionStorage.removeItem(draftStorageKey.value)
+  } catch {
+    // Ignore storage errors
+  }
+  restoredUnsaved.value = false
+}
+
+onMounted(() => {
+  try {
+    const raw = sessionStorage.getItem(draftStorageKey.value)
+    if (!raw) return
+    const saved = JSON.parse(raw)
+    if (saved && typeof saved === 'object') {
+      if (typeof saved.name === 'string') form.name = saved.name
+      if (saved.resubmitMode === 'restart' || saved.resubmitMode === 'resume_at_rejected') {
+        form.resubmitMode = saved.resubmitMode
+      }
+      if (Array.isArray(saved.steps)) steps.value = saved.steps
+      if (saved.reviewers && typeof saved.reviewers === 'object') reviewers.value = saved.reviewers
+      restoredUnsaved.value = true
+    }
+  } catch {
+    // Ignore corrupted cache
+  }
+})
+
+watch([() => form.name, () => form.resubmitMode, steps, reviewers], persistUnsavedDraft, { deep: true })
 
 function onDraftClick() {
   if (requiresRemarkForDraft.value) {
     showDraftRemark.value = true
   } else {
     void doSave('draft')
+  }
+}
+
+function onActivateClick() {
+  if (isCleanTypeDraft.value) {
+    void doSave('active', { restart_scope: 'none', restart_contract_ids: [] })
+  } else {
+    showActivation.value = true
   }
 }
 
@@ -96,6 +155,7 @@ async function doSave(
       },
       savedId,
     )
+    clearUnsavedDraft()
     emit('saved', status, lastSaveMeta?.value?.restarted_count ?? 0)
   } catch (e: unknown) {
     const err = e as Error & { passwordRequired?: boolean }
@@ -133,9 +193,17 @@ async function onPasswordVerified(token: string) {
 <template>
   <div class="space-y-4">
     <header>
-      <h1 class="text-xl font-bold text-slate-900 sm:text-2xl">
-        {{ isEditing ? 'Edit Workflow' : 'Create Workflow' }} · {{ contractType.contract_type_name }}
-      </h1>
+      <div class="flex flex-wrap items-center gap-2">
+        <h1 class="text-xl font-bold text-slate-900 sm:text-2xl">
+          {{ isEditing ? 'Edit Workflow' : 'Create Workflow' }} · {{ contractType.contract_type_name }}
+        </h1>
+        <span
+          v-if="restoredUnsaved"
+          class="rounded-full border border-brand-blue/25 bg-brand-blue/8 px-2.5 py-0.5 text-[11px] font-semibold text-brand-blue"
+        >
+          Unsaved Edits Restored
+        </span>
+      </div>
       <p class="mt-2 font-montserrat text-sm text-slate-600">
         Set the approval order and choose who confirms each execution stage.
       </p>
@@ -176,7 +244,7 @@ async function onPasswordVerified(token: string) {
         <Loader2 v-if="saving" class="size-4 animate-spin" />
         {{ createsVersion ? 'Save as New Draft' : 'Save Draft' }}
       </Button>
-      <Button :disabled="saving" class="bg-brand-navy text-white hover:bg-brand-dark" @click="showActivation = true">
+      <Button :disabled="saving" class="bg-brand-navy text-white hover:bg-brand-dark" @click="onActivateClick">
         <Loader2 v-if="saving" class="size-4 animate-spin" />
         <Save v-else class="size-4" />
         {{ activationLabel }}

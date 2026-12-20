@@ -9,7 +9,9 @@ import type {
   WorkflowSavePayload,
 } from '@/types/workflow'
 
-const EDIT_TOKEN_PREFIX = 'wf_edit_auth:'
+// Stored in memory only so normal dialog -> editor navigation works seamlessly,
+// while any browser refresh clears the token and re-prompts the warning/password modal.
+const editAuthTokens = new Map<number, string>()
 
 /**
  * Admin / Super Admin Workflow Builder data layer (Phase 4). Talks to
@@ -133,19 +135,77 @@ export function useWorkflowBuilder() {
     return json.data as Workflow
   }
 
-  async function duplicateWorkflow(sourceWorkflowId: number, targetContractTypeId: number, name: string): Promise<Workflow> {
+  async function duplicateWorkflow(
+    sourceWorkflowId: number,
+    options: { newContractTypeName?: string; targetContractTypeId?: number; name: string },
+  ): Promise<Workflow> {
     const res = await fetch(`${apiBase()}/workflows/${sourceWorkflowId}/duplicate`, {
       method: 'POST',
       headers: authHeaders(),
       credentials: 'same-origin',
-      body: JSON.stringify({ target_contract_type_id: targetContractTypeId, name }),
+      body: JSON.stringify({
+        ...(options.newContractTypeName ? { new_contract_type_name: options.newContractTypeName } : {}),
+        ...(options.targetContractTypeId ? { target_contract_type_id: options.targetContractTypeId } : {}),
+        name: options.name,
+      }),
     })
 
-    const json = await res.json()
+    const json = await res.json().catch(() => ({}))
     if (!res.ok) {
-      throw new Error(json.message || 'Failed to duplicate workflow.')
+      const messages = json.errors
+        ? Object.values(json.errors as Record<string, string[]>).flat()
+        : [json.message || 'Failed to create workflow from template.']
+      throw new Error(messages.join(' '))
     }
     return json.data as Workflow
+  }
+
+  async function deactivateWorkflow(
+    workflowId: number,
+    reason: string,
+    editAuthToken?: string | null,
+  ): Promise<{ workflow: Workflow; fallbackContractsCount: number }> {
+    const res = await fetch(`${apiBase()}/workflows/${workflowId}/deactivate`, {
+      method: 'POST',
+      headers: authHeaders(),
+      credentials: 'same-origin',
+      body: JSON.stringify({
+        reason,
+        ...(editAuthToken ? { edit_auth_token: editAuthToken } : {}),
+      }),
+    })
+
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      if (json.password_verification_required) {
+        const err = new Error(json.message || 'Password verification required.') as Error & { passwordRequired?: boolean }
+        err.passwordRequired = true
+        throw err
+      }
+      const messages = json.errors
+        ? Object.values(json.errors as Record<string, string[]>).flat()
+        : [json.message || 'Failed to deactivate workflow.']
+      throw new Error(messages.join(' '))
+    }
+
+    return {
+      workflow: json.data as Workflow,
+      fallbackContractsCount: Number(json.meta?.fallback_contracts_count ?? 0),
+    }
+  }
+
+  async function reactivateContractType(contractTypeId: number): Promise<ContractTypeWithWorkflow> {
+    const res = await fetch(`${apiBase()}/workflows/contract-types/${contractTypeId}/reactivate`, {
+      method: 'POST',
+      headers: authHeaders(),
+      credentials: 'same-origin',
+    })
+
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      throw new Error(json.message || 'Failed to reactivate contract type.')
+    }
+    return json.data as ContractTypeWithWorkflow
   }
 
   async function deleteWorkflow(workflowId: number, reason: string): Promise<void> {
@@ -175,17 +235,17 @@ export function useWorkflowBuilder() {
     }
     const token = json.data?.edit_auth_token as string
     if (token) {
-      sessionStorage.setItem(`${EDIT_TOKEN_PREFIX}${contractTypeId}`, token)
+      editAuthTokens.set(contractTypeId, token)
     }
     return token
   }
 
   function getStoredEditAuthToken(contractTypeId: number): string | null {
-    return sessionStorage.getItem(`${EDIT_TOKEN_PREFIX}${contractTypeId}`)
+    return editAuthTokens.get(contractTypeId) ?? null
   }
 
   function clearStoredEditAuthToken(contractTypeId: number): void {
-    sessionStorage.removeItem(`${EDIT_TOKEN_PREFIX}${contractTypeId}`)
+    editAuthTokens.delete(contractTypeId)
   }
 
   async function fetchAffectedContracts(
@@ -250,6 +310,8 @@ export function useWorkflowBuilder() {
     fetchWorkflow,
     saveWorkflow,
     duplicateWorkflow,
+    deactivateWorkflow,
+    reactivateContractType,
     deleteWorkflow,
     verifyWorkflowEditPassword,
     getStoredEditAuthToken,

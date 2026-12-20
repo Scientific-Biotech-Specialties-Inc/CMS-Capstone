@@ -42,8 +42,11 @@ describe('WorkflowEditWarningDialog', () => {
       },
     })
 
-    expect(wrapper.text()).toContain('WARNING: Existing Contracts Detected')
-    expect(wrapper.text()).toContain('3 existing contract(s)')
+    expect(wrapper.text()).toContain('Existing Contracts Detected')
+    expect(wrapper.text()).toContain('Total existing contracts')
+    expect(wrapper.text()).toContain('3')
+    expect(wrapper.text()).toContain('Ongoing contracts')
+    expect(wrapper.text()).toContain('2')
 
     const proceedBtn = wrapper.findAll('button').find(b => b.text().includes('Yes, Proceed'))
     await proceedBtn?.trigger('click')

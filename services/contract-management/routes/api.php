@@ -144,12 +144,14 @@ Route::middleware(['auth.internal'])->group(function () {
         Route::get('/contract-types',                             [\App\Http\Controllers\WorkflowController::class, 'contractTypes']);
         Route::post('/contract-types',                            [\App\Http\Controllers\WorkflowController::class, 'storeContractType']);
         Route::get('/contract-types/{id}/affected-contracts',     [\App\Http\Controllers\WorkflowController::class, 'affectedContracts']);
+        Route::post('/contract-types/{id}/reactivate',            [\App\Http\Controllers\WorkflowController::class, 'reactivateContractType']);
         Route::delete('/contract-types/{id}',                     [\App\Http\Controllers\WorkflowController::class, 'destroyContractType']);
         Route::get('/assignable-roles',                           [\App\Http\Controllers\WorkflowController::class, 'assignableRoles']);
         Route::get('/{id}',                                       [\App\Http\Controllers\WorkflowController::class, 'show']);
         Route::post('/',                                          [\App\Http\Controllers\WorkflowController::class, 'store']);
         Route::put('/{id}',                                       [\App\Http\Controllers\WorkflowController::class, 'update']);
         Route::post('/{id}/duplicate',                            [\App\Http\Controllers\WorkflowController::class, 'duplicate']);
+        Route::post('/{id}/deactivate',                           [\App\Http\Controllers\WorkflowController::class, 'deactivate']);
         Route::delete('/{id}',                                    [\App\Http\Controllers\WorkflowController::class, 'destroy']);
     });
 

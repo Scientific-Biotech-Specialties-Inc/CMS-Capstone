@@ -751,6 +751,59 @@ class ApprovalEngineService
         return $restarted;
     }
 
+    /**
+     * Cancel pending/on-hold workflow tasks and mark awaiting approval instances
+     * as superseded for a deactivated/archived contract type so existing ongoing
+     * contracts fall back cleanly to default Manager approval.
+     *
+     * @return int Number of superseded approval instances.
+     */
+    public function fallbackTypeContractsToManager(int $contractTypeId, string $reason): int
+    {
+        $contractIds = Contract::where('category_id', $contractTypeId)
+            ->pluck('contract_id')
+            ->all();
+
+        if (empty($contractIds)) {
+            return 0;
+        }
+
+        $instances = ApprovalInstance::whereIn('contract_id', $contractIds)
+            ->awaitingOutcome()
+            ->lockForUpdate()
+            ->get();
+
+        if ($instances->isEmpty()) {
+            return 0;
+        }
+
+        $instanceIds = $instances->pluck('id')->all();
+
+        ApprovalTask::whereIn('instance_id', $instanceIds)
+            ->whereIn('status', ['pending', 'on_hold'])
+            ->update([
+                'status'  => 'canceled',
+                'comment' => "Workflow archived — fell back to Manager approval: {$reason}",
+            ]);
+
+        ApprovalInstance::whereIn('id', $instanceIds)->update([
+            'status'         => 'superseded',
+            'restart_reason' => "Workflow archived — fell back to Manager approval: {$reason}",
+        ]);
+
+        // Ensure affected contracts remain visible as Pending for default Manager approval
+        // if they were paused in revisions_required without an approved timestamp.
+        $pendingId = ContractApprovalStatus::where('status_name', 'Pending')->value('approval_status_id');
+        if ($pendingId !== null) {
+            Contract::whereIn('contract_id', $instances->pluck('contract_id')->all())
+                ->whereNull('internal_approved_at')
+                ->where('approval_status_id', '!=', ContractApprovalStatus::where('status_name', 'Approved')->value('approval_status_id'))
+                ->update(['notify_manager_count' => 0]);
+        }
+
+        return $instances->count();
+    }
+
     private function isContractRestartable(Contract $contract): bool
     {
         if ($contract->internal_approved_at !== null || $contract->approvalStatus?->status_name === 'Approved') {

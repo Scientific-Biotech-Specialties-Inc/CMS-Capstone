@@ -262,7 +262,12 @@ final readonly class ApplyExecutionAction
 
     public function reviewers(Contract $contract): array
     {
-        return $contract->approvalInstances()->latest('run_number')->first()?->workflow?->execution_reviewers ?? [];
+        $latest = $contract->approvalInstances()->latest('run_number')->first();
+        if (!$latest || $latest->status === 'superseded') {
+            return [];
+        }
+
+        return $latest->workflow?->execution_reviewers ?? [];
     }
 
     private function currentDraft(Contract $contract): ?Document

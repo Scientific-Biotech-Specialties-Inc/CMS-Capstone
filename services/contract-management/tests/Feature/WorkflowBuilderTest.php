@@ -789,10 +789,151 @@ class WorkflowBuilderTest extends TestCase
         $this->assertDatabaseHas('contract_categories', ['category_id' => $usedCat->category_id, 'is_active' => false]);
         $this->assertNotNull(AuditLog::where('action', 'contract_type_archived')->first());
 
-        // Re-adding the same name reactivates the category cleanly
+        // Re-adding a deactivated/archived name is rejected so old contracts
+        // do not silently attach to a newly created type; Reactivate restores it.
         $client->postJson('/api/workflows/contract-types', ['category_name' => $usedCat->category_name])
-            ->assertStatus(201)
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['category_name']);
+
+        // Explicit Reactivate endpoint restores the archived contract type cleanly.
+        $client->postJson("/api/workflows/contract-types/{$usedCat->category_id}/reactivate")
+            ->assertOk()
             ->assertJsonPath('data.contract_type_id', $usedCat->category_id)
             ->assertJsonPath('data.is_active', true);
+    }
+
+    public function test_use_as_template_creates_new_contract_type_and_draft_workflow(): void
+    {
+        $this->fakeAdminAuth();
+        $sourceCategory = $this->makeCategory('Master Service');
+        $source = Workflow::create(['contract_type_id' => $sourceCategory->category_id, 'name' => 'Master Flow', 'status' => 'active']);
+        $step = WorkflowStep::create(['workflow_id' => $source->id, 'order_index' => 1, 'mode' => 'parallel']);
+        WorkflowStepRole::create(['step_id' => $step->id, 'auth_role_id' => 350, 'role_name_snapshot' => 'Manager']);
+
+        $res = $this->withHeaders(['Authorization' => 'Bearer admin-token'])
+            ->postJson("/api/workflows/{$source->id}/duplicate", [
+                'new_contract_type_name' => 'Custom Lab Lease',
+                'name' => 'Custom Lab Lease Flow',
+            ]);
+
+        $res->assertStatus(201)
+            ->assertJsonPath('data.name', 'Custom Lab Lease Flow')
+            ->assertJsonPath('data.status', 'draft');
+
+        $newTypeId = $res->json('data.contract_type_id');
+        $this->assertNotEquals($sourceCategory->category_id, $newTypeId);
+        $this->assertDatabaseHas('contract_categories', ['category_id' => $newTypeId, 'category_name' => 'Custom Lab Lease', 'is_active' => true]);
+        $this->assertDatabaseHas('workflows', ['id' => $res->json('data.id'), 'contract_type_id' => $newTypeId, 'status' => 'draft']);
+        $this->assertDatabaseHas('workflow_steps', ['workflow_id' => $res->json('data.id'), 'mode' => 'parallel']);
+        // Original workflow stays active and untouched.
+        $this->assertDatabaseHas('workflows', ['id' => $source->id, 'status' => 'active']);
+
+        // Reject colliding active or archived name
+        ContractCategory::create(['category_name' => 'Retired Lease', 'is_active' => false]);
+        $this->withHeaders(['Authorization' => 'Bearer admin-token'])
+            ->postJson("/api/workflows/{$source->id}/duplicate", [
+                'new_contract_type_name' => 'Retired Lease',
+                'name' => 'Retired Copy',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['new_contract_type_name']);
+    }
+
+    public function test_deactivate_workflow_archives_type_and_falls_back_ongoing_contracts_to_manager(): void
+    {
+        $this->fakeAdminAuth('Admin', true, 'IT');
+        [$category, $workflow] = $this->makeUsedWorkflow();
+        $instance = ApprovalInstance::where('workflow_id', $workflow->id)->firstOrFail();
+        $contract = Contract::findOrFail($instance->contract_id);
+
+        ApprovalTask::create([
+            'instance_id' => $instance->id,
+            'step_id' => $workflow->steps()->first()->id,
+            'auth_role_id' => 350,
+            'status' => 'pending',
+        ]);
+
+        // Password verification required when contracts exist
+        $this->withHeaders(['Authorization' => 'Bearer admin-token'])
+            ->postJson("/api/workflows/{$workflow->id}/deactivate", [
+                'reason' => 'Retiring this contract type from service',
+            ])
+            ->assertStatus(403)
+            ->assertJsonPath('password_verification_required', true);
+
+        // Deactivate with valid password archives type & supersedes instance
+        $this->withHeaders(['Authorization' => 'Bearer admin-token'])
+            ->postJson("/api/workflows/{$workflow->id}/deactivate", [
+                'reason' => 'Retiring this contract type from service',
+                'password' => 'Secret123!',
+            ])
+            ->assertOk()
+            ->assertJsonPath('meta.contract_type_archived', true)
+            ->assertJsonPath('meta.fallback_contracts_count', 1);
+
+        $this->assertDatabaseHas('contract_categories', ['category_id' => $category->category_id, 'is_active' => false]);
+        $this->assertEquals('superseded', $instance->fresh()->status);
+        $this->assertDatabaseHas('approval_tasks', ['instance_id' => $instance->id, 'status' => 'canceled']);
+        $this->assertNotNull($workflow->fresh()->superseded_at);
+
+        // Deactivated contract type no longer appears in /lookups/categories
+        $lookup = $this->withHeaders(['Authorization' => 'Bearer admin-token'])
+            ->getJson('/api/lookups/categories')
+            ->assertOk()
+            ->json('data');
+        $this->assertNotContains($category->category_name, $lookup);
+
+        // Progress endpoint switches fallen-back contract to legacy Manager flow
+        $this->withHeaders(['Authorization' => 'Bearer admin-token'])
+            ->getJson("/api/contracts/{$contract->contract_id}/approval-progress")
+            ->assertOk()
+            ->assertJsonPath('data.engine', false)
+            ->assertJsonPath('data.current_step_roles.0', 'Manager');
+
+        // Legacy Manager approval endpoint succeeds instead of throwing 409
+        $this->withHeaders(['Authorization' => 'Bearer admin-token'])
+            ->patchJson("/api/contracts/{$contract->contract_id}/status", [
+                'approval_status' => 'Approved',
+            ])
+            ->assertOk();
+    }
+
+    public function test_delete_historically_used_draft_archives_it_from_draft_list(): void
+    {
+        $this->fakeAdminAuth();
+        [$category, $workflow] = $this->makeUsedWorkflow();
+        $workflow->update(['status' => 'draft']);
+
+        $this->withHeaders(['Authorization' => 'Bearer admin-token'])
+            ->deleteJson("/api/workflows/{$workflow->id}", [
+                'reason' => 'Cleaning up superseded historical draft',
+            ])
+            ->assertOk();
+
+        $this->assertNotNull($workflow->fresh()->superseded_at);
+
+        $list = $this->withHeaders(['Authorization' => 'Bearer admin-token'])
+            ->getJson('/api/workflows/contract-types')
+            ->assertOk()
+            ->json('data');
+        $row = collect($list)->firstWhere('contract_type_id', $category->category_id);
+        $this->assertNull($row['draft_workflow']);
+    }
+
+    public function test_updating_unused_draft_on_clean_type_does_not_require_remark(): void
+    {
+        $this->fakeAdminAuth();
+        $category = $this->makeCategory('Clean Draft Type');
+        $draft = Workflow::create(['contract_type_id' => $category->category_id, 'name' => 'Initial Draft', 'status' => 'draft']);
+
+        $this->withHeaders(['Authorization' => 'Bearer admin-token'])
+            ->putJson("/api/workflows/{$draft->id}", [
+                'contract_type_id' => $category->category_id,
+                'name' => 'Updated Draft Name',
+                'status' => 'draft',
+                'steps' => [],
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.name', 'Updated Draft Name');
     }
 }
