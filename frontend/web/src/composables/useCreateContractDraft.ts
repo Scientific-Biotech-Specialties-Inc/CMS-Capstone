@@ -1,5 +1,6 @@
 import { reactive } from 'vue'
 import type { ContractRegion, EquipmentItem, UploadedDoc } from '@/types/contract'
+import { computeLockedFieldsForRow } from './usePrsContractHandoff'
 
 const DRAFT_STORAGE_KEY = 'cms_create_contract_draft_v1'
 
@@ -243,11 +244,28 @@ export function useCreateContractDraft() {
   function restoreDraft() {
     if (!draft.active) hydrateFromSession()
     if (!draft.active) return null
-    const clonedItems = draft.form.equipmentItems && draft.form.equipmentItems.length > 0
-      ? draft.form.equipmentItems.map(item => ({
-          ...item,
-          lockedFields: item.lockedFields ? [...item.lockedFields] : undefined,
-        }))
+    const clonedItems: EquipmentItem[] = draft.form.equipmentItems && draft.form.equipmentItems.length > 0
+      ? draft.form.equipmentItems.map((item, idx) => {
+          const base: EquipmentItem = {
+            ...item,
+            productId: item.productId ?? (idx === 0 ? (draft.form.productId ?? null) : null),
+            itemCode: item.itemCode || (idx === 0 ? (draft.form.itemCode || '') : ''),
+            description: item.description || (idx === 0 ? (draft.form.description || '') : ''),
+            serialNo: item.serialNo || (idx === 0 ? (draft.form.serialNo || '') : ''),
+            sbuNumber: item.sbuNumber || (idx === 0 ? (draft.form.sbuNumber || '') : ''),
+            equipmentName: item.equipmentName || (idx === 0 ? (draft.form.equipmentName || '') : ''),
+            brand: item.brand || (idx === 0 ? (draft.form.brand || '') : ''),
+            model: item.model || (idx === 0 ? (draft.form.model || '') : ''),
+            lockedFields: item.lockedFields ? [...item.lockedFields] : undefined,
+          }
+          if (base.productId && !base.fromPrs) {
+            base.fromPrs = true
+          }
+          if (base.fromPrs && (!base.lockedFields || base.lockedFields.length === 0)) {
+            base.lockedFields = computeLockedFieldsForRow(base)
+          }
+          return base
+        })
       : [{
           productId: draft.form.productId ?? null,
           itemCode: draft.form.itemCode || '',
@@ -257,6 +275,18 @@ export function useCreateContractDraft() {
           equipmentName: draft.form.equipmentName || '',
           brand: draft.form.brand || '',
           model: draft.form.model || '',
+          fromPrs: Boolean(draft.form.productId),
+          lockedFields: draft.form.productId
+            ? computeLockedFieldsForRow({
+                itemCode: draft.form.itemCode || '',
+                description: draft.form.description || '',
+                serialNo: draft.form.serialNo || '',
+                sbuNumber: draft.form.sbuNumber || '',
+                equipmentName: draft.form.equipmentName || '',
+                brand: draft.form.brand || '',
+                model: draft.form.model || '',
+              })
+            : [],
         }]
     return { ...draft, form: { ...draft.form, equipmentItems: clonedItems }, docs: [...draft.docs] }
   }

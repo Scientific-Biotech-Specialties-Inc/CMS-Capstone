@@ -3,7 +3,10 @@ import { mount, flushPromises } from '@vue/test-utils'
 import {
   applyCatalogProductToForm,
   findFirstEmptyEquipmentRowIndex,
+  findMatchingProductRowIndex,
+  hydrateEquipmentRowWithProduct,
   isEquipmentRowEmpty,
+  isRowMissingPrsDetails,
   readPrsContractLink,
   usePrsContractHandoff,
   type CatalogProduct,
@@ -170,5 +173,44 @@ describe('PRS catalog sync error handling', () => {
     applyCatalogProductToForm(form, prodB, 'replace-first')
     expect(form.equipmentItems[0]?.equipmentName).toBe('Sysmex XN-1000')
     expect(form.itemCode).toBe('ITM-0202')
+  })
+
+  it('detects and hydrates an incomplete matching row instead of opening a duplicate prompt', () => {
+    const prodA: CatalogProduct = {
+      id: 54,
+      productId: 54,
+      productName: 'ABD (Aibende) Lab Supplies',
+      productCode: 'ITM-0054',
+      serialNumber: 'SN-2026-0054',
+      sbu: 6,
+      sbuNumber: 'SBU-006',
+      category: 'Lab Supplies',
+      manufacturer: 'ABD',
+      brand: 'ABD',
+      model: 'Various',
+      description: 'Clinical testing supplies',
+      isActive: true,
+    }
+    const form = {
+      productId: undefined as number | undefined,
+      itemCode: '',
+      sbuNumber: '',
+      description: '',
+      serialNo: '',
+      equipmentItems: [
+        { equipmentName: 'ABD (Aibende) Lab Supplies', brand: 'ABD', model: 'Various' },
+      ] as EquipmentFormRow[],
+    }
+
+    const matchIdx = findMatchingProductRowIndex(form.equipmentItems, prodA)
+    expect(matchIdx).toBe(0)
+    expect(isRowMissingPrsDetails(form.equipmentItems[0]!)).toBe(true)
+
+    hydrateEquipmentRowWithProduct(form, matchIdx, prodA)
+    expect(form.equipmentItems[0]?.itemCode).toBe('ITM-0054')
+    expect(form.equipmentItems[0]?.sbuNumber).toBe('SBU-006')
+    expect(form.equipmentItems[0]?.fromPrs).toBe(true)
+    expect(form.equipmentItems[0]?.lockedFields).toContain('itemCode')
+    expect(isRowMissingPrsDetails(form.equipmentItems[0]!)).toBe(false)
   })
 })
