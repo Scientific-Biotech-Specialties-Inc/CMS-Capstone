@@ -24,8 +24,11 @@ const totalPages = computed(() => {
 })
 
 const pageNumbers = computed(() => {
-  const start = Math.max(1, props.currentPage - 2)
-  return Array.from({ length: WINDOW_SIZE }, (_, i) => start + i)
+  const total = totalPages.value
+  const count = Math.min(WINDOW_SIZE, total)
+  const end = Math.min(total, Math.max(count, props.currentPage + Math.floor(WINDOW_SIZE / 2)))
+  const start = Math.max(1, end - count + 1)
+  return Array.from({ length: count }, (_, i) => start + i)
 })
 
 function goTo(page: number) {
@@ -42,9 +45,8 @@ function goTo(page: number) {
     </button>
 
     <button v-for="p in pageNumbers" :key="p" type="button"
-      :disabled="p > totalPages"
       @click="goTo(p)"
-      class="h-8 w-8 flex items-center justify-center rounded-md text-sm font-medium transition disabled:opacity-30 disabled:pointer-events-none"
+      class="h-8 w-8 flex items-center justify-center rounded-md text-sm font-medium transition"
       :class="p === currentPage
         ? 'bg-brand-navy text-white hover:bg-brand-dark'
         : 'text-black/50 hover:bg-black/5 hover:text-black'">

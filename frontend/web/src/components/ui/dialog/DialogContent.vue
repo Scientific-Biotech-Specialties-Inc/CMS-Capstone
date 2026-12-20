@@ -2,8 +2,7 @@
 import type { DialogContentEmits, DialogContentProps } from 'reka-ui'
 import type { HTMLAttributes } from 'vue'
 import { reactiveOmit } from '@vueuse/core'
-import { X } from 'lucide-vue-next'
-import { DialogClose, DialogContent, DialogPortal, useForwardPropsEmits } from 'reka-ui'
+import { DialogContent, DialogPortal, useForwardPropsEmits } from 'reka-ui'
 import { cn } from '@/lib/utils'
 import DialogOverlay from './DialogOverlay.vue'
 
@@ -38,12 +37,6 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
       v-bind="{ ...$attrs, ...forwarded }"
     >
       <slot />
-      <DialogClose
-        class="absolute top-4 right-4 rounded-md p-1.5 text-black/35 hover:text-black hover:bg-black/5 transition-colors focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
-      >
-        <X class="w-4 h-4" />
-        <span class="sr-only">Close</span>
-      </DialogClose>
     </DialogContent>
   </DialogPortal>
 </template>

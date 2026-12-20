@@ -136,6 +136,8 @@ export function useBreadcrumbs() {
 
       if (sub === 'review') {
         items.push({ label: 'Review Suggestions' })
+      } else if (sub === 'saved') {
+        items.push({ label: 'Saved Vendors' })
       }
       return items
     }

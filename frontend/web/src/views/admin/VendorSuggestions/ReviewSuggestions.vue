@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { reactive, ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, X, Building2, Truck } from 'lucide-vue-next'
+import { ArrowLeft, X, Building2, Truck, CheckCircle2 } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
 import { useVendorSuggestions } from '@/composables/useVendorSuggestions'
 import { handleTinInput, onTinKeydown } from '@/lib/validation'
-import type { VendorSuggestionReviewForm } from '@/types/vendorSuggestion'
+import type { SavedSuggestedVendor, VendorSuggestionReviewForm } from '@/types/vendorSuggestion'
+
+const SAVED_VENDORS_STORAGE_KEY = 'cms_saved_vendor_suggestions'
 
 // Feature 3, Page 2: tab bar, one tab per selected candidate. Each tab owns
 // its own editable form state (pre-filled from the candidate's AI-suggested
@@ -22,6 +24,9 @@ const { role } = useAuth()
 const { batch, fetchBatch, decideCandidate } = useVendorSuggestions()
 
 function roleBase(): string {
+  if (route.path.startsWith('/manager')) return '/manager'
+  if (route.path.startsWith('/sales')) return '/sales'
+  if (route.path.startsWith('/admin')) return '/admin'
   if (role.value === 'Manager') return '/manager'
   if (['Sales', 'Employee', 'Finance'].includes(role.value ?? '')) return '/sales'
   return '/admin'
@@ -34,6 +39,7 @@ const forms = reactive<Record<number, VendorSuggestionReviewForm>>({})
 const openTabIds = ref<number[]>([...candidateIds])
 const activeTabId = ref<number | null>(candidateIds[0] ?? null)
 const savingTabId = ref<number | null>(null)
+const savedVendors = ref<SavedSuggestedVendor[]>([])
 
 onMounted(async () => {
   if (!Number.isFinite(batchId) || batchId <= 0) return
@@ -63,6 +69,12 @@ onMounted(async () => {
 
 const activeForm = computed(() => activeTabId.value !== null ? forms[activeTabId.value] : null)
 
+function persistSavedVendors() {
+  try {
+    sessionStorage.setItem(SAVED_VENDORS_STORAGE_KEY, JSON.stringify(savedVendors.value))
+  } catch { /* ignore storage quota errors */ }
+}
+
 function closeTab(id: number) {
   openTabIds.value = openTabIds.value.filter(t => t !== id)
   delete forms[id]
@@ -70,7 +82,12 @@ function closeTab(id: number) {
     activeTabId.value = openTabIds.value[0] ?? null
   }
   if (openTabIds.value.length === 0) {
-    router.push(`${roleBase()}/partners`)
+    if (savedVendors.value.length > 0) {
+      persistSavedVendors()
+      router.push(`${roleBase()}/vendor-suggestions/saved`)
+    } else {
+      router.push(`${roleBase()}/partners`)
+    }
   }
 }
 
@@ -108,6 +125,24 @@ async function saveActiveTab() {
       return
     }
 
+    savedVendors.value.push({
+      candidateId:   f.candidateId,
+      vendorId:      result.vendorId,
+      vendorType:    f.vendorType,
+      name:          f.name.trim(),
+      industry:      f.industry.trim(),
+      region:        f.region,
+      classTier:     f.vendorType === 'partner' ? f.classTier : undefined,
+      contactPerson: f.contactPerson.trim(),
+      email:         f.email.trim(),
+      phone:         f.phone.trim(),
+      address:       f.address.trim(),
+      tinNumber:     f.vendorType === 'supplier' ? f.tinNumber.trim() : undefined,
+      bpCode:        f.vendorType === 'partner' ? f.bpCode.trim() : undefined,
+      savedAt:       new Date().toISOString(),
+    })
+    persistSavedVendors()
+
     success('Vendor added', `${f.name} has been saved as a ${f.vendorType === 'supplier' ? 'supplier' : 'business partner'}.`)
     closeTab(f.candidateId)
   } finally {
@@ -124,8 +159,17 @@ async function saveActiveTab() {
         class="flex items-center justify-center w-9 h-9 rounded-lg border border-black/10 bg-white hover:bg-black/4 text-black/50 hover:text-black transition shrink-0">
         <ArrowLeft class="w-4 h-4" />
       </button>
-      <div>
-        <h1 class="text-xl font-semibold text-black">Review Suggested Vendors</h1>
+      <div class="flex-1">
+        <div class="flex flex-wrap items-center gap-2">
+          <h1 class="text-xl font-semibold text-black">Review Suggested Vendors</h1>
+          <span
+            v-if="savedVendors.length > 0"
+            class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#ECFDF5] text-[#10B981] border border-[#6EE7B7]"
+          >
+            <CheckCircle2 class="w-3.5 h-3.5" />
+            {{ savedVendors.length }} Saved
+          </span>
+        </div>
         <p class="text-sm text-black/40 mt-0.5">Edit and confirm each candidate's details before saving.</p>
       </div>
     </div>
