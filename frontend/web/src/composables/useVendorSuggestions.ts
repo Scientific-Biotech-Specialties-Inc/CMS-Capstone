@@ -44,9 +44,11 @@ export function useVendorSuggestions() {
   const batch = ref<VendorSuggestionBatch | null>(null)
   const loading = ref(false)
   const requesting = ref(false)
+  const requestError = ref<string | null>(null)
 
   async function requestSuggestions(industryHint: string, regionHint: string): Promise<boolean> {
     requesting.value = true
+    requestError.value = null
     try {
       const res = await fetch(`${BASE_URL}/vendor-suggestions`, {
         method: 'POST',
@@ -56,7 +58,15 @@ export function useVendorSuggestions() {
           region_hint:   regionHint || null,
         }),
       })
-      if (!res.ok) return false
+      if (!res.ok) {
+        try {
+          const errJson = await res.json()
+          requestError.value = errJson.message || 'Could not request AI vendor suggestions. Please try again.'
+        } catch {
+          requestError.value = 'Could not request AI vendor suggestions. Please try again.'
+        }
+        return false
+      }
       const json = await res.json()
       // Poll for the batch id we just created rather than assuming it's
       // immediately "completed" — the pipeline runs async via a queued job.
@@ -64,6 +74,7 @@ export function useVendorSuggestions() {
       return true
     } catch (e) {
       console.error('Failed to request vendor suggestions', e)
+      requestError.value = 'Could not request AI vendor suggestions. Please try again.'
       return false
     } finally {
       requesting.value = false
@@ -140,6 +151,7 @@ export function useVendorSuggestions() {
     batch,
     loading,
     requesting,
+    requestError,
     requestSuggestions,
     fetchBatch,
     fetchLatestBatch,

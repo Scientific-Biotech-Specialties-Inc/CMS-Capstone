@@ -6,6 +6,7 @@ use App\Models\Embedding;
 use App\Models\VendorSuggestion;
 use App\Models\VendorSuggestionCandidate;
 use App\Services\Gemini\GeminiClient;
+use App\Services\VendorManagementClient;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -23,15 +24,68 @@ class VendorSuggestionPipeline
     private const CANDIDATE_COUNT = 5;
     private const SIMILAR_VENDOR_COUNT = 5;
 
-    public function __construct(protected GeminiClient $gemini)
+    protected VendorManagementClient $vendorClient;
+
+    public function __construct(protected GeminiClient $gemini, ?VendorManagementClient $vendorClient = null)
     {
+        $this->vendorClient = $vendorClient ?? app(VendorManagementClient::class);
+    }
+
+    /**
+     * Normalize a vendor/company name for duplicate detection (case-insensitive,
+     * ignores punctuation and common corporate suffixes like Inc., Corp., Co.).
+     */
+    public static function normalizeName(string $name): string
+    {
+        $clean = mb_strtolower(trim($name));
+        $clean = preg_replace('/[^a-z0-9\s]/', ' ', $clean) ?? '';
+        $clean = preg_replace('/\b(inc|incorporated|corp|corporation|co|company|ltd|limited|llc|philippines|ph)\b/', ' ', $clean) ?? '';
+        $clean = preg_replace('/\s+/', ' ', $clean) ?? '';
+        return trim($clean);
     }
 
     public function run(VendorSuggestion $suggestion): void
     {
+        $existingVendors = $this->vendorClient->listAllVendorsForEmbedding();
+        $excludedNames = [];
+        $excludedNormalized = [];
+
+        foreach ($existingVendors as $v) {
+            $name = trim((string) ($v['name'] ?? ''));
+            if ($name === '') {
+                continue;
+            }
+            $norm = self::normalizeName($name);
+            if ($norm !== '' && !isset($excludedNormalized[$norm])) {
+                $excludedNormalized[$norm] = true;
+                $excludedNames[] = $name;
+            }
+        }
+
+        $priorCandidates = VendorSuggestionCandidate::query()
+            ->whereIn('decision', ['pending', 'accepted'])
+            ->pluck('candidate_name');
+
+        foreach ($priorCandidates as $name) {
+            $name = trim((string) $name);
+            if ($name === '') {
+                continue;
+            }
+            $norm = self::normalizeName($name);
+            if ($norm !== '' && !isset($excludedNormalized[$norm])) {
+                $excludedNormalized[$norm] = true;
+                $excludedNames[] = $name;
+            }
+        }
+
         $similarVendors = $this->retrieveSimilarVendors($suggestion->industry_hint, $suggestion->region_hint);
 
-        $judgment = $this->generateCandidates($suggestion->industry_hint, $suggestion->region_hint, $similarVendors);
+        $judgment = $this->generateCandidates(
+            $suggestion->industry_hint,
+            $suggestion->region_hint,
+            $similarVendors,
+            array_slice($excludedNames, 0, 50)
+        );
 
         if ($judgment === null || empty($judgment['candidates'])) {
             Log::warning('Gemini unavailable, using mock fallback candidates.', [
@@ -40,7 +94,24 @@ class VendorSuggestionPipeline
             $judgment = ['candidates' => $this->getMockCandidates($suggestion->industry_hint, $suggestion->region_hint)];
         }
 
+        $seenInBatch = [];
         foreach ($judgment['candidates'] as $candidate) {
+            $rawName = trim((string) ($candidate['name'] ?? ''));
+            if ($rawName === '') {
+                continue;
+            }
+            $norm = self::normalizeName($rawName);
+            if ($norm !== '' && (isset($excludedNormalized[$norm]) || isset($seenInBatch[$norm]))) {
+                Log::info('Skipping duplicate vendor suggestion candidate.', [
+                    'vendor_suggestion_id' => $suggestion->id,
+                    'candidate_name'       => $rawName,
+                ]);
+                continue;
+            }
+            if ($norm !== '') {
+                $seenInBatch[$norm] = true;
+            }
+
             $candidateRow = VendorSuggestionCandidate::create([
                 'vendor_suggestion_id'      => $suggestion->id,
                 'candidate_name'            => \Illuminate\Support\Str::limit($candidate['name'] ?? 'Unknown', 250, ''),
@@ -110,7 +181,7 @@ class VendorSuggestionPipeline
         })->values()->all();
     }
 
-    protected function generateCandidates(?string $industryHint, ?string $regionHint, array $similarVendors): ?array
+    protected function generateCandidates(?string $industryHint, ?string $regionHint, array $similarVendors, array $excludedNames = []): ?array
     {
         $systemInstruction = <<<'PROMPT'
 You are a vendor-sourcing assistant for Scientific Biotech Specialties, Inc.
@@ -122,12 +193,18 @@ Mindanao. Suggest real, plausible Philippine business partners or suppliers
 that could realistically work with SBSI's business. Respond strictly in the
 requested JSON schema. Do not fabricate contact details with unwarranted
 confidence — provide plausible values but keep confidence_score conservative
-if you are not certain a detail is accurate.
+if you are not certain a detail is accurate. Never suggest duplicates of
+existing vendors or previously suggested companies listed in the prompt.
 PROMPT;
 
         $userPrompt = "Industry hint: " . ($industryHint ?: 'general vendor/supplier') . "\n"
             . "Region hint: " . ($regionHint ?: 'any region in the Philippines') . "\n"
-            . "Suggest " . self::CANDIDATE_COUNT . " candidate companies.";
+            . "Suggest " . self::CANDIDATE_COUNT . " unique candidate companies.";
+
+        if (!empty($excludedNames)) {
+            $userPrompt .= "\n\nDo NOT suggest any of these existing or previously suggested companies:\n- "
+                . implode("\n- ", $excludedNames);
+        }
 
         $schema = [
             'type' => 'object',

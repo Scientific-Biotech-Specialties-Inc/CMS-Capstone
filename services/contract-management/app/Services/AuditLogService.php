@@ -37,6 +37,19 @@ class AuditLogService
             }
         }
 
+        $adminConfigEntities = [
+            'Workflow',
+            'ContractCategory',
+            'RoleAiPermission',
+            'PlaybookClause',
+            'RoleFallbackRule',
+            'ProxyDelegation',
+            'BackupSetting',
+            'DatabaseBackup',
+            'ApprovalInstance',
+            'ApprovalTask',
+        ];
+
         if ($userDept !== 'Sales & Marketing') {
             // OWASP A09: Privileged non-Sales events (Admin, Manager, Finance, etc.)
             // are logged to the dedicated security channel so administrative actions
@@ -54,7 +67,10 @@ class AuditLogService
                 'new_data'        => !empty($newClean) ? $newClean : null,
                 'performed_at'    => now()->toIso8601String(),
             ]);
-            return;
+
+            if (!in_array($entityType, $adminConfigEntities, true)) {
+                return;
+            }
         }
 
         AuditLog::create([

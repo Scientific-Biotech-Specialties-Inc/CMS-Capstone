@@ -17,7 +17,7 @@ import SermsSuggestedVendorsSection from './SermsSuggestedVendorsSection.vue'
 const router = useRouter()
 const { success, error } = useToast()
 const { role } = useAuth()
-const { batch, loading, requesting, requestSuggestions, fetchBatch, fetchLatestBatch, decideCandidate } = useVendorSuggestions()
+const { batch, loading, requesting, requestError, requestSuggestions, fetchBatch, fetchLatestBatch, decideCandidate } = useVendorSuggestions()
 
 function roleBase(): string {
   if (role.value === 'Manager') return '/manager'
@@ -31,6 +31,7 @@ function goBack() {
 
 const industryHint = ref('')
 const regionHint = ref('')
+const hintError = ref<string | null>(null)
 const selectedIds = ref<number[]>([])
 const deleteDialogOpen = ref(false)
 const deleting = ref(false)
@@ -69,10 +70,23 @@ onMounted(async () => {
 onUnmounted(stopPolling)
 
 async function handleRequest() {
+  const trimmedIndustry = industryHint.value.trim()
+  const trimmedRegion = regionHint.value.trim()
+  hintError.value = null
+
+  if (!trimmedIndustry && !trimmedRegion) {
+    hintError.value = 'Please enter an industry hint or select a region before requesting suggestions.'
+    return
+  }
+  if (trimmedIndustry && trimmedIndustry.length < 2) {
+    hintError.value = 'Industry hint must be at least 2 characters.'
+    return
+  }
+
   selectedIds.value = []
-  const ok = await requestSuggestions(industryHint.value.trim(), regionHint.value)
+  const ok = await requestSuggestions(trimmedIndustry, trimmedRegion)
   if (!ok) {
-    error('Request failed', 'Could not request AI vendor suggestions. Please try again.')
+    error('Request failed', requestError.value || 'Could not request AI vendor suggestions. Please try again.')
     return
   }
   startPolling()
@@ -172,16 +186,19 @@ async function confirmDeleteSelected() {
 
     <!-- Request form -->
     <div class="bg-white rounded-lg border border-black/8 shadow-sm p-6">
-      <h2 class="text-xs font-semibold text-black/40 uppercase tracking-widest mb-4">Suggestion Criteria</h2>
+      <div class="flex flex-wrap items-baseline justify-between gap-2 mb-4">
+        <h2 class="text-xs font-semibold text-black/40 uppercase tracking-widest">Suggestion Criteria</h2>
+        <p class="text-xs text-black/40 font-montserrat">Enter an industry hint or choose a region <span class="text-[#EF4444]">*</span></p>
+      </div>
       <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div class="flex flex-col gap-1.5">
           <label class="text-xs font-semibold text-black/55">Industry Hint</label>
-          <input v-model="industryHint" type="text" placeholder="e.g. clinical diagnostics"
+          <input v-model="industryHint" @input="hintError = null" type="text" placeholder="e.g. clinical diagnostics"
             class="h-9 rounded-lg border border-black/12 px-3 text-sm placeholder:text-black/25 focus:outline-none focus:ring-2 focus:border-brand-blue focus:ring-brand-blue/15 transition" />
         </div>
         <div class="flex flex-col gap-1.5">
           <label class="text-xs font-semibold text-black/55">Region Hint</label>
-          <Select v-model="regionHint">
+          <Select v-model="regionHint" @update:model-value="hintError = null">
             <SelectTrigger class="h-9 rounded-lg text-sm border-black/12"><SelectValue placeholder="Any region" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="Luzon">Luzon</SelectItem>
@@ -197,6 +214,7 @@ async function confirmDeleteSelected() {
           </Button>
         </div>
       </div>
+      <p v-if="hintError" role="alert" class="mt-2.5 text-xs text-[#EF4444] font-montserrat">{{ hintError }}</p>
     </div>
 
     <!-- Results -->
