@@ -277,6 +277,7 @@ final class SendContractExpiryEmail implements ShouldQueue
     private function getSubject(): string
     {
         return match ($this->notificationType) {
+            'expiry_0' => '⚠️ URGENT: Contract Expiring Today',
             'expiry_1' => '⚠️ URGENT: Contract Expiring Tomorrow',
             'expiry_30' => '📅 REMINDER: Contract Expiring in Less than 30 Days',
             'expiry_90' => 'ℹ️ NOTICE: Contract Expiring in 90 Days',
