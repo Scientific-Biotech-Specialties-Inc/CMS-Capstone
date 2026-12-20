@@ -44,6 +44,7 @@ class NotificationController extends Controller
             'target_roles'      => 'required|string|max:255',
             'message'           => 'required|string',
             'target_user_id'    => 'nullable|integer',
+            'skip_email'        => 'sometimes|boolean',
         ]);
 
         if ($validator->fails()) {
@@ -118,7 +119,8 @@ class NotificationController extends Controller
         }
 
         $type = (string) $notification->notification_type;
-        if (str_starts_with($type, 'expiry_')) {
+        $skipEmail = (bool) ($data['skip_email'] ?? false);
+        if (!$skipEmail && str_starts_with($type, 'expiry_')) {
             if ($notification->target_user_id !== null) {
                 if ($notification->wasRecentlyCreated) {
                     SendContractExpiryEmail::dispatch(
@@ -143,7 +145,7 @@ class NotificationController extends Controller
                     $type
                 )->onQueue('notification_queue');
             }
-        } elseif ($shouldBroadcast && $this->shouldDispatchApprovalAlertEmail($type)) {
+        } elseif (!$skipEmail && $shouldBroadcast && $this->shouldDispatchApprovalAlertEmail($type)) {
             SendContractAlertEmail::dispatch(
                 (int) $notification->notification_id,
                 $notification->contract_id ? (int) $notification->contract_id : null,

@@ -57,7 +57,8 @@ final class NotifyExecutionReviewers implements ShouldQueue, ShouldBeUnique
             'Signed' => 'a submitted notarized PDF',
             default => 'a submitted '.$event->stage,
         };
-        $message = "Contract Number #{$contract->getKey()} with {$subject} is waiting for confirmation from {$reviewers}.";
+        $contractLabel = NotificationService::contractLabel($contract);
+        $message = "{$contractLabel} with {$subject} is waiting for confirmation from {$reviewers}.";
 
         foreach ($users as $user) {
             $id = (int) $user['id'];

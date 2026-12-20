@@ -421,8 +421,8 @@ class ContractAmendmentController extends Controller
         if (!$isManagerRole) {
             try {
                 $contractId = (int) $amd->contract_id;
-                $contractName = trim("{$amd->bp_name} ({$amd->item_code})");
-                $notifMsg   = "{$creatorName} submitted an amendment request for {$contractName}.";
+                $contractLabel = \App\Services\NotificationService::contractLabel(Contract::find($contractId), $contractId);
+                $notifMsg   = "{$creatorName} submitted an amendment request for {$contractLabel}.";
                 $this->notificationService->push($contractId, 'amendment_submitted', $notifMsg, 'Manager,Admin');
             } catch (\Exception $e) {
                 \Illuminate\Support\Facades\Log::error('Amendment submitted notification failed: ' . $e->getMessage());
@@ -625,8 +625,8 @@ class ContractAmendmentController extends Controller
             // Notify the amendment creator that their request was approved
             try {
                 $contractId = (int) $amd->contract_id;
-                $contractName = trim("{$amd->bp_name} ({$amd->item_code})");
-                $notifMsg   = "Your amendment request for {$contractName} has been Approved by {$managerName}.";
+                $contractLabel = \App\Services\NotificationService::contractLabel($contract);
+                $notifMsg   = "Your amendment request for {$contractLabel} has been Approved by {$managerName}.";
                 $this->notificationService->push($contractId, 'amendment_approved', $notifMsg, 'Sales,Employee,Manager,Admin', (int) $amd->created_by);
             } catch (\Exception $e) {
                 \Illuminate\Support\Facades\Log::error('Amendment approved notification failed: ' . $e->getMessage());
@@ -653,8 +653,8 @@ class ContractAmendmentController extends Controller
             // Notify the amendment creator that their request was rejected
             try {
                 $contractId = (int) $amd->contract_id;
-                $contractName = trim("{$amd->bp_name} ({$amd->item_code})");
-                $notifMsg   = "Your amendment request for {$contractName} has been Rejected by {$managerName}.";
+                $contractLabel = \App\Services\NotificationService::contractLabel(Contract::find($contractId), $contractId);
+                $notifMsg   = "Your amendment request for {$contractLabel} has been Rejected by {$managerName}.";
                 $this->notificationService->push($contractId, 'amendment_rejected', $notifMsg, 'Sales,Employee,Manager,Admin', (int) $amd->created_by);
             } catch (\Exception $e) {
                 \Illuminate\Support\Facades\Log::error('Amendment rejected notification failed: ' . $e->getMessage());
