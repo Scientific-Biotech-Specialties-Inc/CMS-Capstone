@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, onMounted } from 'vue'
+import { computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { Search, MoreHorizontal, Eye } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'

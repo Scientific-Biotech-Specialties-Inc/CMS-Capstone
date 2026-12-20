@@ -65,17 +65,26 @@ function readRawParam(query: LocationQuery, key: string): string | undefined {
   return typeof val === 'string' ? val : undefined
 }
 
-export function useUrlStringParam<T extends string = string>(
+export function useUrlStringParam<T extends string>(
   key: string,
   defaultValue: T,
+  allowed: readonly T[],
+): Ref<T>
+export function useUrlStringParam<T extends string = string>(
+  key: string,
+  defaultValue: string,
+): Ref<T>
+export function useUrlStringParam<T extends string = string>(
+  key: string,
+  defaultValue: string,
   allowed?: readonly T[],
 ): Ref<T> {
   const route = useRoute()
   const router = useRouter()
 
   const parse = (raw: string | undefined): T => {
-    if (raw === undefined || raw === '') return defaultValue
-    if (allowed && !allowed.includes(raw as T)) return defaultValue
+    if (raw === undefined || raw === '') return defaultValue as T
+    if (allowed && !allowed.includes(raw as T)) return defaultValue as T
     return raw as T
   }
 
