@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { BRAND_PALETTE } from '@/constants/theme'
-import { ref, watch, computed } from 'vue'
+import { ref, watch, computed, onMounted } from 'vue'
+import { useContractTypes } from '@/composables/useContractTypes'
 import { Search, MoreHorizontal, Eye, Pencil, Trash2, Filter, X, Flag } from 'lucide-vue-next'
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
 import { useAuth } from '@/composables/useAuth'
@@ -202,13 +203,9 @@ const filterTabs: { label: string; value: FilterTab }[] = [
   { label: 'Inactive',          value: 'inactive'          },
 ]
 
-const categories = [
-  'Service Agreement',
-  'Supply Contract',
-  'Equipment Maintenance',
-  'Equipment Lease',
-  'Partnership Agreement'
-]
+const { contractTypes, fetchContractTypes } = useContractTypes()
+onMounted(() => { void fetchContractTypes() })
+const categories = computed(() => contractTypes.value)
 
 const statusOptions: { label: string; value: StatusFilter }[] = APPROVAL_STATUS_HIERARCHY.map(s => ({
   label: s,

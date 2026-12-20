@@ -102,11 +102,11 @@ export const approvalStatusBadge: Record<ContractApprovalStatus, string> = {
 }
 
 export const workflowStatusBadge: Record<ContractWorkflowStatus, string> = {
-  'For Signing': 'bg-amber-50 text-amber-700 border-amber-200',
-  'Signed': 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  'SBSI Review':   'bg-amber-50 text-amber-700 border-amber-200',
+  'Client Review': 'bg-brand-blue/8 text-brand-blue border-brand-blue/25',
+  'For Signing':   'bg-brand-navy/8 text-brand-navy border-brand-navy/25',
+  'Signed':        'bg-emerald-50 text-emerald-700 border-emerald-200',
   'Notarized PDF': 'bg-black/5 text-black/60 border-black/12',
-  'Client Review': 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  'SBSI Review':   'bg-red-50 text-red-600 border-red-200',
 }
 
 export function remainingDays(endDate: string): number {

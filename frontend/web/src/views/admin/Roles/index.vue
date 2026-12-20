@@ -20,7 +20,17 @@ const router = useRouter()
 const activeTab = computed<AdminRolesTab>(() => route.query.tab === 'workflows' ? 'workflows' : 'permissions')
 
 function selectTab(tab: AdminRolesTab) {
-  router.replace({ query: { ...route.query, tab: tab === 'workflows' ? tab : undefined } })
+  if (tab === 'workflows') {
+    router.replace({ query: { ...route.query, tab } })
+  } else {
+    const query = { ...route.query }
+    delete query.tab
+    delete query.subtab
+    delete query.modal
+    delete query.ct
+    delete query.wf
+    router.replace({ query })
+  }
 }
 
 const { success, error: toastError } = useToast()

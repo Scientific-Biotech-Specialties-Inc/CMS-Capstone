@@ -8,6 +8,7 @@ import { useAuth } from '@/composables/useAuth'
 import { useApiCache } from '@/composables/useApiCache'
 import { useAmendmentStore } from '@/composables/useAmendmentStore'
 import { useAmendmentDraft } from '@/composables/useAmendmentDraft'
+import { useContractTypes } from '@/composables/useContractTypes'
 import DocumentUpload from '../Contracts/DocumentUpload.vue'
 import ExistingContractDocs from './ExistingContractDocs.vue'
 import { isContractSignedLocked, type ContractRegion, type UploadedDoc } from '@/types/contract'
@@ -131,13 +132,14 @@ const errors = computed(() => ({
   reason:          touched.reason          && !form.reason.trim()          ? 'Reason for amendment is required.' : '',
 }))
 
-const categories = [
-  'Service Agreement',
-  'Partnership Agreement',
-  'Supply Contract',
-  'Equipment Lease',
-  'Equipment Maintenance',
-]
+const { contractTypes, fetchContractTypes } = useContractTypes()
+onMounted(() => { void fetchContractTypes() })
+const categories = computed(() => {
+  const current = form.category
+  return current && !contractTypes.value.includes(current)
+    ? [current, ...contractTypes.value]
+    : contractTypes.value
+})
 
 const regions: ContractRegion[] = ['Luzon', 'Visayas', 'Mindanao']
 

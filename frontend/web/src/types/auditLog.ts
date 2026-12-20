@@ -9,6 +9,14 @@ export type ActionType =
   | 'Email Sent'        | 'Email Skipped'    | 'Email Failed'
   | 'profile_updated'   | 'Role_Permission_Updated' | 'permission_denied'
   | 'Playbook Clause Updated' | 'Playbook Clause Created'
+  | 'workflow_created' | 'workflow_updated' | 'workflow_activated'
+  | 'workflow_deactivated' | 'workflow_deleted'
+  | 'contract_type_created' | 'contract_type_updated'
+  | 'contract_type_deleted' | 'contract_type_archived'
+  | 'approval_instance_restarted' | 'approval_task_reassigned'
+  | 'approval_task_escalated' | 'approval_task_admin_override'
+  | 'approval_step_nudged' | 'role_fallback_updated'
+  | 'role_fallback_deleted' | 'proxy_delegation_created'
 
 export interface LogEntry {
   id: string
@@ -56,6 +64,23 @@ export const actionOptions: Array<ActionType | 'All'> = [
   'permission_denied',
   'Playbook Clause Updated',
   'Playbook Clause Created',
+  'workflow_created',
+  'workflow_updated',
+  'workflow_activated',
+  'workflow_deactivated',
+  'workflow_deleted',
+  'contract_type_created',
+  'contract_type_updated',
+  'contract_type_deleted',
+  'contract_type_archived',
+  'approval_instance_restarted',
+  'approval_task_reassigned',
+  'approval_task_escalated',
+  'approval_task_admin_override',
+  'approval_step_nudged',
+  'role_fallback_updated',
+  'role_fallback_deleted',
+  'proxy_delegation_created',
 ]
 
 export const actionBadge: Record<ActionType, string> = {
@@ -88,6 +113,23 @@ export const actionBadge: Record<ActionType, string> = {
   'permission_denied': 'bg-red-50 text-red-600 border-red-200',
   'Playbook Clause Updated': 'bg-amber-50 text-amber-700 border-amber-200',
   'Playbook Clause Created': 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  'workflow_created':             'bg-emerald-50 text-emerald-700 border-emerald-200',
+  'workflow_updated':             'bg-brand-blue/8 text-brand-blue border-brand-blue/20',
+  'workflow_activated':           'bg-emerald-50 text-emerald-700 border-emerald-200',
+  'workflow_deactivated':         'bg-amber-50 text-amber-700 border-amber-200',
+  'workflow_deleted':             'bg-red-50 text-red-600 border-red-200',
+  'contract_type_created':        'bg-emerald-50 text-emerald-700 border-emerald-200',
+  'contract_type_updated':        'bg-brand-blue/8 text-brand-blue border-brand-blue/20',
+  'contract_type_deleted':        'bg-red-50 text-red-600 border-red-200',
+  'contract_type_archived':       'bg-amber-50 text-amber-700 border-amber-200',
+  'approval_instance_restarted':  'bg-brand-navy/8 text-brand-navy border-brand-navy/20',
+  'approval_task_reassigned':     'bg-brand-blue/8 text-brand-blue border-brand-blue/20',
+  'approval_task_escalated':      'bg-amber-50 text-amber-700 border-amber-200',
+  'approval_task_admin_override': 'bg-brand-navy/10 text-brand-navy border-brand-navy/25',
+  'approval_step_nudged':         'bg-brand-blue/8 text-brand-blue border-brand-blue/20',
+  'role_fallback_updated':        'bg-brand-blue/8 text-brand-blue border-brand-blue/20',
+  'role_fallback_deleted':        'bg-red-50 text-red-600 border-red-200',
+  'proxy_delegation_created':     'bg-brand-navy/8 text-brand-navy border-brand-navy/20',
 }
 
 const actionMap: Record<string, string> = {
@@ -99,6 +141,23 @@ const actionMap: Record<string, string> = {
   user_created: 'User Created',
   created: 'Created',
   updated: 'Updated',
+  workflow_created: 'Workflow Created',
+  workflow_updated: 'Workflow Updated',
+  workflow_activated: 'Workflow Activated',
+  workflow_deactivated: 'Workflow Deactivated',
+  workflow_deleted: 'Workflow Deleted',
+  contract_type_created: 'Contract Type Created',
+  contract_type_updated: 'Contract Type Reactivated',
+  contract_type_deleted: 'Contract Type Deleted',
+  contract_type_archived: 'Contract Type Archived',
+  approval_instance_restarted: 'Approval Restarted',
+  approval_task_reassigned: 'Task Reassigned',
+  approval_task_escalated: 'Task Escalated',
+  approval_task_admin_override: 'Admin Override',
+  approval_step_nudged: 'Approval Nudged',
+  role_fallback_updated: 'Role Fallback Updated',
+  role_fallback_deleted: 'Role Fallback Deleted',
+  proxy_delegation_created: 'Proxy Assigned',
   deleted: 'Deleted'
 }
 

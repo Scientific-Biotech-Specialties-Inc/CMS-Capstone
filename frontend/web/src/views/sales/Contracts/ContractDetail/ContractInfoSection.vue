@@ -78,11 +78,11 @@ function fieldCls(field: string, invalid: boolean) {
     : 'border-black/12 focus:border-brand-blue focus:ring-brand-blue/15'
 }
 
-const categories = computed(() =>
-  contractTypes.value.length > 0
-    ? contractTypes.value
-    : ['Service Agreement', 'Partnership Agreement', 'Supply Contract', 'Equipment Lease', 'Equipment Maintenance']
-)
+const categories = computed(() => {
+  const current = props.editForm.category || props.contract.category
+  const base = contractTypes.value
+  return current && !base.includes(current) ? [current, ...base] : base
+})
 
 const showSuggestions = ref(false)
 const suggestionsContainer = ref<HTMLElement | null>(null)

@@ -29,15 +29,16 @@ class WorkflowService
     }
 
     /**
-     * All active contract types (categories) with their current workflow status,
+     * All contract types (categories) with their current workflow status,
      * contract counts, and last edit remark for the Workflow Builder's landing list.
+     * Active types appear first; deactivated/archived types appear below them.
      */
     public function listContractTypesWithWorkflows(): array
     {
         $categories = ContractCategory::with(['workflows' => function ($q) {
             $q->whereNull('superseded_at')->orderByDesc('updated_at')->orderByDesc('id');
         }])
-            ->where('is_active', true)
+            ->orderByDesc('is_active')
             ->orderBy('category_name')
             ->get();
 
@@ -63,16 +64,18 @@ class WorkflowService
 
     public function createContractType(string $name, int $actorUserId = 0, string $actorRole = ''): array
     {
-        $existing = ContractCategory::where('category_name', $name)->first();
-        if ($existing && !$existing->is_active) {
-            $existing->update(['is_active' => true]);
-            $cat = $existing->refresh();
-        } else {
-            $cat = ContractCategory::create([
-                'category_name' => $name,
-                'is_active'     => true,
-            ]);
+        $existing = ContractCategory::whereRaw('LOWER(TRIM(category_name)) = ?', [mb_strtolower(trim($name))])->first();
+        if ($existing) {
+            $msg = $existing->is_active
+                ? 'A contract type with this name already exists.'
+                : 'A deactivated contract type with this name already exists. Reactivate it instead or choose a different name.';
+            throw ValidationException::withMessages(['category_name' => [$msg]]);
         }
+
+        $cat = ContractCategory::create([
+            'category_name' => trim($name),
+            'is_active'     => true,
+        ]);
 
         $this->auditLogService->log(
             'contract_type_created',
@@ -93,6 +96,128 @@ class WorkflowService
             'is_active'                   => (bool) $cat->is_active,
             'total_contracts_count'       => 0,
             'in_progress_contracts_count' => 0,
+            'active_workflow'             => null,
+            'draft_workflow'              => null,
+        ];
+    }
+
+    /**
+     * Deactivate a workflow by archiving its contract type (hiding it from
+     * new-contract dropdowns) and falling ongoing contracts back to default
+     * Manager approval.
+     *
+     * @return array{workflow: Workflow, contract_type_id: int, fallback_contracts_count: int}
+     */
+    public function deactivateWorkflow(int $workflowId, int $actorUserId, string $reason, string $actorRole = ''): array
+    {
+        $workflow = Workflow::with(['steps.workflowStepRoles'])->findOrFail($workflowId);
+        $cat = ContractCategory::findOrFail($workflow->contract_type_id);
+
+        if ($workflow->status !== 'active') {
+            throw new HttpResponseException(response()->json([
+                'message' => 'Only active workflows can be deactivated. Delete unused drafts instead.',
+            ], 422));
+        }
+
+        $oldWorkflowSnapshot = $this->workflowAuditSnapshot($workflow);
+        $oldCategorySnapshot = [
+            'category_id'   => $cat->category_id,
+            'category_name' => $cat->category_name,
+            'is_active'     => (bool) $cat->is_active,
+        ];
+
+        $fallbackCount = DB::transaction(function () use ($workflow, $cat, $actorUserId, $reason) {
+            Workflow::where('contract_type_id', $cat->category_id)
+                ->whereNull('superseded_at')
+                ->update([
+                    'status'        => 'draft',
+                    'superseded_at' => now(),
+                    'updated_by'    => $actorUserId ?: null,
+                    'edit_remark'   => $reason,
+                ]);
+
+            $cat->update(['is_active' => false]);
+
+            return $this->approvalEngine->fallbackTypeContractsToManager((int) $cat->category_id, $reason);
+        });
+
+        $workflow->refresh()->load(['steps.workflowStepRoles']);
+
+        $this->auditLogService->log(
+            'workflow_deactivated',
+            'Workflow',
+            $workflow->id,
+            $actorUserId ?: null,
+            $oldWorkflowSnapshot,
+            array_merge($this->workflowAuditSnapshot($workflow), [
+                'edit_remark'              => $reason,
+                'actor_role'               => $actorRole !== '' ? $actorRole : null,
+                'contract_type_archived'   => true,
+                'fallback_contracts_count' => $fallbackCount,
+            ])
+        );
+
+        $this->auditLogService->log(
+            'contract_type_archived',
+            'ContractCategory',
+            $cat->category_id,
+            $actorUserId ?: null,
+            $oldCategorySnapshot,
+            [
+                'is_active'                => false,
+                'reason'                   => $reason,
+                'fallback_contracts_count' => $fallbackCount,
+                'actor_role'               => $actorRole !== '' ? $actorRole : null,
+            ]
+        );
+
+        return [
+            'workflow'                 => $workflow,
+            'contract_type_id'         => (int) $cat->category_id,
+            'fallback_contracts_count' => $fallbackCount,
+        ];
+    }
+
+    /**
+     * Re-enable a deactivated/archived contract type so it appears in
+     * contract type dropdowns again. Admin can then create/activate a workflow.
+     */
+    public function reactivateContractType(int $categoryId, int $actorUserId, string $actorRole = ''): array
+    {
+        $cat = ContractCategory::findOrFail($categoryId);
+        $oldSnapshot = [
+            'category_id'   => $cat->category_id,
+            'category_name' => $cat->category_name,
+            'is_active'     => (bool) $cat->is_active,
+        ];
+
+        $cat->update(['is_active' => true]);
+
+        $this->auditLogService->log(
+            'contract_type_updated',
+            'ContractCategory',
+            $cat->category_id,
+            $actorUserId ?: null,
+            $oldSnapshot,
+            [
+                'category_name' => $cat->category_name,
+                'is_active'     => true,
+                'action'        => 'reactivated',
+                'actor_role'    => $actorRole !== '' ? $actorRole : null,
+            ]
+        );
+
+        $totalContracts = Contract::where('category_id', $cat->category_id)->count();
+        $affected = $totalContracts > 0
+            ? $this->approvalEngine->listAffectedContractsForType((int) $cat->category_id)
+            : ['contracts' => []];
+
+        return [
+            'contract_type_id'            => $cat->category_id,
+            'contract_type_name'          => $cat->category_name,
+            'is_active'                   => true,
+            'total_contracts_count'       => $totalContracts,
+            'in_progress_contracts_count' => count($affected['contracts']),
             'active_workflow'             => null,
             'draft_workflow'              => null,
         ];
@@ -434,23 +559,64 @@ class WorkflowService
     }
 
     /**
-     * One-time duplication (decision #10): copies all steps/roles from an
-     * existing workflow onto a NEW workflow row for a different contract
-     * type, as a draft. No ongoing link is kept to the source — editing
-     * either afterward never affects the other.
+     * Use an existing workflow as a template: copies all steps/roles/reviewers
+     * onto a brand-new draft workflow. When $newContractTypeName is provided,
+     * creates a new ContractCategory in the same transaction so the original
+     * contract type and its contracts are never affected.
      */
-    public function duplicateWorkflow(int $sourceWorkflowId, int $targetContractTypeId, string $newName, int $actorUserId): Workflow
-    {
+    public function duplicateWorkflow(
+        int $sourceWorkflowId,
+        ?int $targetContractTypeId,
+        string $newName,
+        int $actorUserId,
+        ?string $newContractTypeName = null,
+        string $actorRole = ''
+    ): Workflow {
         $source = Workflow::with(['steps.workflowStepRoles'])->findOrFail($sourceWorkflowId);
 
-        return DB::transaction(function () use ($source, $targetContractTypeId, $newName, $actorUserId) {
+        if ($newContractTypeName !== null && trim($newContractTypeName) !== '') {
+            $cleanTypeName = trim($newContractTypeName);
+            $existing = ContractCategory::whereRaw('LOWER(TRIM(category_name)) = ?', [mb_strtolower($cleanTypeName)])->first();
+            if ($existing) {
+                $msg = $existing->is_active
+                    ? 'A contract type with this name already exists.'
+                    : 'A deactivated contract type with this name already exists. Reactivate it instead or choose a different name.';
+                throw ValidationException::withMessages(['new_contract_type_name' => [$msg]]);
+            }
+        }
+
+        $copy = DB::transaction(function () use ($source, $targetContractTypeId, $newName, $actorUserId, $newContractTypeName, $actorRole) {
+            $resolvedTypeId = $targetContractTypeId;
+            if ($newContractTypeName !== null && trim($newContractTypeName) !== '') {
+                $cat = ContractCategory::create([
+                    'category_name' => trim($newContractTypeName),
+                    'is_active'     => true,
+                ]);
+                $resolvedTypeId = (int) $cat->category_id;
+
+                $this->auditLogService->log(
+                    'contract_type_created',
+                    'ContractCategory',
+                    $cat->category_id,
+                    $actorUserId ?: null,
+                    [],
+                    [
+                        'category_name'      => $cat->category_name,
+                        'is_active'          => true,
+                        'from_workflow_id'   => $source->id,
+                        'actor_role'         => $actorRole !== '' ? $actorRole : null,
+                    ]
+                );
+            }
+
             $copy = Workflow::create([
-                'contract_type_id' => $targetContractTypeId,
-                'name'             => $newName,
-                'status'           => 'draft',
-                'resubmit_mode'    => $source->resubmit_mode,
+                'contract_type_id'    => $resolvedTypeId,
+                'name'                => $newName,
+                'status'              => 'draft',
+                'resubmit_mode'       => $source->resubmit_mode,
                 'execution_reviewers' => $source->execution_reviewers,
-                'created_by'       => $actorUserId,
+                'created_by'          => $actorUserId,
+                'updated_by'          => $actorUserId ?: null,
             ]);
 
             foreach ($source->steps as $step) {
@@ -471,6 +637,20 @@ class WorkflowService
 
             return $copy->load(['steps.workflowStepRoles']);
         });
+
+        $this->auditLogService->log(
+            'workflow_created',
+            'Workflow',
+            $copy->id,
+            $actorUserId ?: null,
+            [],
+            array_merge($this->workflowAuditSnapshot($copy), [
+                'cloned_from_workflow_id' => $source->id,
+                'actor_role'              => $actorRole !== '' ? $actorRole : null,
+            ])
+        );
+
+        return $copy;
     }
 
     public function deleteWorkflow(int $workflowId, int $actorUserId = 0, string $reason = '', string $actorRole = ''): void
@@ -478,6 +658,31 @@ class WorkflowService
         $workflow = Workflow::with(['steps.workflowStepRoles'])->findOrFail($workflowId);
 
         if ($workflow->instances()->exists()) {
+            // Historical draft workflows cannot be hard-deleted without breaking
+            // approval_instances history; archive them out of the Drafts list instead.
+            if ($workflow->status === 'draft') {
+                $oldSnapshot = $this->workflowAuditSnapshot($workflow);
+                $workflow->update([
+                    'superseded_at' => now(),
+                    'edit_remark'   => $reason !== '' ? $reason : $workflow->edit_remark,
+                    'updated_by'    => $actorUserId ?: null,
+                ]);
+
+                $this->auditLogService->log(
+                    'workflow_deleted',
+                    'Workflow',
+                    $workflowId,
+                    $actorUserId ?: null,
+                    $oldSnapshot,
+                    [
+                        'mode'       => 'archived',
+                        'reason'     => $reason !== '' ? $reason : null,
+                        'actor_role' => $actorRole !== '' ? $actorRole : null,
+                    ]
+                );
+                return;
+            }
+
             throw new HttpResponseException(
                 response()->json([
                     'message' => 'This workflow has contracts that have gone through it and cannot be deleted. Deactivate it instead by leaving the contract type without an active workflow.',
@@ -495,6 +700,7 @@ class WorkflowService
             $actorUserId ?: null,
             $oldSnapshot,
             [
+                'mode'       => 'deleted',
                 'reason'     => $reason !== '' ? $reason : null,
                 'actor_role' => $actorRole !== '' ? $actorRole : null,
             ]

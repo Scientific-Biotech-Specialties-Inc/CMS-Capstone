@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Search, MoreHorizontal, Eye, Pencil, Filter, X, Trash2, CheckCircle, Flag, Lock } from 'lucide-vue-next'
-import { ref, watch, computed } from 'vue'
+import { ref, watch, computed, onMounted } from 'vue'
+import { useContractTypes } from '@/composables/useContractTypes'
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
 import { useRouter } from 'vue-router'
 import { useAuth } from '@/composables/useAuth'
@@ -197,13 +198,9 @@ const statusOptions: { label: string; value: StatusFilter }[] = APPROVAL_STATUS_
   value: s,
 }))
 
-const categories = [
-  'Service Agreement',
-  'Supply Contract',
-  'Equipment Maintenance',
-  'Equipment Lease',
-  'Partnership Agreement'
-]
+const { contractTypes, fetchContractTypes } = useContractTypes()
+onMounted(() => { void fetchContractTypes() })
+const categories = computed(() => contractTypes.value)
 
 </script>
 

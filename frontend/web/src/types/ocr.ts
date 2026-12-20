@@ -1,6 +1,6 @@
 export interface OcrExtractedData {
   business_partner: string;
-  category: 'Service Agreement' | 'Partnership Agreement' | 'Supply Contract' | 'Equipment Lease' | 'Equipment Maintenance' | '';
+  category: string;
   item_code: string;
   description: string;
   serial_number: string;

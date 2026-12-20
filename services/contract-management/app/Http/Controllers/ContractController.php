@@ -776,6 +776,17 @@ class ContractController extends Controller
 
         $cat = $this->resolveCategory($incoming['category']);
         if (!$cat) {
+            // Allow keeping the contract's own existing category even if that
+            // contract type was archived/deactivated after the contract was created.
+            $currentCat = $contract->category;
+            if (
+                $currentCat
+                && mb_strtolower(trim((string) $currentCat->category_name)) === mb_strtolower(trim($incoming['category']))
+            ) {
+                $cat = $currentCat;
+            }
+        }
+        if (!$cat) {
             return response()->json([
                 'message' => 'The selected contract category is invalid.',
                 'errors'  => ['category' => ['Select an active contract category.']],

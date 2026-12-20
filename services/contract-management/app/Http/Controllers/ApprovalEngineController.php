@@ -114,6 +114,22 @@ class ApprovalEngineController extends Controller
         }
 
         $latest = $instances->last();
+        if ($latest->status === 'superseded') {
+            return response()->json([
+                'data' => [
+                    'engine' => false,
+                    'contract_id' => $contract->contract_code ?? (string) $contract->contract_id,
+                    'contract_created_at' => $contract->created_at?->toIso8601String(),
+                    'contract_created_by' => $creatorName,
+                    'my_tasks' => [],
+                    'current_step_roles' => $contract->approvalStatus?->status_name === 'Pending' ? ['Manager'] : [],
+                    'runs' => $instances->map(fn ($instance) => $this->formatRun($instance, $roleMeta, $userNames))->values(),
+                    'legacy_run' => $this->synthesizeLegacyRun($contract, $creatorName),
+                    'execution_stages' => $this->buildExecutionStages($contract, null),
+                ],
+            ]);
+        }
+
         if ($latest && $this->engine->reconcileOnHoldTasks($latest) > 0) {
             $latest->load('tasks');
         }
