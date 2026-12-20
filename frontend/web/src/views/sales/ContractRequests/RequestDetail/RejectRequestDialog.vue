@@ -55,14 +55,12 @@ function handleConfirm() {
 <template>
   <Dialog :open="open" @update:open="val => { if (!val) handleClose() }">
     <DialogContent class="max-w-md p-6 gap-4 font-sans" @pointer-down-outside="handleClose">
-      <DialogHeader class="space-y-2">
-        <div class="flex items-center gap-2.5 text-red-600">
-          <div class="w-8 h-8 rounded-full bg-red-100 flex items-center justify-center shrink-0">
-            <XCircle class="w-5 h-5 text-red-600" />
-          </div>
-          <DialogTitle class="text-base font-bold text-black font-poppins">Reject Contract Request</DialogTitle>
+      <DialogHeader class="text-center space-y-2">
+        <div class="mx-auto mb-2 w-12 h-12 rounded-2xl bg-red-50 flex items-center justify-center shrink-0">
+          <XCircle class="w-6 h-6 text-red-600" />
         </div>
-        <DialogDescription class="text-xs text-black/60 leading-relaxed font-montserrat pt-1">
+        <DialogTitle class="text-center text-base font-bold text-black font-poppins">Reject Contract Request</DialogTitle>
+        <DialogDescription class="text-center text-xs text-black/60 leading-relaxed font-montserrat pt-1">
           Are you sure you want to reject this contract request<span v-if="businessPartner"> from <strong class="text-black font-semibold">{{ businessPartner }}</strong></span>?
           Please provide a reason below. The requester will be notified.
         </DialogDescription>

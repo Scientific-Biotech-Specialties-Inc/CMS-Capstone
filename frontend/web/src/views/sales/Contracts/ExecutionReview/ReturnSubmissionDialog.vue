@@ -45,11 +45,11 @@ function handleFinalConfirm() {
 <template>
   <Dialog :open="open" @update:open="val => { if (!loading) $emit('update:open', val) }">
     <DialogContent class="max-w-md rounded-2xl p-6 font-poppins">
-      <DialogHeader class="text-left space-y-2">
-        <div class="inline-flex size-10 items-center justify-center rounded-full bg-red-50 text-red-600">
-          <XCircle class="size-5" />
+      <DialogHeader class="items-center text-center space-y-2">
+        <div class="mx-auto mb-2 inline-flex size-12 items-center justify-center rounded-2xl bg-red-50 text-red-600">
+          <XCircle class="size-6" />
         </div>
-        <DialogTitle class="text-lg font-bold text-slate-900">
+        <DialogTitle class="text-center text-lg font-bold text-slate-900">
           {{ step === 'reason' ? 'Return Submission' : 'Are you sure?' }}
         </DialogTitle>
         <DialogDescription class="text-xs font-montserrat text-slate-500">

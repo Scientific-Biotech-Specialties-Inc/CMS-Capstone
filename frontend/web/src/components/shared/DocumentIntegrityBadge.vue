@@ -224,29 +224,25 @@ async function copyValue(key: string, value?: string | null) {
     <!-- Legal Proof & Digital Signature Metadata Dialog -->
     <Dialog v-model:open="showModal">
       <DialogContent class="max-w-lg max-h-[85dvh] overflow-y-auto rounded-2xl p-6 font-poppins">
-        <DialogHeader class="text-left border-b border-slate-100 pb-4">
-          <div class="flex items-center gap-2.5">
-            <span
-              class="inline-flex size-10 shrink-0 items-center justify-center rounded-xl"
-              :class="verification?.status === 'verified'
-                ? 'bg-emerald-50 text-emerald-600'
-                : verification?.status === 'tampered'
-                  ? 'bg-red-50 text-red-600'
-                  : 'bg-amber-50 text-amber-600'"
-            >
-              <ShieldCheck v-if="verification?.status === 'verified'" class="size-5" />
-              <ShieldAlert v-else-if="verification?.status === 'tampered'" class="size-5" />
-              <ShieldQuestion v-else class="size-5" />
-            </span>
-            <div>
-              <DialogTitle class="text-base font-bold text-slate-800">
-                Digital Signature &amp; Integrity Proof
-              </DialogTitle>
-              <DialogDescription class="text-xs font-montserrat text-slate-500 mt-0.5">
-                Live cryptographic verification against stored file bytes.
-              </DialogDescription>
-            </div>
-          </div>
+        <DialogHeader class="items-center text-center border-b border-slate-100 pb-6">
+          <span
+            class="mx-auto mb-4 inline-flex size-12 shrink-0 items-center justify-center rounded-2xl"
+            :class="verification?.status === 'verified'
+              ? 'bg-emerald-50 text-emerald-600'
+              : verification?.status === 'tampered'
+                ? 'bg-red-50 text-red-600'
+                : 'bg-amber-50 text-amber-600'"
+          >
+            <ShieldCheck v-if="verification?.status === 'verified'" class="size-6" />
+            <ShieldAlert v-else-if="verification?.status === 'tampered'" class="size-6" />
+            <ShieldQuestion v-else class="size-6" />
+          </span>
+          <DialogTitle class="text-center text-base font-bold text-slate-800">
+            Digital Signature &amp; Integrity Proof
+          </DialogTitle>
+          <DialogDescription class="text-center text-xs font-montserrat text-slate-500 mt-1">
+            Live cryptographic verification against stored file bytes.
+          </DialogDescription>
         </DialogHeader>
 
         <div v-if="verification" class="mt-4 space-y-4 text-xs">

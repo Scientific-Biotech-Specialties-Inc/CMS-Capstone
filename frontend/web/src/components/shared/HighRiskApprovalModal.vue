@@ -48,22 +48,20 @@ function submit(decision: 'approved' | 'rejected') {
 <template>
   <Dialog :open="open" @update:open="$emit('update:open', $event)">
     <DialogContent class="max-w-lg p-0 overflow-hidden" @pointer-down-outside="saving ? undefined : $emit('update:open', false)">
-      <div class="px-6 pt-6 pb-5 border-b border-black/6">
-        <div class="flex items-center gap-3">
-          <div class="w-9 h-9 rounded-lg bg-red-50 flex items-center justify-center shrink-0">
-            <AlertTriangle class="w-4.5 h-4.5 text-red-600" />
-          </div>
-          <DialogHeader>
-            <DialogTitle class="text-base font-semibold text-black">
-              High-Risk Approval Required
-            </DialogTitle>
-            <DialogDescription class="text-xs text-black/40 mt-0.5">
-              This contract's AI Risk Assessment flagged it as
-              <span class="font-semibold text-red-600">{{ riskLevel ? severityLabel[riskLevel] : 'High/Critical Risk' }}</span>.
-              A recorded decision with rationale is required before it can move to Active.
-            </DialogDescription>
-          </DialogHeader>
+      <div class="px-6 pt-6 pb-6 border-b border-black/6 text-center">
+        <div class="mx-auto mb-4 w-12 h-12 rounded-2xl bg-red-50 flex items-center justify-center shrink-0">
+          <AlertTriangle class="w-6 h-6 text-red-600" />
         </div>
+        <DialogHeader class="text-center">
+          <DialogTitle class="text-center text-base font-semibold text-black">
+            High-Risk Approval Required
+          </DialogTitle>
+          <DialogDescription class="text-center text-xs text-black/40 mt-1">
+            This contract's AI Risk Assessment flagged it as
+            <span class="font-semibold text-red-600">{{ riskLevel ? severityLabel[riskLevel] : 'High/Critical Risk' }}</span>.
+            A recorded decision with rationale is required before it can move to Active.
+          </DialogDescription>
+        </DialogHeader>
       </div>
 
       <div class="px-6 py-5 space-y-4">

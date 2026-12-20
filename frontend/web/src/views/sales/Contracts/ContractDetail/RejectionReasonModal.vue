@@ -15,12 +15,14 @@ defineEmits<{
 <template>
   <Dialog :open="open" @update:open="$emit('update:open', $event)">
     <DialogContent class="sm:max-w-md p-6 border-0">
-      <DialogHeader>
-        <DialogTitle class="flex items-center gap-2 text-red-600">
-          <AlertCircle class="w-5 h-5" />
+      <DialogHeader class="text-center">
+        <div class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-red-50 text-red-600">
+          <AlertCircle class="w-6 h-6" />
+        </div>
+        <DialogTitle class="text-center text-red-600">
           Contract Rejected
         </DialogTitle>
-        <DialogDescription class="text-black/60 pt-2">
+        <DialogDescription class="text-center text-black/60 pt-2">
           This contract was rejected by the manager. The reason provided is:
         </DialogDescription>
       </DialogHeader>

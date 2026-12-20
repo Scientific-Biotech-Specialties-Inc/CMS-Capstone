@@ -102,20 +102,18 @@ function err(field: keyof typeof touched, extra = true) {
     <DialogContent class="max-w-lg p-0 overflow-y-auto max-h-[90vh] modal-scrollbar" @pointer-down-outside="$emit('update:open', false)">
 
       <!-- Header -->
-      <div class="px-6 pt-6 pb-5 border-b border-black/6">
-        <div class="flex items-center gap-3">
-          <div class="w-9 h-9 rounded-lg bg-brand-navy/8 flex items-center justify-center shrink-0">
-            <component :is="activeTab === 'partners' ? Building2 : Truck" class="w-4.5 h-4.5 text-brand-navy" />
-          </div>
-          <DialogHeader>
-            <DialogTitle class="text-base font-semibold text-black">
-              {{ isEdit ? 'Edit' : 'Add' }} {{ activeTab === 'partners' ? 'Business Partner' : 'Supplier' }}
-            </DialogTitle>
-            <DialogDescription class="text-xs text-black/40 mt-0.5">
-              {{ isEdit ? 'Update the details below.' : `Fill in the details below to add a new ${activeTab === 'partners' ? 'partner' : 'supplier'}.` }}
-            </DialogDescription>
-          </DialogHeader>
+      <div class="px-6 pt-6 pb-6 border-b border-black/6 text-center">
+        <div class="mx-auto mb-4 w-12 h-12 rounded-2xl bg-brand-navy/8 flex items-center justify-center shrink-0">
+          <component :is="activeTab === 'partners' ? Building2 : Truck" class="w-6 h-6 text-brand-navy" />
         </div>
+        <DialogHeader class="text-center">
+          <DialogTitle class="text-center text-base font-semibold text-black">
+            {{ isEdit ? 'Edit' : 'Add' }} {{ activeTab === 'partners' ? 'Business Partner' : 'Supplier' }}
+          </DialogTitle>
+          <DialogDescription class="text-center text-xs text-black/40 mt-1">
+            {{ isEdit ? 'Update the details below.' : `Fill in the details below to add a new ${activeTab === 'partners' ? 'partner' : 'supplier'}.` }}
+          </DialogDescription>
+        </DialogHeader>
       </div>
 
       <!-- Form -->
