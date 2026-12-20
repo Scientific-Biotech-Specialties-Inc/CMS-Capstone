@@ -19,12 +19,14 @@ const emit = defineEmits<{
 <template>
   <Dialog :open="open" @update:open="val => emit('update:open', val)">
     <DialogContent class="max-w-lg rounded-2xl p-6 max-h-[85vh] overflow-y-auto">
-      <DialogHeader>
-        <DialogTitle class="flex items-center gap-2 text-lg font-bold text-slate-900">
-          <History class="h-5 w-5 text-brand-navy" />
+      <DialogHeader class="text-center">
+        <div class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-navy/8 text-brand-navy">
+          <History class="h-6 w-6" />
+        </div>
+        <DialogTitle class="text-center text-lg font-bold text-slate-900">
           Audit History · {{ clause?.clause_code }}
         </DialogTitle>
-        <DialogDescription class="font-montserrat text-xs text-slate-600">
+        <DialogDescription class="text-center font-montserrat text-xs text-slate-600">
           {{ clause?.title }}
         </DialogDescription>
       </DialogHeader>

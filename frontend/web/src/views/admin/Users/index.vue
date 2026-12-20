@@ -443,15 +443,13 @@ async function executeExport() {
   <!-- Creation Result Dialog -->
   <Dialog v-model:open="showResultDialog">
     <DialogContent class="max-w-md p-6 gap-4" @pointer-down-outside="showResultDialog = false">
-      <DialogHeader class="space-y-3">
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
-            :class="resultStatus === 'success' ? 'bg-emerald-50 text-emerald-600' : 'bg-red-50 text-red-600'">
-            <component :is="resultStatus === 'success' ? CheckCircle2 : XCircle" class="w-5 h-5" />
-          </div>
-          <DialogTitle class="text-sm font-bold text-black">{{ resultTitle }}</DialogTitle>
+      <DialogHeader class="text-center space-y-2">
+        <div class="mx-auto mb-2 w-12 h-12 rounded-2xl flex items-center justify-center shrink-0"
+          :class="resultStatus === 'success' ? 'bg-emerald-50 text-emerald-600' : 'bg-red-50 text-red-600'">
+          <component :is="resultStatus === 'success' ? CheckCircle2 : XCircle" class="w-6 h-6" />
         </div>
-        <DialogDescription class="text-xs text-black/55 mt-1.5 leading-relaxed pl-1">
+        <DialogTitle class="text-center text-sm font-bold text-black">{{ resultTitle }}</DialogTitle>
+        <DialogDescription class="text-center text-xs text-black/55 mt-1 leading-relaxed">
           {{ resultMessage }}
         </DialogDescription>
       </DialogHeader>

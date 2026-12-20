@@ -98,7 +98,7 @@ function handleCancel() {
     <DialogContent class="max-w-[420px] p-8 gap-0 rounded-2xl shadow-xl border border-black/5" @pointer-down-outside="loading ? undefined : handleCancel">
       
       <!-- Top Centered Icon Badge -->
-      <div class="flex justify-center mb-5">
+      <div class="flex justify-center mb-6">
         <div 
           class="w-14 h-14 rounded-full flex items-center justify-center transition-transform duration-200"
           :class="badgeConfig.bgClass"

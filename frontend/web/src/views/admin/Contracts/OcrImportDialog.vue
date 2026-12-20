@@ -169,16 +169,12 @@ async function handleExtract() {
     <DialogContent class="max-w-md p-0 gap-0 overflow-hidden font-poppins" @pointer-down-outside="handleClose">
 
       <!-- Header -->
-      <DialogHeader class="px-5 pt-5 pb-4 border-b border-black/6">
-        <div class="flex items-center gap-3">
-          <div class="w-9 h-9 rounded-lg bg-brand-navy/8 flex items-center justify-center shrink-0">
-            <UploadCloud class="w-4.5 h-4.5 text-brand-navy" />
-          </div>
-          <div>
-            <DialogTitle class="text-sm font-bold text-black leading-snug">Autofill with OCR</DialogTitle>
-            <DialogDescription class="text-xs text-black/40 mt-0.5">Upload a contract PDF, DOCX, or Image (PNG/JPG) to extract fields.</DialogDescription>
-          </div>
+      <DialogHeader class="px-6 pt-6 pb-6 border-b border-black/6 text-center items-center">
+        <div class="mx-auto mb-4 w-12 h-12 rounded-2xl bg-brand-navy/8 flex items-center justify-center shrink-0">
+          <UploadCloud class="w-6 h-6 text-brand-navy" />
         </div>
+        <DialogTitle class="text-center text-sm font-bold text-black leading-snug">Autofill with OCR</DialogTitle>
+        <DialogDescription class="text-center text-xs text-black/40 mt-1">Upload a contract PDF, DOCX, or Image (PNG/JPG) to extract fields.</DialogDescription>
       </DialogHeader>
 
       <!-- Body -->

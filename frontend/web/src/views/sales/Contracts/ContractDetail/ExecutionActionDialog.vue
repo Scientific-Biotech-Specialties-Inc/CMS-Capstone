@@ -231,12 +231,12 @@ async function confirm() {
     <DialogContent
       class="max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-lg overflow-y-auto rounded-2xl border-0 p-6 shadow-2xl sm:p-8 font-poppins"
     >
-      <DialogHeader :class="uploadForm ? 'text-left border-b border-slate-100 pb-5 mb-5' : 'items-center text-center pb-2'">
-        <span class="inline-flex size-12 items-center justify-center rounded-full bg-brand-blue/10 text-brand-navy mb-3">
+      <DialogHeader :class="uploadForm ? 'items-center text-center border-b border-slate-100 pb-6 mb-6' : 'items-center text-center pb-2'">
+        <span class="mx-auto inline-flex size-12 items-center justify-center rounded-2xl bg-brand-blue/10 text-brand-navy mb-4">
           <ClipboardCheck class="size-6" />
         </span>
-        <DialogTitle class="text-xl font-bold text-slate-800 tracking-tight">{{ title }}</DialogTitle>
-        <DialogDescription class="text-sm font-montserrat text-slate-500 leading-relaxed max-w-md mx-auto mt-2">
+        <DialogTitle class="text-center text-xl font-bold text-slate-800 tracking-tight">{{ title }}</DialogTitle>
+        <DialogDescription class="text-center text-sm font-montserrat text-slate-500 leading-relaxed max-w-md mx-auto mt-2">
           {{ description }}
         </DialogDescription>
       </DialogHeader>

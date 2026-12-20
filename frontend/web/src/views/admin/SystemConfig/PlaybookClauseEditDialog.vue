@@ -184,12 +184,12 @@ function submitSave() {
       </template>
 
       <template v-else>
-        <DialogHeader>
-          <div class="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-[#EEF2FF] text-brand-navy">
-            <KeyRound class="h-5 w-5" />
+        <DialogHeader class="text-center">
+          <div class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EEF2FF] text-brand-navy">
+            <KeyRound class="h-6 w-6" />
           </div>
-          <DialogTitle class="text-lg font-bold text-slate-900">Confirm With Your Password</DialogTitle>
-          <DialogDescription class="font-montserrat text-xs text-slate-600">
+          <DialogTitle class="text-center text-lg font-bold text-slate-900">Confirm With Your Password</DialogTitle>
+          <DialogDescription class="text-center font-montserrat text-xs text-slate-600">
             Verify your password to save <strong>{{ form.clause_code }}</strong> and record your remark in the Audit Log.
           </DialogDescription>
         </DialogHeader>
