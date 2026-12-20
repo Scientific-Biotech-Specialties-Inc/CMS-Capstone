@@ -105,4 +105,44 @@ describe('workflow version saves with remark and restart options', () => {
     )
     editor.unmount()
   })
+
+  it('opens ActivateWorkflowDialog when activating an existing unused draft on a clean contract type', async () => {
+    const cleanType: ContractTypeWithWorkflow = {
+      contract_type_id: 9,
+      contract_type_name: 'Clean Type',
+      is_active: true,
+      total_contracts_count: 0,
+      in_progress_contracts_count: 0,
+      active_workflow: null,
+      draft_workflow: { id: 10, name: 'Unused Draft', status: 'draft', resubmit_mode: 'restart', step_count: 1, updated_at: null },
+    }
+    const editor = shallowMount(WorkflowEditor, {
+      props: {
+        contractType: cleanType,
+        assignableRoles: [],
+        workflow: { id: 10, contract_type_id: 9, name: 'Unused Draft', status: 'draft', has_runs: false, resubmit_mode: 'restart', steps: [] },
+      },
+      global: { renderStubDefaultSlot: true },
+    })
+
+    const activateBtn = editor.findAll('button-stub').find(button => button.text().includes('Activate'))
+    await activateBtn?.trigger('click')
+    expect(saveWorkflow).not.toHaveBeenCalled()
+    expect(editor.getComponent(ActivateWorkflowDialog).props('open')).toBe(true)
+
+    editor.getComponent(ActivateWorkflowDialog).vm.$emit('confirm', {
+      edit_remark: 'Initial activation after review',
+      restart_scope: 'none',
+      restart_contract_ids: [],
+    })
+    await Promise.resolve()
+    expect(saveWorkflow).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'active',
+        edit_remark: 'Initial activation after review',
+      }),
+      10,
+    )
+    editor.unmount()
+  })
 })

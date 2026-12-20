@@ -574,4 +574,103 @@ class PrsIntegrationTest extends TestCase
         $this->assertSame('Rejected', $res->json('data.1.approval_status'));
         $this->assertSame('Rejected Partner', $res->json('data.1.bp_name'));
     }
+
+    public function test_equipment_items_persist_per_row_codes_and_enforce_prs_non_empty_fields(): void
+    {
+        \Illuminate\Support\Facades\Queue::fake([\App\Jobs\SyncContractToMeilisearch::class]);
+
+        ContractApprovalStatus::firstOrCreate(['status_name' => 'Draft']);
+        ContractApprovalStatus::firstOrCreate(['status_name' => 'Pending']);
+        ContractRegion::firstOrCreate(['region_name' => 'Luzon']);
+        ContractCategory::firstOrCreate(['category_name' => 'Equipment Lease']);
+
+        $prsProduct = Product::create([
+            'prs_product_id' => 910,
+            'item_code'      => 'ITM-0910',
+            'serial_number'  => null, // empty in PRS -> remains editable
+            'product_name'   => 'Synced Analyzer',
+            'brand'          => 'Oxoid',
+            'model'          => 'OX-910',
+            'sbu_number'     => 'SBU-004',
+            'sbu'            => 4,
+            'category'       => 'Equipment',
+            'description'    => 'Authoritative PRS Description',
+            'is_active'      => true,
+        ]);
+
+        $doc = \App\Models\Document::create([
+            'file_name'   => 'draft.pdf',
+            'file_type'   => 'pdf',
+            'file_path'   => 'contracts/draft.pdf',
+            'file_size'   => 1234,
+            'uploaded_by' => 7,
+        ]);
+
+        Http::fake([
+            '*/internal/verify-token' => Http::response([
+                'valid' => true,
+                'user'  => ['id' => 7, 'role' => 'Admin', 'permissions' => ['cms.contracts.create', 'cms.contracts.view'], 'department' => 'Sales & Marketing'],
+            ], 200),
+            '*' => Http::response(['data' => []], 200),
+        ]);
+
+        $res = $this->withToken('admin-jwt')
+            ->postJson('/api/contracts', [
+                'bp_name'           => 'St. Luke Medical',
+                'category'          => 'Equipment Lease',
+                'region'            => 'Luzon',
+                'sbsi_branch'       => 'Main Office',
+                'start_date'        => now()->toDateString(),
+                'end_date'          => now()->addYear()->toDateString(),
+                'product_id'        => $prsProduct->id,
+                'draft_document_id' => (string) $doc->getKey(),
+                'document_ids'      => [(string) $doc->getKey()],
+                'equipment_items'   => [
+                    [
+                        'product_id'     => $prsProduct->id,
+                        'item_code'      => 'ITM-9999', // attempted tamper
+                        'description'    => 'Tampered desc',
+                        'serial_number'  => 'SN-2026-0910', // user fills blank PRS field
+                        'sbu_number'     => 'SBU-999', // attempted tamper
+                        'equipment_name' => 'Tampered Name',
+                        'brand'          => 'Tampered Brand',
+                        'model'          => 'Tampered Model',
+                        'from_prs'       => true,
+                    ],
+                    [
+                        'item_code'      => 'ITM-0202',
+                        'description'    => 'Manual second item',
+                        'serial_number'  => 'SN-2026-0202',
+                        'sbu_number'     => 'SBU-002',
+                        'equipment_name' => 'Secondary Unit',
+                        'brand'          => 'Sysmex',
+                        'model'          => 'XN-1000',
+                        'from_prs'       => false,
+                    ],
+                ],
+            ])
+            ->assertCreated();
+
+        $items = $res->json('data.equipment_items');
+        $this->assertCount(2, $items);
+
+        // Row 0 keeps authoritative non-empty PRS values and accepts user serial_number
+        $this->assertSame('ITM-0910', $items[0]['item_code']);
+        $this->assertSame('Authoritative PRS Description', $items[0]['description']);
+        $this->assertSame('SBU-004', $items[0]['sbu_number']);
+        $this->assertSame('Synced Analyzer', $items[0]['equipment_name']);
+        $this->assertSame('Oxoid', $items[0]['brand']);
+        $this->assertSame('OX-910', $items[0]['model']);
+        $this->assertSame('SN-2026-0910', $items[0]['serial_number']);
+        $this->assertTrue($items[0]['from_prs']);
+        $this->assertNotContains('serial_number', $items[0]['locked_fields']);
+        $this->assertContains('item_code', $items[0]['locked_fields']);
+
+        // Row 1 persists its own distinct item code, description, serial number, and SBU
+        $this->assertSame('ITM-0202', $items[1]['item_code']);
+        $this->assertSame('Manual second item', $items[1]['description']);
+        $this->assertSame('SN-2026-0202', $items[1]['serial_number']);
+        $this->assertSame('SBU-002', $items[1]['sbu_number']);
+        $this->assertFalse($items[1]['from_prs']);
+    }
 }

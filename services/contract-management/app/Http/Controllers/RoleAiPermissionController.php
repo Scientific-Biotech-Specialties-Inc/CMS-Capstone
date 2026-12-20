@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\RoleAiPermission;
+use App\Services\AuditLogService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -10,6 +11,9 @@ use Illuminate\Validation\Rule;
 
 class RoleAiPermissionController extends Controller
 {
+    public function __construct(
+        private readonly AuditLogService $auditLogService,
+    ) {}
     /**
      * Return AI feature permission slugs granted to the authenticated user's role.
      */
@@ -64,6 +68,12 @@ class RoleAiPermissionController extends Controller
         ]);
 
         $slugs = array_values(array_unique($validated['permissions']));
+        $oldSlugs = RoleAiPermission::query()
+            ->where('role_name', $resolvedRole)
+            ->orderBy('id')
+            ->pluck('permission_slug')
+            ->values()
+            ->all();
 
         DB::transaction(function () use ($resolvedRole, $slugs): void {
             RoleAiPermission::query()->where('role_name', $resolvedRole)->delete();
@@ -81,6 +91,23 @@ class RoleAiPermissionController extends Controller
                 ));
             }
         });
+
+        $actorId = $request->get('auth_id') ? (int) $request->get('auth_id') : null;
+        $this->auditLogService->log(
+            'role_ai_permissions_updated',
+            'RoleAiPermission',
+            $resolvedRole,
+            $actorId,
+            [
+                'role_name' => $resolvedRole,
+                'permissions' => $oldSlugs,
+            ],
+            [
+                'role_name' => $resolvedRole,
+                'permissions' => $slugs,
+                'actor_role' => (string) $request->get('auth_role', ''),
+            ],
+        );
 
         return response()->json([
             'data' => [

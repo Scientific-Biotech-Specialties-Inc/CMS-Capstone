@@ -563,10 +563,30 @@ final class PrsClosingOutcomeController
             $brand = trim((string) ($synced?->brand ?? $synced?->manufacturer ?? ($item['brand'] ?? $item['manufacturer'] ?? '')));
             $model = trim((string) ($synced?->model ?? ($item['model'] ?? '')));
 
+            $itemCode = trim((string) ($synced?->item_code ?? ($item['item_code'] ?? $item['product_code'] ?? '')));
+            $description = trim((string) ($synced?->description ?? ($item['description'] ?? $equipName)));
+            $serialNumber = trim((string) ($synced?->serial_number ?? ($item['serial_number'] ?? '')));
+            $sbuNumber = trim((string) ($synced?->sbu_number ?: ($item['sbu_number'] ?? (\App\Models\Product::formatSbuNumber($synced?->sbu ?? $item['sbu'] ?? null)))));
+            $lockedFields = [];
+            if ($itemCode !== '') $lockedFields[] = 'item_code';
+            if ($description !== '') $lockedFields[] = 'description';
+            if ($serialNumber !== '') $lockedFields[] = 'serial_number';
+            if ($sbuNumber !== '') $lockedFields[] = 'sbu_number';
+            if ($equipName !== '') $lockedFields[] = 'equipment_name';
+            if ($brand !== '') $lockedFields[] = 'brand';
+            if ($model !== '') $lockedFields[] = 'model';
+
             $equipmentItems[] = [
+                'product_id'     => $synced?->id,
+                'item_code'      => $itemCode !== '' ? $itemCode : null,
+                'description'    => $description !== '' ? $description : null,
+                'serial_number'  => $serialNumber !== '' ? $serialNumber : null,
+                'sbu_number'     => $sbuNumber !== '' ? $sbuNumber : null,
                 'equipment_name' => $equipName !== '' ? $equipName : null,
                 'brand'          => $brand !== '' ? $brand : null,
                 'model'          => $model !== '' ? $model : null,
+                'from_prs'       => true,
+                'locked_fields'  => $lockedFields,
             ];
 
             if ($synced !== null) {
