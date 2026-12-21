@@ -250,7 +250,7 @@ function openContractEditorForAmendment(initialHtml: string | null) {
       targetContractId: contractId,
       targetContractDbId: c.contractDbId,
       returnPath: `/${roleSegment.value}/contracts/${contractId}/amend`,
-      returnEditMode: true,
+      returnEditMode: false,
       amendmentMode: true,
       replacesDocumentId: d.id ?? docId,
       replacesDocumentName: d.name,
