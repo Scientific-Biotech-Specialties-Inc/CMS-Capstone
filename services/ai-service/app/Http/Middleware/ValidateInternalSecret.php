@@ -15,7 +15,7 @@ class ValidateInternalSecret
 {
     public function handle(Request $request, Closure $next): Response
     {
-        $secret = env('INTERNAL_SERVICE_SECRET');
+        $secret = (string) config('services.internal.secret', '');
         $provided = (string) ($request->header('X-Internal-Secret') ?? '');
 
         // Constant-time comparison: prevents byte-by-byte timing attacks

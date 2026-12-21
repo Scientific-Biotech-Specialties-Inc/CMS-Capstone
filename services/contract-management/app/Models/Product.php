@@ -34,11 +34,18 @@ final class Product extends Model
         if ($value === null || $value === '') {
             return null;
         }
-        if (is_int($value) || ctype_digit((string) $value)) {
-            $int = (int) $value;
+        if (is_int($value)) {
+            return ($value >= 0 && $value <= 255) ? $value : null;
+        }
+        $trimmed = trim((string) $value);
+        if ($trimmed === '' || (is_numeric($trimmed) && (float) $trimmed < 0)) {
+            return null;
+        }
+        if (ctype_digit($trimmed)) {
+            $int = (int) $trimmed;
             return ($int >= 0 && $int <= 255) ? $int : null;
         }
-        if (preg_match('/(\d+)/', (string) $value, $m) === 1) {
+        if (preg_match('/(\d+)/', $trimmed, $m) === 1) {
             $int = (int) $m[1];
             return ($int >= 0 && $int <= 255) ? $int : null;
         }

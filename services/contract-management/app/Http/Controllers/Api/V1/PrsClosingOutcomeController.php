@@ -57,7 +57,7 @@ final class PrsClosingOutcomeController
             'region'                       => 'nullable|string|max:100',
             'category'                     => 'nullable|string|max:255',
             'start_date'                   => 'nullable|date',
-            'end_date'                     => 'nullable|date',
+            'end_date'                     => 'nullable|date|after_or_equal:start_date',
             'description'                  => 'nullable|string|max:2000',
             'branch'                       => 'nullable|string|max:255',
             'branch_name'                  => 'nullable|string|max:255',
@@ -85,7 +85,17 @@ final class PrsClosingOutcomeController
             'product.product_code'         => 'nullable|string|max:255',
             'product.item_code'            => 'nullable|string|max:255',
             'product.serial_number'        => 'nullable|string|max:255',
-            'product.sbu'                  => 'nullable',
+            'product.sbu'                  => ['nullable', function (string $attribute, mixed $value, \Closure $fail): void {
+                if (is_int($value) && ($value < 0 || $value > 255)) {
+                    $fail("The {$attribute} must be between 0 and 255.");
+                } elseif (is_string($value) && strlen($value) > 20) {
+                    $fail("The {$attribute} may not be greater than 20 characters.");
+                } elseif (!is_int($value) && !is_string($value) && !is_null($value)) {
+                    $fail("The {$attribute} must be an integer or string.");
+                } elseif (is_string($value) && is_numeric(trim($value)) && ((float) trim($value) < 0 || (float) trim($value) > 255)) {
+                    $fail("The {$attribute} must be between 0 and 255.");
+                }
+            }],
             'product.sbu_number'           => 'nullable|string|max:20',
             'product.description'          => 'nullable|string|max:2000',
             'product.manufacturer'         => 'nullable|string|max:255',
@@ -100,7 +110,17 @@ final class PrsClosingOutcomeController
             'products.*.product_code'      => 'nullable|string|max:255',
             'products.*.item_code'         => 'nullable|string|max:255',
             'products.*.serial_number'     => 'nullable|string|max:255',
-            'products.*.sbu'               => 'nullable',
+            'products.*.sbu'               => ['nullable', function (string $attribute, mixed $value, \Closure $fail): void {
+                if (is_int($value) && ($value < 0 || $value > 255)) {
+                    $fail("The {$attribute} must be between 0 and 255.");
+                } elseif (is_string($value) && strlen($value) > 20) {
+                    $fail("The {$attribute} may not be greater than 20 characters.");
+                } elseif (!is_int($value) && !is_string($value) && !is_null($value)) {
+                    $fail("The {$attribute} must be an integer or string.");
+                } elseif (is_string($value) && is_numeric(trim($value)) && ((float) trim($value) < 0 || (float) trim($value) > 255)) {
+                    $fail("The {$attribute} must be between 0 and 255.");
+                }
+            }],
             'products.*.sbu_number'        => 'nullable|string|max:20',
             'products.*.description'       => 'nullable|string|max:2000',
             'products.*.manufacturer'      => 'nullable|string|max:255',
@@ -113,7 +133,17 @@ final class PrsClosingOutcomeController
             'equipment_items.*.product_code'   => 'nullable|string|max:255',
             'equipment_items.*.item_code'      => 'nullable|string|max:255',
             'equipment_items.*.serial_number'  => 'nullable|string|max:255',
-            'equipment_items.*.sbu'            => 'nullable',
+            'equipment_items.*.sbu'            => ['nullable', function (string $attribute, mixed $value, \Closure $fail): void {
+                if (is_int($value) && ($value < 0 || $value > 255)) {
+                    $fail("The {$attribute} must be between 0 and 255.");
+                } elseif (is_string($value) && strlen($value) > 20) {
+                    $fail("The {$attribute} may not be greater than 20 characters.");
+                } elseif (!is_int($value) && !is_string($value) && !is_null($value)) {
+                    $fail("The {$attribute} must be an integer or string.");
+                } elseif (is_string($value) && is_numeric(trim($value)) && ((float) trim($value) < 0 || (float) trim($value) > 255)) {
+                    $fail("The {$attribute} must be between 0 and 255.");
+                }
+            }],
             'equipment_items.*.sbu_number'     => 'nullable|string|max:20',
             'equipment_items.*.brand'          => 'nullable|string|max:255',
             'equipment_items.*.model'          => 'nullable|string|max:255',
