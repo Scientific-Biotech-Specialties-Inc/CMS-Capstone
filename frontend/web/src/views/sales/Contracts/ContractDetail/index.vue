@@ -75,7 +75,7 @@ const canManageDraft = computed(() => {
 })
 const { success, error } = useToast()
 const { state: cacheState, fetchContracts, updateContractInCache, invalidateContracts, invalidateRequests } = useApiCache()
-const { draft, saveDraft, setGeneratedDoc } = useCreateContractDraft()
+const { draft, saveDraft, setGeneratedDoc, clearDraft } = useCreateContractDraft()
 const { notifications } = useNotifications()
 
 const id = route.params.id as string
@@ -506,7 +506,12 @@ onDomainSync(['contracts', 'approvals', 'execution', 'documents', 'amendments', 
 
 onMounted(async () => {
   if (route.query.execution === '1') showWorkflowTracker.value = true
-  const returningFromEditor = draft.active && draft.targetContractId === id
+  // Amendment document editor drafts must never trigger direct Edit Contract mode.
+  const staleAmendmentDraft = draft.active && draft.amendmentMode && draft.targetContractId === id
+  if (staleAmendmentDraft) {
+    clearDraft()
+  }
+  const returningFromEditor = draft.active && !draft.amendmentMode && draft.targetContractId === id
   if (returningFromEditor) {
     invalidateContracts()
   }
@@ -534,7 +539,7 @@ onMounted(async () => {
   if (contract.value && contract.value.approvalStatus === 'Rejected') {
     showRejectionModal.value = true
   }
-  if (returningFromEditor && draft.returnEditMode && contract.value) {
+  if (returningFromEditor && draft.returnEditMode && contract.value && contract.value.approvalStatus !== 'Approved') {
     startEdit()
     Object.assign(editForm, {
       businessPartner: draft.form.businessPartner,

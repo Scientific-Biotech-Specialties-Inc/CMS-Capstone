@@ -812,6 +812,9 @@ function handleBack() {
   document.body.style.pointerEvents = 'auto'
   document.body.style.overflow = ''
   const backRoute = draft.returnPath || (draft.role ? `/${draft.role}/contracts/create` : '/sales/contracts/create')
+  if (draft.amendmentMode) {
+    clearDraft()
+  }
   router.push(backRoute)
 }
 

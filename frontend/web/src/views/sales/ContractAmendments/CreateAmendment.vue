@@ -8,6 +8,7 @@ import { useAuth } from '@/composables/useAuth'
 import { useApiCache } from '@/composables/useApiCache'
 import { useAmendmentStore } from '@/composables/useAmendmentStore'
 import { useAmendmentDraft } from '@/composables/useAmendmentDraft'
+import { useCreateContractDraft } from '@/composables/useCreateContractDraft'
 import { useContractTypes } from '@/composables/useContractTypes'
 import DocumentUpload from '../Contracts/DocumentUpload.vue'
 import ExistingContractDocs from './ExistingContractDocs.vue'
@@ -21,6 +22,7 @@ const { state: authState } = useAuth()
 const { state: cacheState, fetchContracts } = useApiCache()
 const amendmentStore = useAmendmentStore()
 const { saveAmendmentDraft, restoreAmendmentDraft, clearAmendmentDraft } = useAmendmentDraft()
+const { draft: editorDraft, clearDraft: clearEditorDraft } = useCreateContractDraft()
 
 const id = route.params.id as string
 const draftStorageKey = `cms_amend_draft_${id}`
@@ -197,6 +199,9 @@ async function confirmSubmit() {
     await amendmentStore.createAmendment(contract.value, payload, form.reason)
     clearAmendmentDraft()
     clearDraftSession()
+    if (editorDraft.amendmentMode && editorDraft.targetContractId === id) {
+      clearEditorDraft()
+    }
 
     success('Amendment Submitted', 'Contract amendment request has been sent for review.')
     // Redirect back to the contract detail page
@@ -212,6 +217,9 @@ async function confirmSubmit() {
 function handleCancel() {
   clearAmendmentDraft()
   clearDraftSession()
+  if (editorDraft.amendmentMode && editorDraft.targetContractId === id) {
+    clearEditorDraft()
+  }
   router.push(`${rolePrefix.value}/contracts/${id}`)
 }
 

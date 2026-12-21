@@ -109,4 +109,30 @@ describe('useCreateContractDraft', () => {
     expect(draft.form.businessPartner).toBe('')
     expect(sessionStorage.getItem('cms_create_contract_draft_v1')).toBeNull()
   })
+
+  it('clears stale amendment draft metadata and sessionStorage via clearDraft()', () => {
+    const { saveDraft, clearDraft, draft } = useCreateContractDraft()
+    saveDraft(
+      { ...emptyCreateContractForm(), businessPartner: 'Davao Doctors Hospital' },
+      [],
+      'sales',
+      {
+        targetContractId: 'CTR-FPP3IV',
+        returnPath: '/sales/contracts/CTR-FPP3IV/amend',
+        returnEditMode: false,
+        amendmentMode: true,
+      },
+    )
+
+    expect(draft.active).toBe(true)
+    expect(draft.amendmentMode).toBe(true)
+    expect(draft.returnEditMode).toBe(false)
+
+    clearDraft()
+
+    expect(draft.active).toBe(false)
+    expect(draft.amendmentMode).toBe(false)
+    expect(draft.targetContractId).toBeUndefined()
+    expect(sessionStorage.getItem('cms_create_contract_draft_v1')).toBeNull()
+  })
 })
