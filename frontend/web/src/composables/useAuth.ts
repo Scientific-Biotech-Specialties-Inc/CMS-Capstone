@@ -1,4 +1,5 @@
 import { reactive, computed } from 'vue'
+import { clearPersistedCreateContractDraft } from './useCreateContractDraft'
 
 const AUTH_API = (import.meta.env.VITE_AUTH_API_URL as string | undefined) ?? ''
 const CONTRACT_API = (import.meta.env.VITE_CONTRACT_API_URL as string | undefined) ?? '/api/contract'
@@ -120,6 +121,10 @@ export function useAuth() {
   })
 
   const setAuth = (user: User, token: string) => {
+    const previousUserId = state.user?.id ?? null
+    if (previousUserId !== null && String(previousUserId) !== String(user.id)) {
+      clearPersistedCreateContractDraft()
+    }
     state.user = user
     state.token = token
     state.aiPermissions = []
@@ -266,6 +271,7 @@ export function useAuth() {
     localStorage.removeItem('session_id')
     localStorage.removeItem('access_token')
     localStorage.removeItem(AI_PERMISSIONS_STORAGE_KEY)
+    clearPersistedCreateContractDraft()
 
     // 3. Redirect to login
     window.location.href = '/'
