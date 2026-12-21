@@ -107,6 +107,37 @@ final class ContractGenerationControllerTest extends TestCase
         }
     }
 
+    public function test_generates_non_monetary_mou_contract_when_no_monetary_value_is_true(): void
+    {
+        $this->fakeAuth();
+
+        $geminiMock = Mockery::mock(GeminiClient::class);
+        $geminiMock->shouldReceive('generateJson')->once()->andReturn(null);
+        $this->app->instance(GeminiClient::class, $geminiMock);
+
+        $response = $this->withHeader('Authorization', 'Bearer valid-token')
+            ->postJson('/api/contracts/generate', [
+                'business_partner'  => 'Partner Hospital',
+                'category'          => 'Partnership Agreement',
+                'item_code'         => 'MOU-001',
+                'description'       => 'Memorandum of Understanding for joint diagnostics pilot',
+                'serial_number'     => 'MOU-2026-001',
+                'sbu_number'        => 'SBU-001',
+                'region'            => 'Luzon',
+                'start_date'        => '2026-01-01',
+                'end_date'          => '2026-12-31',
+                'no_monetary_value' => true,
+            ]);
+
+        $response->assertStatus(200)
+            ->assertJsonPath('data.metadata.no_monetary_value', true)
+            ->assertJsonPath('data.metadata.contract_value', null);
+
+        $html = $response->json('data.html_content');
+        $this->assertStringContainsString('No fixed monetary value (MOU / Rate Card basis', $html);
+        $this->assertStringNotContainsString('PHP 0.00', $html);
+    }
+
     public function test_generates_contract_using_fallback_when_gemini_returns_null(): void
     {
         $this->fakeAuth();

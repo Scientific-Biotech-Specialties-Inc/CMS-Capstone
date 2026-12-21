@@ -437,11 +437,6 @@ function handleGenerateContract() {
     error('Missing Required Information', 'Please complete all required fields with valid values before generating a contract.')
     return
   }
-  if (form.noMonetaryValue || parsedContractValue.value === null || !Number.isFinite(parsedContractValue.value) || parsedContractValue.value <= 0) {
-    touched.contractValue = true
-    error('Contract Value Required', 'Enter a positive numeric Contract Value (PHP) before generating a contract.')
-    return
-  }
   showGenerateConfirm.value = true
 }
 
