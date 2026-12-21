@@ -20,8 +20,17 @@ final class ActiveContractsController extends Controller
     {
         $search = trim((string) $request->query('search', ''));
         $limit = min(max((int) $request->query('limit', 100), 1), 200);
+        $includePending = filter_var($request->query('include_pending', false), FILTER_VALIDATE_BOOLEAN);
 
-        $contracts = Contract::active()
+        $query = $includePending
+            ? Contract::query()
+                ->whereHas('approvalStatus', static fn ($q) => $q->whereIn('status_name', ['Approved', 'Pending']))
+                ->where(static function ($q): void {
+                    $q->whereNull('end_date')->orWhereDate('end_date', '>=', now()->toDateString());
+                })
+            : Contract::active();
+
+        $contracts = $query
             ->with(['category', 'approvalStatus', 'workflowStatus'])
             ->orderByDesc('created_at')
             ->orderByDesc('contract_id')
@@ -72,6 +81,7 @@ final class ActiveContractsController extends Controller
             'end_date'        => $contract->end_date?->toDateString(),
             'created_at'      => $contract->created_at?->toISOString(),
             'status'          => $contract->approvalStatus?->status_name ?? 'Approved',
+            'approval_status' => $contract->approvalStatus?->status_name ?? 'Approved',
             'workflow_status' => $contract->workflowStatus?->status_name,
         ]);
 
