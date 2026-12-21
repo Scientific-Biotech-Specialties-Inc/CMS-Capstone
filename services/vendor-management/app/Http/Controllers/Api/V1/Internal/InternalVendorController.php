@@ -242,7 +242,7 @@ class InternalVendorController extends Controller
             'region'                   => 'nullable|string|max:100',
             'default_expense_category' => 'nullable|string|max:100',
             'source_receipt_id'        => 'nullable|string|max:100',
-            'submitted_by'             => 'nullable|integer',
+            'submitted_by'             => 'nullable|integer|min:1',
         ]);
 
         if ($validator->fails()) {
@@ -250,6 +250,15 @@ class InternalVendorController extends Controller
         }
 
         $data = $validator->validated();
+
+        if (!empty($data['source_receipt_id'])) {
+            $existingByReceipt = SuggestedVendor::where('source_system', 'SERMS')
+                ->where('source_receipt_id', $data['source_receipt_id'])
+                ->first();
+            if ($existingByReceipt) {
+                return response()->json(['data' => $existingByReceipt], 200);
+            }
+        }
 
         if (!empty($data['tin_number'])) {
             $existingSupplier = Supplier::where('tin_number', $data['tin_number'])->first();

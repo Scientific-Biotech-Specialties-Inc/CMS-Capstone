@@ -434,6 +434,22 @@ class ContractController extends Controller
     }
 
     /**
+     * Normalize incoming numeric contract_value while treating blank strings as null
+     * and rejecting non-numeric garbage during validation.
+     */
+    private function normalizeContractValue(mixed $value): mixed
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+        if (is_string($value)) {
+            $trimmed = trim(str_replace([',', 'PHP', 'php', '₱', ' '], '', $value));
+            return $trimmed === '' ? null : $trimmed;
+        }
+        return $value;
+    }
+
+    /**
      * Store a newly created resource in storage.
      */
     public function store(Request $request)
@@ -529,6 +545,7 @@ class ContractController extends Controller
             'document_ids'    => $data['document_ids'] ?? null,
             'draft_document_id' => $data['draft_document_id'] ?? null,
             'prs_activity_id' => $data['prs_activity_id'] ?? null,
+            'contract_value'  => $this->normalizeContractValue($data['contract_value'] ?? $data['contractValue'] ?? null),
         ];
 
         $validator = Validator::make($normalized, [
@@ -558,10 +575,11 @@ class ContractController extends Controller
             'region'          => 'required|string|in:Luzon,Visayas,Mindanao',
             'start_date'      => 'required|date',
             'end_date'        => 'required|date|after:start_date',
+            'contract_value'  => 'nullable|numeric|min:0|max:999999999999.99',
             'document_ids'    => 'nullable|array',
             'document_ids.*'  => 'string',
             'draft_document_id' => 'nullable|string|max:64',
-            'prs_activity_id' => 'nullable|integer',
+            'prs_activity_id' => 'nullable|integer|min:1',
         ]);
 
         if ($validator->fails()) {
@@ -635,6 +653,7 @@ class ContractController extends Controller
             'region_id'          => $regionId,
             'start_date'         => $incoming['start_date'],
             'end_date'           => $incoming['end_date'],
+            'contract_value'     => $incoming['contract_value'] ?? null,
             'created_by'         => $userId,
             'prs_activity_id'    => $incoming['prs_activity_id'] ?? null,
             'product_id'         => $product?->id,
@@ -800,6 +819,10 @@ class ContractController extends Controller
             'end_date'        => $data['end_date'] ?? $data['endDate'] ?? null,
             'document_ids'    => $data['document_ids'] ?? null,
         ];
+        $hasContractValueKey = array_key_exists('contract_value', $data) || array_key_exists('contractValue', $data);
+        if ($hasContractValueKey) {
+            $normalized['contract_value'] = $this->normalizeContractValue($data['contract_value'] ?? $data['contractValue'] ?? null);
+        }
 
         $validator = Validator::make($normalized, [
             'bp_name'         => 'required|string|max:255',
@@ -828,6 +851,7 @@ class ContractController extends Controller
             'region'          => 'required|string|in:Luzon,Visayas,Mindanao',
             'start_date'      => 'required|date',
             'end_date'        => 'required|date|after:start_date',
+            'contract_value'  => 'nullable|numeric|min:0|max:999999999999.99',
             'document_ids'    => 'nullable|array',
             'document_ids.*'  => 'string',
         ]);
@@ -915,6 +939,9 @@ class ContractController extends Controller
             'start_date'    => $incoming['start_date'],
             'end_date'      => $incoming['end_date'],
         ];
+        if ($hasContractValueKey) {
+            $updatePayload['contract_value'] = $incoming['contract_value'] ?? null;
+        }
 
         if (!$contract->execution_required && !empty($incoming['status'])) {
             $stat = ContractStatus::firstOrCreate(['status_name' => $incoming['status']]);

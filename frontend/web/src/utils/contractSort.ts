@@ -157,3 +157,59 @@ export function sortContractsForAll<T extends ContractWithDays>(
 ): T[] {
   return sortContractsChronologically(list, dir)
 }
+
+export interface ContractMarginSortable {
+  contractId: number
+  approvalStatus?: string | null
+  workflowStatus?: string | null
+  totalContractValue: number | null
+  createdAt?: string | null
+  startDate: string | null
+}
+
+function marginPriorityTier(item: ContractMarginSortable): number {
+  const isApproved = (item.approvalStatus ?? 'Approved').toLowerCase() === 'approved'
+  const hasValue = item.totalContractValue !== null && Number.isFinite(item.totalContractValue) && item.totalContractValue > 0
+
+  if (isApproved && hasValue) return 0
+  if (!isApproved && hasValue) return 1
+  if (isApproved && !hasValue) return 2
+  return 3
+}
+
+function isExecutedStage(workflowStatus: string | null | undefined): boolean {
+  return workflowStatus === 'Signed' || workflowStatus === 'Notarized PDF'
+}
+
+/**
+ * Priority sort for Contract Margins:
+ *   0. Approved + With Value (Signed / Notarized PDF prioritized first)
+ *   1. Pending  + With Value
+ *   2. Approved + No Value
+ *   3. Pending  + No Value
+ * Tie-breaker: createdAt/startDate (respecting sort direction), then contractId.
+ */
+export function sortContractMargins<T extends ContractMarginSortable>(
+  items: readonly T[],
+  dir: SortDirection = 'desc',
+): T[] {
+  const factor = dir === 'asc' ? 1 : -1
+  return [...items].sort((a, b) => {
+    const tierDiff = marginPriorityTier(a) - marginPriorityTier(b)
+    if (tierDiff !== 0) return tierDiff
+
+    if (marginPriorityTier(a) === 0) {
+      const execA = isExecutedStage(a.workflowStatus) ? 0 : 1
+      const execB = isExecutedStage(b.workflowStatus) ? 0 : 1
+      if (execA !== execB) return execA - execB
+    }
+
+    const tA = toTimestamp(a.createdAt ?? a.startDate)
+    const tB = toTimestamp(b.createdAt ?? b.startDate)
+    if (tA !== null && tB !== null && tA !== tB) return (tA - tB) * factor
+    if (tA !== null && tB === null) return -1 * factor
+    if (tA === null && tB !== null) return 1 * factor
+
+    return (a.contractId - b.contractId) * factor
+  })
+}

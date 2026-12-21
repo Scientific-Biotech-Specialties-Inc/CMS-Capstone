@@ -129,8 +129,11 @@ final class PrsInstitutionIntegrationController extends Controller
             return response()->json(['message' => 'No institution records provided.'], 422);
         }
 
-        $synced = [];
+        if (count($items) > 100) {
+            return response()->json(['message' => 'Too many institution records (max 100 per batch).'], 422);
+        }
 
+        $validatedItems = [];
         foreach ($items as $index => $rawItem) {
             if (!is_array($rawItem)) {
                 return response()->json(['message' => "Invalid institution payload at index {$index}."], 422);
@@ -157,7 +160,7 @@ final class PrsInstitutionIntegrationController extends Controller
                 'email'              => 'nullable|email|max:255',
                 'contact_person'     => 'nullable|string|max:255',
                 'contact_number'     => 'nullable|string|max:100',
-                'branches'           => 'nullable|array',
+                'branches'           => 'nullable|array|max:50',
                 'branches.*.prs_branch_id' => 'nullable|integer|min:1',
                 'branches.*.branch_name'   => 'required_with:branches|string|max:255',
                 'branches.*.address'       => 'required_with:branches|string|max:255',
@@ -174,11 +177,16 @@ final class PrsInstitutionIntegrationController extends Controller
                 ], 422);
             }
 
-            $data = $validator->validated();
-            $prsInstId = $data['prs_institution_id'] ?? $data['id'] ?? null;
-            $bpCode = $data['institution_uid'] ?? $data['bp_code'] ?? null;
+            $validatedItems[] = $validator->validated();
+        }
 
-            $partner = DB::transaction(function () use ($data, $prsInstId, $bpCode): BusinessPartner {
+        $synced = [];
+
+        DB::transaction(function () use ($validatedItems, &$synced): void {
+            foreach ($validatedItems as $data) {
+                $prsInstId = $data['prs_institution_id'] ?? $data['id'] ?? null;
+                $bpCode = $data['institution_uid'] ?? $data['bp_code'] ?? null;
+
                 $existing = null;
                 if ($prsInstId !== null) {
                     $existing = BusinessPartner::where('prs_institution_id', $prsInstId)->first();
@@ -277,11 +285,9 @@ final class PrsInstitutionIntegrationController extends Controller
                     }
                 }
 
-                return $partner->load('branches');
-            });
-
-            $synced[] = $partner->toPrsInstitutionPayload();
-        }
+                $synced[] = $partner->load('branches')->toPrsInstitutionPayload();
+            }
+        });
 
         return response()->json([
             'data'            => count($synced) === 1 ? $synced[0] : $synced,

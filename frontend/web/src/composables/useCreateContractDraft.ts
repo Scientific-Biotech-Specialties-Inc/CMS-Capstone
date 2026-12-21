@@ -38,6 +38,8 @@ export interface DraftForm {
   productId?:      number
   prsInstitutionId?: number
   prsBranchId?:    number
+  contractValue?:  string
+  noMonetaryValue?: boolean
   contractAmount?: string
   paymentTerms?: string
   placeOfExecution?: string
@@ -95,6 +97,8 @@ function emptyForm(): DraftForm {
     startDate: '',
     endDate: '',
     prsActivityId: '',
+    contractValue: '',
+    noMonetaryValue: false,
     contractAmount: '',
     paymentTerms: '',
     placeOfExecution: '',

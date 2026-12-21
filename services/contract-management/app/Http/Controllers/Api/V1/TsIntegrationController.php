@@ -13,6 +13,7 @@ use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -52,6 +53,7 @@ class TsIntegrationController extends Controller
         }
 
         $validator = Validator::make($request->all(), [
+            'event_id'      => 'nullable|string|max:100',
             'event'         => 'required|string|max:100',
             'contract_id'   => 'nullable|integer|min:1',
             'equipment_uid' => 'nullable|string|max:100',
@@ -64,6 +66,18 @@ class TsIntegrationController extends Controller
         }
 
         $data = $validator->validated();
+        if (!empty($data['event_id'])) {
+            $dedupeKey = 'ts_webhook_event:' . sha1($data['event_id']);
+            if (!Cache::add($dedupeKey, true, now()->addHours(24))) {
+                return response()->json([
+                    'status'      => 'accepted',
+                    'event'       => $data['event'],
+                    'event_id'    => $data['event_id'],
+                    'duplicate'   => true,
+                    'received_at' => now()->toIso8601String(),
+                ], 200);
+            }
+        }
         $contractId = isset($data['contract_id']) ? (int) $data['contract_id'] : null;
         if ($contractId === null && !empty($data['equipment_uid']) && preg_match('/^EQP-(\d+)$/i', (string) $data['equipment_uid'], $m)) {
             $contractId = (int) $m[1];

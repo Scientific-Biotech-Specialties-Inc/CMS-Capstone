@@ -30,7 +30,13 @@ final class SyncPrsProductAction
         $rawCode = trim((string) ($input['product_code'] ?? $input['item_code'] ?? ''));
 
         $sbuInt = Product::parseSbuInt($input['sbu'] ?? $input['sbu_number'] ?? null);
+        if ($sbuInt !== null) {
+            $sbuInt = max(0, min($sbuInt, 255));
+        }
         $sbuNumber = Product::formatSbuNumber($input['sbu_number'] ?? $sbuInt);
+        if ($sbuNumber !== null) {
+            $sbuNumber = mb_substr($sbuNumber, 0, 20);
+        }
 
         return DB::transaction(function () use ($input, $prsProductId, $serialNumber, $rawCode, $sbuInt, $sbuNumber): Product {
             $existing = null;
@@ -48,20 +54,21 @@ final class SyncPrsProductAction
                     ->first();
             }
 
-            $itemCode = $rawCode !== '' ? $rawCode : ($existing?->item_code ?? $this->generateNextItemCode());
+            $itemCode = mb_substr($rawCode !== '' ? $rawCode : ($existing?->item_code ?? $this->generateNextItemCode()), 0, 255);
+            $safeSerial = $serialNumber !== null ? mb_substr($serialNumber, 0, 255) : $existing?->serial_number;
 
             $attributes = [
                 'prs_product_id' => $prsProductId ?: $existing?->prs_product_id,
                 'item_code'      => $itemCode,
-                'serial_number'  => $serialNumber ?? $existing?->serial_number,
-                'product_name'   => (string) ($input['product_name'] ?? $existing?->product_name ?? ''),
+                'serial_number'  => $safeSerial,
+                'product_name'   => mb_substr((string) ($input['product_name'] ?? $existing?->product_name ?? ''), 0, 255),
                 'sbu_number'     => $sbuNumber,
                 'sbu'            => $sbuInt ?? $existing?->sbu,
-                'description'    => array_key_exists('description', $input) ? ($input['description'] !== null ? (string) $input['description'] : null) : $existing?->description,
-                'category'       => array_key_exists('category', $input) ? ($input['category'] !== null ? (string) $input['category'] : 'Equipment') : ($existing?->category ?? 'Equipment'),
-                'manufacturer'   => $input['manufacturer'] ?? $input['brand'] ?? $existing?->manufacturer,
-                'brand'          => $input['brand'] ?? $input['manufacturer'] ?? $existing?->brand,
-                'model'          => $input['model'] ?? $existing?->model,
+                'description'    => array_key_exists('description', $input) ? ($input['description'] !== null ? mb_substr((string) $input['description'], 0, 2000) : null) : $existing?->description,
+                'category'       => array_key_exists('category', $input) ? ($input['category'] !== null ? mb_substr((string) $input['category'], 0, 255) : 'Equipment') : ($existing?->category ?? 'Equipment'),
+                'manufacturer'   => isset($input['manufacturer']) ? mb_substr((string) $input['manufacturer'], 0, 255) : (isset($input['brand']) ? mb_substr((string) $input['brand'], 0, 255) : $existing?->manufacturer),
+                'brand'          => isset($input['brand']) ? mb_substr((string) $input['brand'], 0, 255) : (isset($input['manufacturer']) ? mb_substr((string) $input['manufacturer'], 0, 255) : $existing?->brand),
+                'model'          => isset($input['model']) ? mb_substr((string) $input['model'], 0, 255) : $existing?->model,
                 'is_active'      => array_key_exists('is_active', $input) ? (bool) $input['is_active'] : ($existing?->is_active ?? true),
             ];
 

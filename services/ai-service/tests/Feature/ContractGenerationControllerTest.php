@@ -79,7 +79,32 @@ final class ContractGenerationControllerTest extends TestCase
                 'region',
                 'start_date',
                 'end_date',
+                'contract_value',
             ]);
+    }
+
+    public function test_rejects_non_positive_contract_value(): void
+    {
+        $this->fakeAuth();
+
+        foreach ([0, -100] as $invalidValue) {
+            $response = $this->withHeader('Authorization', 'Bearer valid-token')
+                ->postJson('/api/contracts/generate', [
+                    'business_partner' => 'Acme Technologies',
+                    'category'         => 'Service Agreement',
+                    'item_code'        => 'ITM-0041',
+                    'description'      => 'Core Network Maintenance',
+                    'serial_number'    => 'SN-2026-0041',
+                    'sbu_number'       => 'SBU-001',
+                    'region'           => 'Luzon',
+                    'start_date'       => '2026-01-01',
+                    'end_date'         => '2026-12-31',
+                    'contract_value'   => $invalidValue,
+                ]);
+
+            $response->assertStatus(422)
+                ->assertJsonValidationErrors(['contract_value']);
+        }
     }
 
     public function test_generates_contract_using_fallback_when_gemini_returns_null(): void
@@ -103,6 +128,7 @@ final class ContractGenerationControllerTest extends TestCase
             'region'           => 'Luzon',
             'start_date'       => '2026-01-01',
             'end_date'         => '2026-12-31',
+            'contract_value'   => 250000,
         ];
 
         $response = $this->withHeader('Authorization', 'Bearer valid-token')
@@ -149,6 +175,7 @@ final class ContractGenerationControllerTest extends TestCase
                 'region'           => 'Visayas',
                 'start_date'       => '2026-02-01',
                 'end_date'         => '2027-02-01',
+                'contract_value'   => 500000,
             ];
 
             $response = $this->withHeader('Authorization', 'Bearer valid-token')
@@ -212,6 +239,7 @@ final class ContractGenerationControllerTest extends TestCase
                 'region'                       => 'Mindanao',
                 'start_date'                   => '2026-03-01',
                 'end_date'                     => '2027-03-01',
+                'contract_value'               => 1250000,
                 'contract_amount'              => 'PHP 1,250,000.00',
                 'payment_terms'                => 'Net 30 days via check',
                 'first_party_signatory_name'   => 'Dr. Elena Santos',

@@ -181,6 +181,34 @@ final class SermsReimbursementService
                 continue;
             }
 
+            $amountRaw = $row['amount'] ?? 0;
+            $amountFloat = is_numeric($amountRaw) ? (float) $amountRaw : 0.0;
+            $safeAmount = (is_finite($amountFloat) && $amountFloat > 0)
+                ? min(round($amountFloat, 2), 999999999999.99)
+                : 0.0;
+
+            $contractId = isset($row['contract_id']) && is_numeric($row['contract_id']) && (int) $row['contract_id'] > 0
+                ? (int) $row['contract_id']
+                : null;
+
+            $expenseDate = null;
+            if (!empty($row['expense_date'])) {
+                try {
+                    $expenseDate = Carbon::parse((string) $row['expense_date'])->toDateString();
+                } catch (Throwable) {
+                    $expenseDate = null;
+                }
+            }
+
+            $sermsCreatedAt = null;
+            if (!empty($row['created_at'])) {
+                try {
+                    $sermsCreatedAt = Carbon::parse((string) $row['created_at']);
+                } catch (Throwable) {
+                    $sermsCreatedAt = null;
+                }
+            }
+
             VendorReimbursement::updateOrCreate(
                 [
                     'vendor_type'            => $vendorType,
@@ -188,17 +216,17 @@ final class SermsReimbursementService
                     'serms_reimbursement_id' => $sermsId,
                 ],
                 [
-                    'reference_no'     => (string) ($row['reference_no'] ?? "RMB-{$sermsId}"),
-                    'tin_number'       => isset($row['tin_number']) ? (string) $row['tin_number'] : null,
-                    'vendor_name'      => (string) ($row['vendor_name'] ?? ''),
-                    'category'         => isset($row['category']) ? (string) $row['category'] : null,
-                    'description'      => isset($row['description']) ? (string) $row['description'] : null,
-                    'amount'           => (float) ($row['amount'] ?? 0),
-                    'status'           => (string) ($row['status'] ?? 'Pending'),
-                    'employee_name'    => isset($row['employee_name']) ? (string) $row['employee_name'] : null,
-                    'contract_id'      => isset($row['contract_id']) && $row['contract_id'] !== null ? (int) $row['contract_id'] : null,
-                    'expense_date'     => isset($row['expense_date']) ? (string) $row['expense_date'] : null,
-                    'serms_created_at' => isset($row['created_at']) ? Carbon::parse((string) $row['created_at']) : null,
+                    'reference_no'     => mb_substr((string) ($row['reference_no'] ?? "RMB-{$sermsId}"), 0, 100),
+                    'tin_number'       => isset($row['tin_number']) ? mb_substr((string) $row['tin_number'], 0, 100) : null,
+                    'vendor_name'      => mb_substr((string) ($row['vendor_name'] ?? ''), 0, 255),
+                    'category'         => isset($row['category']) ? mb_substr((string) $row['category'], 0, 100) : null,
+                    'description'      => isset($row['description']) ? mb_substr((string) $row['description'], 0, 2000) : null,
+                    'amount'           => $safeAmount,
+                    'status'           => mb_substr((string) ($row['status'] ?? 'Pending'), 0, 50),
+                    'employee_name'    => isset($row['employee_name']) ? mb_substr((string) $row['employee_name'], 0, 255) : null,
+                    'contract_id'      => $contractId,
+                    'expense_date'     => $expenseDate,
+                    'serms_created_at' => $sermsCreatedAt,
                     'synced_at'        => $now,
                 ]
             );

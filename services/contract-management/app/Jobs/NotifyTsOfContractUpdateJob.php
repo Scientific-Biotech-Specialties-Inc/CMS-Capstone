@@ -51,6 +51,12 @@ class NotifyTsOfContractUpdateJob implements ShouldQueue
         }
 
         $token = (string) (config('services.ts.outbound_key') ?: config('services.ts.inbound_key') ?: '');
+        if ($token === '') {
+            Log::warning('NotifyTsOfContractUpdateJob skipped: TS integration key not configured.', [
+                'contract_id' => $this->contractId,
+            ]);
+            return;
+        }
         $headers = IntegrationUrl::headers($token, $webhookUrl);
         $equipmentItems = $contract->toTsEquipmentItems();
         $primaryItem = $equipmentItems[0] ?? [];

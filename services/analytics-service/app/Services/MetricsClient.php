@@ -58,9 +58,10 @@ class MetricsClient
         return $this->getJson("{$this->aiServiceUrl}/internal/metrics/ai");
     }
 
-    public function activeContracts(): ?array
+    public function activeContracts(bool $includePending = false): ?array
     {
-        return $this->getJson("{$this->contractServiceUrl}/internal/contracts/active");
+        $query = $includePending ? '?include_pending=1' : '';
+        return $this->getJson("{$this->contractServiceUrl}/internal/contracts/active{$query}");
     }
 
     public function sermsExpensesByContract(): ?array
