@@ -8,5 +8,6 @@ export interface OcrExtractedData {
   region: 'Luzon' | 'Visayas' | 'Mindanao' | 'Unknown' | '';
   start_date: string;
   end_date: string;
+  contract_value?: number | null;
   confidence_score: number;
 }

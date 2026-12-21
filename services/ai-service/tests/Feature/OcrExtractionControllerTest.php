@@ -86,6 +86,7 @@ final class OcrExtractionControllerTest extends TestCase
             'region' => 'Luzon',
             'start_date' => '2026-08-01',
             'end_date' => '2027-08-01',
+            'contract_value' => 450000.5,
             'confidence_score' => 95.5,
         ];
 
@@ -113,6 +114,7 @@ final class OcrExtractionControllerTest extends TestCase
 
         $response->assertOk();
         $response->assertJsonFragment(['business_partner' => 'Globe Telecom']);
+        $response->assertJsonPath('data.contract_value', 450000.5);
 
         $this->assertDatabaseHas('ocr_extractions', [
             'status' => 'completed',
@@ -230,6 +232,7 @@ final class OcrExtractionControllerTest extends TestCase
             'region' => 'Visayas',
             'start_date' => '2026-09-01',
             'end_date' => '2027-09-01',
+            'contract_value' => 0,
             'confidence_score' => 88.0,
         ];
 
@@ -270,6 +273,7 @@ final class OcrExtractionControllerTest extends TestCase
 
         $response->assertOk();
         $response->assertJsonFragment(['business_partner' => 'Smart Communications']);
+        $response->assertJsonPath('data.contract_value', null);
 
         $this->assertDatabaseHas('ocr_extractions', [
             'document_id' => 123,

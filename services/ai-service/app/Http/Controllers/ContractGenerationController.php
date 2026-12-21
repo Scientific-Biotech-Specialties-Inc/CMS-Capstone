@@ -37,7 +37,8 @@ class ContractGenerationController extends Controller
             'region'                      => 'required|string|max:50',
             'start_date'                  => 'required|date',
             'end_date'                    => 'required|date|after:start_date',
-            'prs_activity_id'             => 'nullable|integer',
+            'prs_activity_id'             => 'nullable|integer|min:1',
+            'contract_value'              => 'required|numeric|gt:0|max:999999999999.99',
             'contract_amount'             => 'nullable|string|max:120',
             'payment_terms'               => 'nullable|string|max:120',
             'place_of_execution'          => 'nullable|string|max:150',
@@ -71,7 +72,10 @@ class ContractGenerationController extends Controller
         $secondSigTitle = trim((string) ($data['second_party_signatory_title'] ?? '')) ?: 'Authorized Representative';
         $placeOfExec = trim((string) ($data['place_of_execution'] ?? '')) ?: 'Metro Manila, Philippines';
         $paymentTerms = trim((string) ($data['payment_terms'] ?? '')) ?: 'Net 30 days from verified invoice receipt';
-        $contractAmount = trim((string) ($data['contract_amount'] ?? '')) ?: 'Per approved Schedule of Rates / Purchase Order';
+        $numericValue = (float) $data['contract_value'];
+        $contractAmount = 'PHP ' . number_format($numericValue, 2);
+        $data['contract_value'] = round($numericValue, 2);
+        $data['contract_amount'] = $contractAmount;
 
         $systemInstruction = "You are senior corporate legal counsel for Scientific Biotech Specialties, Inc. (SBSI), "
             . "a Philippine diagnostics, laboratory equipment, and healthcare solutions enterprise.\n"
