@@ -32,11 +32,11 @@ final class RecurringExpenseContractRequestController extends Controller
             'category'            => 'nullable|string|max:255',
             'region'              => 'nullable|string|max:100',
             'occurrence_count'    => 'required|integer|min:1',
-            'total_spend'         => 'required|numeric|min:0',
+            'total_spend'         => 'required|numeric|min:0|max:999999999999.99',
             'period_start'        => 'required|date',
-            'period_end'          => 'required|date',
+            'period_end'          => 'required|date|after_or_equal:period_start',
             'source_reference_id' => 'nullable|string|max:100',
-            'forwarded_by'        => 'nullable|integer',
+            'forwarded_by'        => 'nullable|integer|min:1',
             'forwarded_by_name'   => 'nullable|string|max:255',
             'expense_items'       => 'nullable|array',
         ]);
@@ -47,10 +47,40 @@ final class RecurringExpenseContractRequestController extends Controller
 
         $data = $validator->validated();
 
-        $category = ContractCategory::query()
-            ->when(!empty($data['category']), fn ($q) => $q->where('category_name', $data['category']))
-            ->first()
-            ?? ContractCategory::firstOrCreate(['category_name' => $data['category'] ?? 'Service Agreement']);
+        if (!empty($data['source_reference_id'])) {
+            $existing = Contract::with('approvalStatus')
+                ->where('source_system', 'SERMS')
+                ->where('source_reference_id', $data['source_reference_id'])
+                ->first();
+
+            if ($existing) {
+                return response()->json([
+                    'data' => [
+                        'contract_id'                => $existing->contract_id,
+                        'contract_code'              => $existing->contract_code,
+                        'client_name'                => $existing->bp_name,
+                        'contract_value'             => $existing->contract_value !== null ? (float) $existing->contract_value : null,
+                        'source_system'              => $existing->source_system,
+                        'source_reference_id'        => $existing->source_reference_id,
+                        'supporting_expense_summary' => $existing->supporting_expense_summary,
+                        'approval_status'            => $existing->approvalStatus?->status_name ?? 'Draft',
+                        'workflow_status'            => null,
+                        'duplicate'                  => true,
+                    ],
+                ], 200);
+            }
+        }
+
+        $requestedCategory = trim((string) ($data['category'] ?? ''));
+        $category = ($requestedCategory !== ''
+            ? ContractCategory::query()
+                ->where('is_active', true)
+                ->whereRaw('LOWER(category_name) = ?', [mb_strtolower($requestedCategory)])
+                ->first()
+            : null)
+            ?? ContractCategory::query()->where('category_name', 'Service Agreement')->first()
+            ?? ContractCategory::query()->where('is_active', true)->orderBy('category_id')->first()
+            ?? ContractCategory::firstOrCreate(['category_name' => 'Service Agreement']);
 
         $draftApproval = ContractApprovalStatus::firstOrCreate(['status_name' => 'Draft']);
 

@@ -108,9 +108,11 @@ final class PrsIntegrationController extends Controller
             return response()->json(['message' => 'No product records provided.'], 422);
         }
 
-        $synced = [];
-        $syncedPrsIds = [];
+        if (count($items) > 100) {
+            return response()->json(['message' => 'Too many product records (max 100 per batch).'], 422);
+        }
 
+        $validatedItems = [];
         foreach ($items as $index => $rawItem) {
             if (!is_array($rawItem)) {
                 return response()->json(['message' => "Invalid product payload at index {$index}."], 422);
@@ -140,19 +142,28 @@ final class PrsIntegrationController extends Controller
                 ], 422);
             }
 
-            $product = $action->upsert($validator->validated());
-            $synced[] = $product->toPrsProductPayload();
-            if ($product->prs_product_id !== null) {
-                $syncedPrsIds[] = (int) $product->prs_product_id;
-            }
+            $validatedItems[] = $validator->validated();
         }
 
-        if ($request->boolean('replace') && $syncedPrsIds !== []) {
-            Product::query()
-                ->whereNotNull('prs_product_id')
-                ->whereNotIn('prs_product_id', $syncedPrsIds)
-                ->update(['is_active' => false]);
-        }
+        $synced = [];
+        $syncedPrsIds = [];
+
+        DB::transaction(function () use ($validatedItems, $action, $request, &$synced, &$syncedPrsIds): void {
+            foreach ($validatedItems as $data) {
+                $product = $action->upsert($data);
+                $synced[] = $product->toPrsProductPayload();
+                if ($product->prs_product_id !== null) {
+                    $syncedPrsIds[] = (int) $product->prs_product_id;
+                }
+            }
+
+            if ($request->boolean('replace') && $syncedPrsIds !== []) {
+                Product::query()
+                    ->whereNotNull('prs_product_id')
+                    ->whereNotIn('prs_product_id', $syncedPrsIds)
+                    ->update(['is_active' => false]);
+            }
+        });
 
         if ($synced !== []) {
             $this->notifyCatalogSynced(count($synced));
