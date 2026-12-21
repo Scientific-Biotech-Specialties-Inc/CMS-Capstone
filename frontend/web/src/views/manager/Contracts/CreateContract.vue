@@ -28,7 +28,7 @@ import { useRiskAssessment } from '@/composables/useRiskAssessment'
 import DocumentUpload from '@/views/sales/Contracts/DocumentUpload.vue'
 import type { ContractRegion, EquipmentItem, UploadedDoc } from '@/types/contract'
 import EquipmentItemsInput from '@/components/shared/EquipmentItemsInput.vue'
-import { useCreateContractDraft } from '@/composables/useCreateContractDraft'
+import { useCreateContractDraft, emptyCreateContractForm } from '@/composables/useCreateContractDraft'
 import OcrImportDialog from '@/views/admin/Contracts/OcrImportDialog.vue'
 import type { OcrExtractedData } from '@/types/ocr'
 import FormSelect from '@/components/shared/FormSelect.vue'
@@ -46,6 +46,8 @@ const { success, error } = useToast()
 const { state: authState, hasPermission, role } = useAuth()
 const { state: cacheState, fetchContracts, invalidateContracts, invalidateRequests } = useApiCache()
 const { draft, saveDraft, restoreDraft, clearDraft } = useCreateContractDraft()
+let stopDraftWatch: (() => void) | null = null
+let skipDraftPersist = false
 const { triggerScan } = useRiskAssessment()
 const { contractTypes, fetchContractTypes } = useContractTypes()
 const { branches: sbsiBranches, fetchBranches: fetchSbsiBranches } = useSbsiBranches()
@@ -443,7 +445,7 @@ function handleGenerateContract() {
 
 async function confirmGenerateContract() {
   generatingContract.value = true
-  saveDraft(form, contractDocs.value, 'manager')
+  saveDraft(form, contractDocs.value, 'manager', { ownerUserId: authState.user?.id ?? null })
   await new Promise(resolve => setTimeout(resolve, 250))
   showGenerateConfirm.value = false
   router.push('/manager/contracts/editor')
@@ -547,11 +549,15 @@ async function confirmSubmit() {
       triggerScan(newContractId).catch(() => {})
     }
 
+    const createdPartnerName = form.businessPartner
+    skipDraftPersist = true
+    stopDraftWatch?.()
     contractDocs.value = []
+    Object.assign(form, emptyCreateContractForm())
     clearDraft()
     invalidateContracts()
     invalidateRequests()
-    success('Contract created', `${form.businessPartner}'s contract has been saved.`)
+    success('Contract created', `${createdPartnerName}'s contract has been saved.`)
     router.push(`/manager/contracts/${newContractId}`)
   } catch {
     error('Network error', 'Could not reach the server. Please try again.')
@@ -611,14 +617,15 @@ onMounted(async () => {
   }
 
   if (draft.active && (draft.role === 'manager' || !draft.role)) {
-    const saved = restoreDraft()
+    const saved = restoreDraft(authState.user?.id)
     if (saved) {
       Object.assign(form, saved.form)
       contractDocs.value = [...saved.docs]
     }
   }
-  watch([form, contractDocs], () => {
-    saveDraft(form, contractDocs.value, 'manager')
+  stopDraftWatch = watch([form, contractDocs], () => {
+    if (skipDraftPersist) return
+    saveDraft(form, contractDocs.value, 'manager', { ownerUserId: authState.user?.id ?? null })
   }, { deep: true })
   if (prsLink.businessPartner) form.businessPartner = prsLink.businessPartner
   if (prsLink.sbuNumber) form.sbuNumber = prsLink.sbuNumber
@@ -643,7 +650,7 @@ onMounted(async () => {
 
 function previewDocument(doc: UploadedDoc) {
   if (!doc.id) return
-  saveDraft(form, contractDocs.value, 'manager')
+  saveDraft(form, contractDocs.value, 'manager', { ownerUserId: authState.user?.id ?? null })
   router.push({
     path: `/manager/contracts/preview/documents/${doc.id}`,
     query: {
@@ -799,7 +806,7 @@ onClickOutside(suggestionsContainer, () => {
             </div>
             <p v-if="errors.contractValue" class="text-xs text-red-500">{{ errors.contractValue }}</p>
             <p v-else-if="form.noMonetaryValue" class="text-[11px] text-black/45">
-              Saved without a fixed PHP value (shown as “No Value Set” in Contract Margins). A positive value is still required to use Generate Contract.
+              Saved without a fixed PHP value (shown as “No Value Set” in Contract Margins). Generate Contract will draft explicit non-monetary MOU / Rate Card wording.
             </p>
           </div>
 

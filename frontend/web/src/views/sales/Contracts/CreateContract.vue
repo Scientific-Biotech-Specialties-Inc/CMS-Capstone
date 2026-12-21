@@ -10,7 +10,7 @@ import { useRiskAssessment } from '@/composables/useRiskAssessment'
 import DocumentUpload from './DocumentUpload.vue'
 import type { ContractRegion, EquipmentItem, UploadedDoc } from '@/types/contract'
 import EquipmentItemsInput from '@/components/shared/EquipmentItemsInput.vue'
-import { useCreateContractDraft } from '@/composables/useCreateContractDraft'
+import { useCreateContractDraft, emptyCreateContractForm } from '@/composables/useCreateContractDraft'
 import OcrImportDialog from '@/views/admin/Contracts/OcrImportDialog.vue'
 import type { OcrExtractedData } from '@/types/ocr'
 import FormSelect from '@/components/shared/FormSelect.vue'
@@ -44,6 +44,8 @@ const { success, error } = useToast()
 const { state: authState, hasPermission } = useAuth()
 const { state: cacheState, fetchContracts, invalidateContracts, invalidateRequests } = useApiCache()
 const { draft, saveDraft, restoreDraft, clearDraft } = useCreateContractDraft()
+let stopDraftWatch: (() => void) | null = null
+let skipDraftPersist = false
 const { triggerScan } = useRiskAssessment()
 const { contractTypes, fetchContractTypes } = useContractTypes()
 const { branches: sbsiBranches, fetchBranches: fetchSbsiBranches } = useSbsiBranches()
@@ -442,7 +444,7 @@ function handleGenerateContract() {
 
 async function confirmGenerateContract() {
   generatingContract.value = true
-  saveDraft(form, contractDocs.value, 'sales')
+  saveDraft(form, contractDocs.value, 'sales', { ownerUserId: authState.user?.id ?? null })
   await new Promise(resolve => setTimeout(resolve, 250))
   showGenerateConfirm.value = false
   router.push('/sales/contracts/editor')
@@ -550,7 +552,10 @@ async function confirmSubmit() {
       })
     }
 
+    skipDraftPersist = true
+    stopDraftWatch?.()
     contractDocs.value = []
+    Object.assign(form, emptyCreateContractForm())
     clearDraft()
     invalidateContracts()
     invalidateRequests()
@@ -613,14 +618,15 @@ onMounted(() => {
 
   // 1. Restore draft if active
   if (draft.active && (draft.role === 'sales' || !draft.role)) {
-    const saved = restoreDraft()
+    const saved = restoreDraft(authState.user?.id)
     if (saved) {
       Object.assign(form, saved.form)
       contractDocs.value = [...saved.docs]
     }
   }
-  watch([form, contractDocs], () => {
-    saveDraft(form, contractDocs.value, 'sales')
+  stopDraftWatch = watch([form, contractDocs], () => {
+    if (skipDraftPersist) return
+    saveDraft(form, contractDocs.value, 'sales', { ownerUserId: authState.user?.id ?? null })
   }, { deep: true })
 
   // 2. Otherwise auto-populate fields from PRS integration query params
@@ -670,7 +676,7 @@ async function selectCatalogProducts(productIds: number[]) {
 
 function previewDocument(doc: UploadedDoc) {
   if (!doc.id) return
-  saveDraft(form, contractDocs.value, 'sales')
+  saveDraft(form, contractDocs.value, 'sales', { ownerUserId: authState.user?.id ?? null })
   router.push({
     path: `/sales/contracts/preview/documents/${doc.id}`,
     query: {
@@ -826,7 +832,7 @@ onClickOutside(suggestionsContainer, () => {
             </div>
             <p v-if="errors.contractValue" class="text-xs text-red-500">{{ errors.contractValue }}</p>
             <p v-else-if="form.noMonetaryValue" class="text-[11px] text-black/45">
-              Saved without a fixed PHP value (shown as “No Value Set” in Contract Margins). A positive value is still required to use Generate Contract.
+              Saved without a fixed PHP value (shown as “No Value Set” in Contract Margins). Generate Contract will draft explicit non-monetary MOU / Rate Card wording.
             </p>
           </div>
 
