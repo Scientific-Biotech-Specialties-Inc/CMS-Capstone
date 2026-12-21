@@ -1,57 +1,64 @@
 <script setup lang="ts">
-import { reactive, ref, computed } from 'vue'
-import { AlertTriangle, AlertCircle } from 'lucide-vue-next'
+import { reactive, ref } from 'vue'
+import { AlertCircle, CopyPlus, Loader2 } from 'lucide-vue-next'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import FormField from '@/components/shared/FormField.vue'
+import { required, minLength } from '@/lib/validation'
+import { useFormValidation } from '@/composables/useFormValidation'
 import { useToast } from '@/composables/useToast'
 import { useWorkflowBuilder } from '@/composables/useWorkflowBuilder'
-import type { ContractTypeWithWorkflow } from '@/types/workflow'
 
 const props = defineProps<{
   open: boolean
   sourceWorkflowId: number
   sourceName: string
-  contractTypes: ContractTypeWithWorkflow[]
 }>()
 
 const emit = defineEmits<{
   close: []
-  duplicated: []
+  duplicated: [payload: { contractTypeId: number; workflowId: number; contractTypeName: string }]
 }>()
 
 const { error: toastError } = useToast()
 const { duplicateWorkflow } = useWorkflowBuilder()
 
-// One-time duplication (decision #10): the copy is a brand new draft with
-// no ongoing link back to the source — editing either afterward never
-// affects the other.
 const form = reactive({
-  targetContractTypeId: null as number | null,
-  name: `${props.sourceName} (Copy)`,
+  newContractTypeName: '',
+  name: `${props.sourceName} (Template)`,
+})
+
+const { errors, touched, validateField, validateAll } = useFormValidation(form, {
+  newContractTypeName: [
+    required('New contract type name is required.'),
+    minLength(3, 'Contract type name must be at least 3 characters.'),
+  ],
+  name: [
+    required('Workflow name is required.'),
+    minLength(3, 'Workflow name must be at least 3 characters.'),
+  ],
 })
 
 const saving = ref(false)
 const saveError = ref<string | null>(null)
 
-// Pre-flight: warn if the chosen target already has a workflow
-const targetHasWorkflow = computed(() => {
-  if (!form.targetContractTypeId) return false
-  const ct = props.contractTypes.find(c => c.contract_type_id === form.targetContractTypeId)
-  return !!(ct && (ct.active_workflow || ct.draft_workflow))
-})
-
-const isValid = computed(() => !!form.targetContractTypeId && form.name.trim().length > 0)
-
-async function doDuplicate() {
-  if (!form.targetContractTypeId) return
+async function handleCreateFromTemplate() {
+  if (!validateAll()) return
   saveError.value = null
   saving.value = true
   try {
-    await duplicateWorkflow(props.sourceWorkflowId, form.targetContractTypeId, form.name.trim())
-    emit('duplicated')
-  } catch (e: any) {
-    saveError.value = e.message ?? 'Failed to duplicate workflow.'
-    toastError('Could not duplicate workflow', saveError.value ?? undefined)
+    const created = await duplicateWorkflow(props.sourceWorkflowId, {
+      newContractTypeName: form.newContractTypeName.trim(),
+      name: form.name.trim(),
+    })
+    emit('duplicated', {
+      contractTypeId: created.contract_type_id,
+      workflowId: created.id,
+      contractTypeName: form.newContractTypeName.trim(),
+    })
+  } catch (e: unknown) {
+    saveError.value = e instanceof Error ? e.message : 'Failed to create workflow from template.'
+    toastError('Could not create from template', saveError.value ?? undefined)
   } finally {
     saving.value = false
   }
@@ -59,63 +66,74 @@ async function doDuplicate() {
 </script>
 
 <template>
-  <Dialog :open="open" @update:open="(v: boolean) => !v && emit('close')">
-    <DialogContent class="max-w-md p-6 gap-4">
-      <DialogHeader>
-        <DialogTitle class="text-sm font-bold text-black">Duplicate Workflow</DialogTitle>
-        <DialogDescription class="text-xs text-black/40 mt-1">
-          Creates a new draft copy of "{{ sourceName }}" for a different contract type. The copy has no
-          ongoing link to the original.
+  <Dialog :open="open" @update:open="(v: boolean) => !v && !saving && emit('close')">
+    <DialogContent class="max-w-md rounded-2xl p-6 gap-4">
+      <DialogHeader class="text-center">
+        <div class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-blue/10 text-brand-blue">
+          <CopyPlus class="h-6 w-6" />
+        </div>
+        <DialogTitle class="text-center text-lg font-bold text-slate-900">Use as Template</DialogTitle>
+        <DialogDescription class="mt-1 text-center font-montserrat text-xs text-slate-500 leading-relaxed">
+          Creates a brand-new contract type with a draft workflow copied from "{{ sourceName }}".
+          The original workflow stays untouched.
         </DialogDescription>
       </DialogHeader>
 
-      <div class="space-y-3">
-        <div class="flex flex-col gap-1.5">
-          <label class="text-xs font-semibold text-black/55">Target Contract Type</label>
-          <select v-model="form.targetContractTypeId"
-            class="h-9 rounded-lg border border-black/12 px-3 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand-blue/15 focus:border-brand-blue transition">
-            <option :value="null" disabled>Select a contract type</option>
-            <option v-for="ct in contractTypes" :key="ct.contract_type_id" :value="ct.contract_type_id">
-              {{ ct.contract_type_name }}
-            </option>
-          </select>
-        </div>
-
-        <div class="flex flex-col gap-1.5">
-          <label class="text-xs font-semibold text-black/55">New Workflow Name</label>
-          <input v-model="form.name" type="text"
-            class="h-9 rounded-lg border border-black/12 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand-blue/15 focus:border-brand-blue transition" />
-        </div>
-
-        <!-- Pre-flight warning: target already has a workflow -->
-        <div
-          v-if="targetHasWorkflow"
-          class="flex items-start gap-2.5 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2.5"
+      <form class="space-y-4 text-left" @submit.prevent="handleCreateFromTemplate">
+        <FormField
+          label="New Contract Type Name"
+          :required="true"
+          :error="touched.newContractTypeName ? errors.newContractTypeName : null"
         >
-          <AlertTriangle class="w-3.5 h-3.5 shrink-0 mt-0.5" />
-          <span>This contract type already has a workflow. The duplicate will be created as a second draft — only one workflow can be active at a time.</span>
-        </div>
+          <input
+            v-model="form.newContractTypeName"
+            @blur="validateField('newContractTypeName')"
+            @input="validateField('newContractTypeName')"
+            type="text"
+            placeholder="e.g., Reagent Supply Lease"
+            class="w-full h-10 rounded-lg border px-3 text-sm focus:outline-none focus:ring-2 transition"
+            :class="touched.newContractTypeName && errors.newContractTypeName
+              ? 'border-red-400 focus:border-red-400 focus:ring-red-400/15'
+              : 'border-black/12 focus:border-brand-blue focus:ring-brand-blue/15'"
+          />
+        </FormField>
 
-        <!-- Save error -->
+        <FormField
+          label="Draft Workflow Name"
+          :required="true"
+          :error="touched.name ? errors.name : null"
+        >
+          <input
+            v-model="form.name"
+            @blur="validateField('name')"
+            @input="validateField('name')"
+            type="text"
+            class="w-full h-10 rounded-lg border px-3 text-sm focus:outline-none focus:ring-2 transition"
+            :class="touched.name && errors.name
+              ? 'border-red-400 focus:border-red-400 focus:ring-red-400/15'
+              : 'border-black/12 focus:border-brand-blue focus:ring-brand-blue/15'"
+          />
+        </FormField>
+
         <div
           v-if="saveError"
+          role="alert"
           class="flex items-start gap-2.5 text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2.5"
         >
-          <AlertCircle class="w-3.5 h-3.5 shrink-0 mt-0.5" />
+          <AlertCircle class="w-4 h-4 shrink-0 mt-0.5" />
           <span>{{ saveError }}</span>
         </div>
-      </div>
 
-      <DialogFooter class="flex items-center justify-end gap-3 mt-2">
-        <Button variant="outline" @click="emit('close')" :disabled="saving"
-          class="h-9 px-4 text-sm border-black/15 text-black/65 hover:text-black hover:bg-black/4">
-          Cancel
-        </Button>
-        <Button @click="doDuplicate" :disabled="saving || !isValid"
-          class="h-9 px-4 text-sm bg-brand-navy hover:bg-brand-dark text-white shadow-sm">
-          {{ saving ? 'Duplicating...' : 'Duplicate' }}
-        </Button>
-      </DialogFooter>
+        <DialogFooter class="flex items-center justify-end gap-2 pt-2">
+          <Button type="button" variant="outline" @click="emit('close')" :disabled="saving" class="h-9 px-4 text-sm">
+            Cancel
+          </Button>
+          <Button type="submit" :disabled="saving" class="h-9 px-4 text-sm bg-brand-navy hover:bg-brand-dark text-white shadow-sm">
+            <Loader2 v-if="saving" class="w-4 h-4 mr-1.5 animate-spin" />
+            {{ saving ? 'Creating...' : 'Create & Open Draft' }}
+          </Button>
+        </DialogFooter>
+      </form>
     </DialogContent>
   </Dialog>
 </template>

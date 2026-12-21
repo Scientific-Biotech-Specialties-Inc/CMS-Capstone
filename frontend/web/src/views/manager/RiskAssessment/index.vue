@@ -31,14 +31,18 @@ async function pollSummary() {
   isPolling.value = true
   // Give the backend a moment to queue and start the job
   await new Promise(resolve => setTimeout(resolve, 2000))
-  while (isPolling.value) {
+  for (let attempt = 0; attempt < 20 && isPolling.value; attempt++) {
     const s = await fetchSummary(contractId)
     if (s && s.status !== 'pending') {
-      break
+      isPolling.value = false
+      return
     }
     await new Promise(resolve => setTimeout(resolve, 3000))
   }
-  isPolling.value = false
+  if (isPolling.value) {
+    isPolling.value = false
+    showError('Scan timed out', 'Risk assessment is taking longer than expected. Please try again.')
+  }
 }
 
 async function load() {

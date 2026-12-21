@@ -36,9 +36,11 @@ class NotifyStepTest extends TestCase
     }
 
     private array $httpFakes = [];
+    private int $authenticatedUserId = 42;
 
     private function fakeAuth(array $overrides = []): void
     {
+        $this->authenticatedUserId = $overrides['id'] ?? 42;
         $this->httpFakes['http://auth-service:8000/api/internal/verify-token'] = Http::response([
             'valid' => true,
             'user' => array_merge([
@@ -112,6 +114,7 @@ class NotifyStepTest extends TestCase
     private function createContractPayload(array $overrides = []): array
     {
         return array_merge([
+            'document_ids' => [$this->createDraftPdf($this->authenticatedUserId)],
             'bp_name' => 'Test Vendor',
             'category' => 'Service Agreement',
             'item_code' => 'ITM-ENG-' . uniqid(),
@@ -354,5 +357,46 @@ class NotifyStepTest extends TestCase
 
         $response->assertOk();
         $response->assertJsonPath('data.current_step_roles', ['Regulatory']);
+    }
+
+    public function test_nudge_appends_optional_remark_and_records_audit_log(): void
+    {
+        config(['services.features.workflow_engine_enabled' => true]);
+        $this->fakeAuth(['role' => 'Sales', 'id' => 10]);
+        $category = $this->makeCategory();
+        $this->makeActiveWorkflow($category, [
+            ['roles' => [350 => 'Regulatory']],
+        ]);
+        $this->fakeActiveHolders([350 => [10]]);
+        $this->fakeRoleDescribe([
+            350 => ['exists' => true, 'deleted' => false, 'current_name' => 'Regulatory', 'was_renamed' => false, 'name_history' => []],
+        ]);
+
+        $contractId = $this->createEngineContract();
+
+        $this->withHeaders(['Authorization' => 'Bearer token'])
+            ->postJson("/api/contracts/{$contractId}/notify-step", [
+                'remark' => str_repeat('a', 501),
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['remark']);
+
+        $this->withHeaders(['Authorization' => 'Bearer token'])
+            ->postJson("/api/contracts/{$contractId}/notify-step", [
+                'remark' => 'Client needs signed copy by Friday morning.',
+            ])
+            ->assertOk()
+            ->assertJsonPath('remark', 'Client needs signed copy by Friday morning.');
+
+        $pushed = $this->pushedNotifications();
+        $this->assertNotEmpty($pushed);
+        $this->assertStringContainsString(
+            'Note from Sales User: "Client needs signed copy by Friday morning."',
+            $pushed[0]['message']
+        );
+
+        $audit = \App\Models\AuditLog::where('action', 'approval_step_nudged')->first();
+        $this->assertNotNull($audit);
+        $this->assertSame('Client needs signed copy by Friday morning.', $audit->new_data['remark'] ?? null);
     }
 }

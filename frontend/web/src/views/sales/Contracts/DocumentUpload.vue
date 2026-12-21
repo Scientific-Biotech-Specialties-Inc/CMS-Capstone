@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onUnmounted } from 'vue'
+import { ref, watch, onUnmounted } from 'vue'
 import { UploadCloud, FileType2, X, AlertCircle } from 'lucide-vue-next'
 import type { UploadedDoc } from '@/types/contract'
 import { useDocumentUpload } from '@/composables/useDocumentUpload'
@@ -17,16 +17,22 @@ const { detectType, validate: validateDoc, uploadFile: uploadDoc } = useDocument
 const fileInput = ref<HTMLInputElement | null>(null)
 const dragOver  = ref(false)
 const fileError = ref('')
+const localDocs = ref<UploadedDoc[]>([])
+
+watch(() => props.modelValue, (val) => {
+  localDocs.value = [...val]
+}, { immediate: true })
 
 function validate(f: File): string {
-  return validateDoc(f, props.modelValue)
+  return validateDoc(f, localDocs.value)
 }
 
-async function uploadFile(doc: UploadedDoc, index: number) {
+async function uploadFile(doc: UploadedDoc, uploadKey: string) {
   await uploadDoc(doc, (patch) => {
-    const updatedValue = [...props.modelValue]
-    if (!updatedValue[index]) return
-    updatedValue[index] = { ...updatedValue[index], ...patch }
+    const updatedValue = localDocs.value.map(d =>
+      d.uploadKey === uploadKey ? { ...d, ...patch } : d
+    )
+    localDocs.value = updatedValue
     emit('update:modelValue', updatedValue)
   })
 }
@@ -37,19 +43,21 @@ function selectFile(f: File) {
   fileError.value = ''
   const type       = detectType(f)!
   const previewUrl = type === 'pdf' ? URL.createObjectURL(f) : ''
+  const uploadKey  = `${Date.now()}-${Math.random().toString(36).slice(2)}`
   const newDoc: UploadedDoc = {
     file: f,
     name: f.name,
     size: f.size,
     type,
     previewUrl,
-    uploadStatus: 'uploading'
+    uploadStatus: 'uploading',
+    uploadKey,
   }
-  const newList = [...props.modelValue, newDoc]
+  const newList = [...localDocs.value, newDoc]
+  localDocs.value = newList
   emit('update:modelValue', newList)
 
-  const index = newList.length - 1
-  uploadFile(newDoc, index)
+  uploadFile(newDoc, uploadKey)
 }
 
 function onFileInput(e: Event) {

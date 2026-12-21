@@ -9,7 +9,7 @@ This is revision 4 of the plan, per `AGENTS.md`'s Task Workflow rule ("always co
 3. **Vendor AI Suggestions** — Gemini-suggested candidate PH business partners/suppliers, multi-select accept/reject with autofill
 4. **Analytics** — system-wide descriptive + diagnostic analytics
 
-References `SBSI_COMPANY_PROFILE.md` for business context grounding.
+References `docs/SBSI_COMPANY_PROFILE.md` for business context grounding.
 
 ## Answers received (this revision)
 
@@ -175,7 +175,7 @@ Extends the existing approve/reject UI in `sales/Contracts/ContractDetail/index.
 
 ### Backend (`ai-service`)
 
-- `POST /vendor-suggestions` — `{ industry_hint, region_hint }`. Prompts Gemini (primary `gemini-2.5-flash-lite`, fallback per Feature 1's client) for N candidate PH companies, grounded with SBSI's business context (`SBSI_COMPANY_PROFILE.md` content baked into the system prompt) and, optionally, the retrieved "similar existing vendors" context from pgvector. Requests structured JSON (name, industry, region, plausible contact info, reasoning). Embeds each candidate and writes `vendor_suggestion_candidates` rows.
+- `POST /vendor-suggestions` — `{ industry_hint, region_hint }`. Prompts Gemini (primary `gemini-2.5-flash-lite`, fallback per Feature 1's client) for N candidate PH companies, grounded with SBSI's business context (`docs/SBSI_COMPANY_PROFILE.md` content baked into the system prompt) and, optionally, the retrieved "similar existing vendors" context from pgvector. Requests structured JSON (name, industry, region, plausible contact info, reasoning). Embeds each candidate and writes `vendor_suggestion_candidates` rows.
 - `PATCH /vendor-suggestion-candidates/{id}` — `{ decision: 'accepted'|'dismissed' }`.
 - On accept: internal call to `vendor-management`'s create-supplier/create-partner endpoint with the candidate's fields (user-edited values, not raw Gemini output — see caveat below), then marks the candidate `accepted`.
 - **Caveat, unchanged from prior revision:** Gemini-generated contact details aren't verified data — the frontend must let the user review/edit before final save, matching "autofill" rather than "auto-submit."

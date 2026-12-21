@@ -3,11 +3,12 @@ import { computed, ref } from 'vue'
 import type { Contract } from '@/types/contract'
 import TimeFilterBar from '@/components/shared/TimeFilterBar.vue'
 import YearFilterSelect from '@/components/shared/YearFilterSelect.vue'
-import { useTimeFilter, isWithinRange, dateRangeFor } from '@/composables/useTimeFilter'
+import { useTimeFilter, isWithinRange, dateRangeFor, yearRange, parseLocalDate } from '@/composables/useTimeFilter'
 import DashboardStats from './DashboardStats.vue'
 import ContractTrendChart from './ContractTrendChart.vue'
 import ContractStatusChart from './ContractStatusChart.vue'
 import ContractsByRegionChart from './ContractsByRegionChart.vue'
+import ManagerApprovalWorkloadChart from './ManagerApprovalWorkloadChart.vue'
 import BusinessPartnersOverviewChart from './BusinessPartnersOverviewChart.vue'
 import RecentContractsTable from './RecentContractsTable.vue'
 import ExpiringContractsList from './ExpiringContractsList.vue'
@@ -26,7 +27,7 @@ const props = defineProps<{
   partners: PartnerItem[]
 }>()
 
-const { filter, setFilter } = useTimeFilter('month')
+const { filter, setFilter } = useTimeFilter('all')
 const selectedYear = ref<number | null>(null)
 
 function handleFilterChange(option: typeof filter.value) {
@@ -41,13 +42,20 @@ function handleYearChange(year: number | null) {
 const availableYears = computed(() => {
   const years = new Set<number>()
   props.contracts.forEach(c => {
-    if (!c.startDate) return
-    years.add(new Date(c.startDate).getFullYear())
+    const d = parseLocalDate(c.startDate)
+    if (d) years.add(d.getFullYear())
   })
   return Array.from(years).sort((a, b) => b - a)
 })
 
 const scopedContracts = computed(() => {
+  if (selectedYear.value !== null) {
+    const range = yearRange(selectedYear.value)
+    return props.contracts.filter(c => isWithinRange(c.startDate, range))
+  }
+  if (filter.value === 'all') {
+    return props.contracts
+  }
   const range = dateRangeFor(filter.value)
   return props.contracts.filter(c => isWithinRange(c.startDate, range))
 })
@@ -58,13 +66,18 @@ const scopedContracts = computed(() => {
 
     <div class="flex items-center justify-between flex-wrap gap-3">
       <p class="text-sm text-black/40">Your contract overview.</p>
-      <div class="flex items-center gap-2.5">
-        <TimeFilterBar :model-value="filter" @update:model-value="handleFilterChange" />
+      <div class="flex items-center gap-2.5 flex-wrap max-w-full">
+        <TimeFilterBar :model-value="selectedYear !== null ? null : filter" @update:model-value="handleFilterChange" />
         <YearFilterSelect :model-value="selectedYear" :available-years="availableYears" @update:model-value="handleYearChange" />
       </div>
     </div>
 
-    <DashboardStats :contracts="scopedContracts" />
+    <DashboardStats
+      :contracts="scopedContracts"
+      :all-contracts="contracts"
+      :time-filter="filter"
+      :selected-year="selectedYear"
+    />
 
     <div class="grid grid-cols-1 xl:grid-cols-5 gap-6">
       <div class="xl:col-span-3"><ContractTrendChart :contracts="contracts" :time-filter="filter" :year="selectedYear" /></div>
@@ -76,7 +89,10 @@ const scopedContracts = computed(() => {
       <div class="xl:col-span-2"><ExpiringContractsList :contracts="contracts" /></div>
     </div>
 
-    <ContractsByRegionChart :contracts="scopedContracts" />
+    <div class="grid grid-cols-1 xl:grid-cols-5 gap-6">
+      <div class="xl:col-span-3"><ManagerApprovalWorkloadChart :contracts="scopedContracts" /></div>
+      <div class="xl:col-span-2"><ContractsByRegionChart :contracts="scopedContracts" /></div>
+    </div>
 
     <!-- Business Partners & Suppliers: status breakdown + new additions over time -->
     <BusinessPartnersOverviewChart :partners="partners" :time-filter="filter" />

@@ -20,8 +20,17 @@ class Workflow extends Model
         'contract_type_id',
         'name',
         'status',
+        'superseded_at',
         'resubmit_mode',
+        'edit_remark',
         'created_by',
+        'updated_by',
+        'execution_reviewers',
+    ];
+
+    protected $casts = [
+        'execution_reviewers' => 'array',
+        'superseded_at'       => 'datetime',
     ];
 
     public function contractType(): BelongsTo

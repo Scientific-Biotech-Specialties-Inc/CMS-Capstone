@@ -4,11 +4,11 @@
 
 **Always consult these canonical references before writing any code:**
 
-- **Canonical ONE UI Design System** — `DESIGN.md`. **The single source of truth for all frontend visuals**: colors, typography, 8px spacing, elevation, component anatomy, states, skeletons/spinners, toasts, badges, and layout. If any other doc disagrees, `DESIGN.md` wins.
+- **Canonical ONE UI Design System** — `docs/DESIGN.md`. **The single source of truth for all frontend visuals**: colors, typography, 8px spacing, elevation, component anatomy, states, skeletons/spinners, toasts, badges, and layout. If any other doc disagrees, `docs/DESIGN.md` wins.
 - **Vue expert skill** — `frontend/web/skills/vue-expert/SKILL.md` (and its `references/` folder) — Vue 3 / TypeScript conventions.
-- **Backend tasks** — `LARAVEL-SKILL.md` and `DATABASE_TABLES.md`.
+- **Backend tasks** — `LARAVEL-SKILL.md` and `docs/DATABASE_TABLES.md`.
 
-> `context/frontend-skills/frontend-rule.md` is **legacy/secondary** and not required reading — `DESIGN.md` supersedes it for all design decisions.
+> `context/frontend-skills/frontend-rule.md` is **legacy/secondary** and not required reading — `docs/DESIGN.md` supersedes it for all design decisions.
 
 ## Stack Pinning
 
@@ -52,7 +52,7 @@ Rules:
 
 ## Design System
 
-- Follow `DESIGN.md` for everything visual. No local reinterpretation of tokens.
+- Follow `docs/DESIGN.md` for everything visual. No local reinterpretation of tokens.
 - Brand colors only: `#252578` (navy), `#2E85D8` (blue), `#2F2F73` (dark navy). No off-brand colors.
 - Fonts: **Poppins** primary (headings, buttons, nav, table headers, forms); **Montserrat** secondary (descriptions, helper text, timestamps).
 - Avatar palette restricted to the three brand colors.

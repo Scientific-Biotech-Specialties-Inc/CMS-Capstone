@@ -26,12 +26,12 @@ defineEmits<{
         <div class="flex items-center gap-0.5 bg-black/4 rounded-md p-0.5">
           <button @click="$emit('change-mode', 'sequential')"
             class="px-2.5 py-1 text-xs rounded font-medium transition-all"
-            :class="step.mode === 'sequential' ? 'bg-white text-black shadow-sm' : 'text-black/40 hover:text-black/60'">
+            :class="step.mode === 'sequential' ? 'bg-brand-navy text-white shadow-sm' : 'text-black/45 hover:text-black/70'">
             Sequential
           </button>
           <button @click="$emit('change-mode', 'parallel')"
             class="px-2.5 py-1 text-xs rounded font-medium transition-all"
-            :class="step.mode === 'parallel' ? 'bg-white text-black shadow-sm' : 'text-black/40 hover:text-black/60'">
+            :class="step.mode === 'parallel' ? 'bg-brand-blue text-white shadow-sm' : 'text-black/45 hover:text-black/70'">
             Parallel
           </button>
         </div>

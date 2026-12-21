@@ -2,7 +2,7 @@ import { ref } from 'vue'
 import { useAuth } from './useAuth'
 import type { OcrExtractedData } from '@/types/ocr'
 
-const BASE_URL = (import.meta.env.VITE_AI_API_URL as string) || 'http://localhost:8006/api'
+const BASE_URL = (import.meta.env.VITE_AI_API_URL as string) || '/api/ai'
 
 export function useOcr() {
   const loading = ref(false)

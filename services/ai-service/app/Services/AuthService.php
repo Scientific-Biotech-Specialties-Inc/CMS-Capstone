@@ -17,8 +17,19 @@ class AuthService
 
     public function __construct()
     {
-        $this->baseUrl = env('AUTH_SERVICE_URL', 'http://auth-service:8000/api');
-        $this->secret  = env('INTERNAL_SERVICE_SECRET', '');
+        $this->baseUrl = self::resolveAuthBaseUrl();
+        $this->secret  = (string) (env('INTERNAL_SERVICE_SECRET') ?: config('app.internal_service_secret', ''));
+    }
+
+    public static function resolveAuthBaseUrl(): string
+    {
+        $raw = trim((string) (config('services.auth.url') ?: env('AUTH_SERVICE_URL') ?: 'https://sbsi.tech'));
+        $trimmed = rtrim($raw, '/');
+        if ($trimmed === '') {
+            return 'https://sbsi.tech/api';
+        }
+
+        return str_ends_with($trimmed, '/api') ? $trimmed : "{$trimmed}/api";
     }
 
     public function verifyToken(string $token): ?array
@@ -36,6 +47,49 @@ class AuthService
         } catch (\Exception $e) {
             Log::error('Auth service connection error in ai-service', ['message' => $e->getMessage()]);
             return null;
+        }
+    }
+
+    /**
+     * Verify the acting admin's password with auth-service (/api/verify-password)
+     * before allowing sensitive changes such as playbook clause edits.
+     *
+     * @return array{ok:bool,status:int,message:string}
+     */
+    public function verifyPassword(string $password, string $token, ?string $sessionId = null): array
+    {
+        try {
+            $headers = [
+                'Accept'             => 'application/json',
+                'Authorization'      => 'Bearer ' . $token,
+                'X-Internal-Service' => 'ai-service',
+            ];
+            if ($sessionId) {
+                $headers['X-Session-ID'] = $sessionId;
+            }
+
+            $response = Http::withHeaders($headers)
+                ->timeout(8)
+                ->post("{$this->baseUrl}/verify-password", [
+                    'password' => $password,
+                ]);
+
+            if ($response->successful() && ($response->json('valid') ?? true)) {
+                return ['ok' => true, 'status' => 200, 'message' => 'Password verified.'];
+            }
+
+            return [
+                'ok'      => false,
+                'status'  => $response->status() === 400 ? 422 : $response->status(),
+                'message' => $response->json('message') ?? 'Invalid password.',
+            ];
+        } catch (\Throwable $e) {
+            Log::error('Auth service verifyPassword connection error in ai-service', ['message' => $e->getMessage()]);
+            return [
+                'ok'      => false,
+                'status'  => 502,
+                'message' => 'Could not verify password with authentication service.',
+            ];
         }
     }
 }

@@ -23,6 +23,10 @@ class UploadDocumentTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        \Illuminate\Support\Facades\Bus::fake([
+            \App\Jobs\SyncContractToMeilisearch::class,
+            \App\Jobs\RemoveContractFromMeilisearch::class,
+        ]);
         Storage::fake(config('filesystems.default', 'local'));
         \Illuminate\Support\Facades\Cache::store('file')->flush();
         $this->mockCleanMalwareScan();
@@ -344,13 +348,13 @@ class UploadDocumentTest extends TestCase
             'serialNo' => 'SN-99',
             'sbuNumber' => 'SBU-99',
             'region' => 'Luzon',
-            'startDate' => '2026-06-01',
-            'endDate' => '2026-07-01',
+            'startDate' => now()->toDateString(),
+            'endDate' => now()->addMonth()->toDateString(),
             'document_ids' => [$docId]
         ]);
 
         $response->assertStatus(201);
-        $contractId = $response->json()['data']['contract_id'];
+        $contractId = $response->json()['data']['contract_db_id'] ?? $response->json()['data']['contract_id'];
 
         // Verify the MongoDB document now has the correct contract_id
         $updatedDoc = Document::find($docId);
@@ -414,13 +418,13 @@ class UploadDocumentTest extends TestCase
             'serialNo' => 'SN-99',
             'sbuNumber' => 'SBU-99',
             'region' => 'Luzon',
-            'startDate' => '2026-06-01',
-            'endDate' => '2026-07-01',
+            'startDate' => now()->toDateString(),
+            'endDate' => now()->addMonth()->toDateString(),
             'document_ids' => [$doc1Id, $doc2Id]
         ]);
 
         $createResponse->assertStatus(201);
-        $contractId = $createResponse->json()['data']['contract_id'];
+        $contractId = $createResponse->json()['data']['contract_db_id'] ?? $createResponse->json()['data']['contract_id'];
 
         // 3. Verify they are linked
         $this->assertCount(2, Contract::find($contractId)->documents);
@@ -438,8 +442,8 @@ class UploadDocumentTest extends TestCase
             'serialNo' => 'SN-99',
             'sbuNumber' => 'SBU-99',
             'region' => 'Luzon',
-            'startDate' => '2026-06-01',
-            'endDate' => '2026-07-01',
+            'startDate' => now()->toDateString(),
+            'endDate' => now()->addMonth()->toDateString(),
             'document_ids' => [$doc1Id]
         ]);
 
@@ -505,8 +509,8 @@ class UploadDocumentTest extends TestCase
             'serialNo' => 'SN-99',
             'sbuNumber' => 'SBU-99',
             'region' => 'Luzon',
-            'startDate' => '2026-06-01',
-            'endDate' => '2026-07-01',
+            'startDate' => now()->toDateString(),
+            'endDate' => now()->addMonth()->toDateString(),
             'document_ids' => [$docId]
         ]);
 

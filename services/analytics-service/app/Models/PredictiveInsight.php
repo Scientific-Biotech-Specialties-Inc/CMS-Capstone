@@ -14,6 +14,7 @@ class PredictiveInsight extends Model
         'predicted_series',
         'confidence',
         'ai_narrative',
+        'metadata',
         'generated_at',
     ];
 
@@ -21,6 +22,7 @@ class PredictiveInsight extends Model
         'forecast_date'     => 'date',
         'historical_series' => 'array',
         'predicted_series'  => 'array',
+        'metadata'          => 'array',
         'generated_at'      => 'datetime',
     ];
 }

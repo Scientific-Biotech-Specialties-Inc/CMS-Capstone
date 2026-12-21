@@ -85,4 +85,35 @@ class ContractDocumentClient
             return null;
         }
     }
+
+    /**
+     * Fetch sanitized approved contract exemplars for a category so generated drafts
+     * align with previously approved company contracts of the same type.
+     */
+    public function fetchCategoryExemplars(string $category): array
+    {
+        if (trim($category) === '') {
+            return [];
+        }
+
+        try {
+            $response = Http::connectTimeout(3)
+                ->timeout(5)
+                ->withHeaders([
+                    'Accept'            => 'application/json',
+                    'X-Internal-Secret' => $this->secret,
+                ])
+                ->get("{$this->baseUrl}/internal/contracts/category-exemplars", [
+                    'category' => $category,
+                ]);
+
+            return $response->successful() ? ($response->json('data') ?? []) : [];
+        } catch (\Throwable $e) {
+            Log::warning('ContractDocumentClient: fetchCategoryExemplars failed', [
+                'category' => $category,
+                'message'  => $e->getMessage(),
+            ]);
+            return [];
+        }
+    }
 }

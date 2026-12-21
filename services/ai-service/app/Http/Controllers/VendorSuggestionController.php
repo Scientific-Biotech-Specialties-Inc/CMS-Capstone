@@ -6,6 +6,7 @@ use App\Jobs\RunVendorSuggestionPipeline;
 use App\Models\VendorSuggestion;
 use App\Models\VendorSuggestionCandidate;
 use App\Services\VendorManagementClient;
+use App\Services\VendorSuggestion\VendorSuggestionPipeline;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 
@@ -35,16 +36,30 @@ class VendorSuggestionController extends Controller
             'contract_id'   => 'nullable|integer',
         ]);
 
+        $validator->after(function ($v) use ($request) {
+            $industry = trim((string) $request->input('industry_hint', ''));
+            $region = trim((string) $request->input('region_hint', ''));
+            if ($industry === '' && $region === '') {
+                $v->errors()->add('industry_hint', 'Please provide an industry hint or select a region before requesting suggestions.');
+            } elseif ($industry !== '' && mb_strlen($industry) < 2) {
+                $v->errors()->add('industry_hint', 'Industry hint must be at least 2 characters.');
+            }
+        });
+
         if ($validator->fails()) {
-            return response()->json(['errors' => $validator->errors()], 422);
+            return response()->json([
+                'message' => $validator->errors()->first(),
+                'errors'  => $validator->errors(),
+            ], 422);
         }
 
         $data = $validator->validated();
+        $industryHint = isset($data['industry_hint']) ? trim((string) $data['industry_hint']) : null;
 
         $suggestion = VendorSuggestion::create([
             'contract_id'   => $data['contract_id'] ?? null,
             'requested_by'  => $request->get('auth_id'),
-            'industry_hint' => $data['industry_hint'] ?? null,
+            'industry_hint' => ($industryHint !== null && $industryHint !== '') ? $industryHint : null,
             'region_hint'   => $data['region_hint'] ?? null,
             'status'        => 'pending',
         ]);
@@ -124,7 +139,7 @@ class VendorSuggestionController extends Controller
             'fields.name'           => 'required_if:decision,accepted|string|max:255',
             'fields.industry'       => 'nullable|string|max:150',
             'fields.region'         => 'nullable|string|in:Luzon,Visayas,Mindanao',
-            'fields.email'          => 'nullable|email|max:255',
+            'fields.email'          => 'required_if:decision,accepted|email|max:255',
             'fields.phone'          => 'nullable|string|max:50',
             'fields.address'        => 'nullable|string',
             'fields.contact_person' => 'nullable|string|max:255',
@@ -142,6 +157,19 @@ class VendorSuggestionController extends Controller
         if ($data['decision'] === 'dismissed') {
             $candidate->update(['decision' => 'dismissed', 'decided_by' => $decidedBy, 'decided_at' => now()]);
             return response()->json(['message' => 'Candidate dismissed.', 'data' => $candidate->fresh()]);
+        }
+
+        $normalizedTarget = VendorSuggestionPipeline::normalizeName($data['fields']['name']);
+        if ($normalizedTarget !== '') {
+            foreach ($this->vendorClient->listAllVendorsForEmbedding() as $existingVendor) {
+                if (VendorSuggestionPipeline::normalizeName((string) ($existingVendor['name'] ?? '')) === $normalizedTarget) {
+                    $kind = ($existingVendor['type'] ?? '') === 'supplier' ? 'supplier' : 'business partner';
+                    return response()->json([
+                        'message' => "Duplicate vendor: a {$kind} named \"{$existingVendor['name']}\" already exists.",
+                        'errors'  => ['fields.name' => ["A {$kind} with this name already exists."]],
+                    ], 422);
+                }
+            }
         }
 
         $result = $this->vendorClient->createVendor($data['vendor_type'], $data['fields'], $decidedBy);
@@ -166,7 +194,7 @@ class VendorSuggestionController extends Controller
     private function isAuthorized(Request $request): bool
     {
         $role = $request->get('auth_role');
-        return in_array($role, ['Admin', 'Manager', 'Sales'], true);
+        return in_array($role, ['Admin', 'Super Admin'], true);
     }
 
     private function formatSuggestion(VendorSuggestion $suggestion): array

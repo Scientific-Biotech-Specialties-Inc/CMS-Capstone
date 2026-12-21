@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -18,7 +19,7 @@ class RoleProxyService
 
     public function __construct()
     {
-        $this->baseUrl = config('services.auth.url', env('AUTH_SERVICE_URL', 'http://auth-service:8000/api'));
+        $this->baseUrl = AuthService::resolveAuthBaseUrl();
     }
 
     /**
@@ -117,30 +118,116 @@ class RoleProxyService
      *
      * @return array<int, array{id:int,email:string,first_name:string,last_name:string,department:?string}>
      */
-    public function activeHoldersOf(int $roleId): array
+    public function activeHoldersOf(int $roleId, bool $useCache = false): array
     {
+        $fetcher = function () use ($roleId): array {
+            try {
+                $response = Http::withHeaders([
+                    'Accept' => 'application/json',
+                    'X-Internal-Secret' => env('INTERNAL_SERVICE_SECRET'),
+                ])->get("{$this->baseUrl}/internal/roles/{$roleId}/active-holders");
+
+                if ($response->successful()) {
+                    return $response->json('data') ?? [];
+                }
+
+                Log::warning('RoleProxyService::activeHoldersOf failed', [
+                    'role_id' => $roleId,
+                    'status' => $response->status(),
+                ]);
+
+                return [];
+            } catch (\Exception $e) {
+                Log::error('RoleProxyService::activeHoldersOf connection error', [
+                    'role_id' => $roleId,
+                    'message' => $e->getMessage(),
+                ]);
+                return [];
+            }
+        };
+
+        if ($useCache && !app()->runningUnitTests()) {
+            return Cache::remember("role_proxy:holders:{$roleId}", 10, $fetcher);
+        }
+
+        return $fetcher();
+    }
+
+    /**
+     * List active users across roles so Admins can pick a backup approver
+     * or proxy delegate without leaving CMS. Uses auth-module's internal
+     * users-by-roles endpoint so any CMS Admin can resolve active users.
+     *
+     * @return array<int, array{id:int,email:string,first_name:string,last_name:string,role:?string,department:?string}>
+     */
+    public function listActiveUsers(string $token = '', ?string $sessionId = null): array
+    {
+        $roles = $token !== '' ? $this->listRoles($token, $sessionId) : [];
+        $roleNames = collect($roles)
+            ->pluck('name')
+            ->filter(fn ($name) => is_string($name) && trim($name) !== '')
+            ->values()
+            ->all();
+
+        if (empty($roleNames)) {
+            $roleNames = ['Super Admin', 'IT Admin', 'Admin', 'Manager', 'Supervisor', 'CEO', 'Sales', 'Employee', 'Finance', 'Accountant', 'Engineer'];
+        }
+
         try {
             $response = Http::withHeaders([
                 'Accept' => 'application/json',
                 'X-Internal-Secret' => env('INTERNAL_SERVICE_SECRET'),
-            ])->get("{$this->baseUrl}/internal/roles/{$roleId}/active-holders");
+            ])->get("{$this->baseUrl}/internal/users-by-roles", [
+                'roles' => implode(',', $roleNames),
+            ]);
 
             if ($response->successful()) {
                 return $response->json('data') ?? [];
             }
 
-            Log::warning('RoleProxyService::activeHoldersOf failed', [
-                'role_id' => $roleId,
+            Log::warning('RoleProxyService::listActiveUsers failed', [
                 'status' => $response->status(),
             ]);
 
             return [];
         } catch (\Exception $e) {
-            Log::error('RoleProxyService::activeHoldersOf connection error', [
-                'role_id' => $roleId,
-                'message' => $e->getMessage(),
-            ]);
+            Log::error('RoleProxyService::listActiveUsers connection error', ['message' => $e->getMessage()]);
             return [];
+        }
+    }
+
+    /**
+     * Forward an Admin proxy delegation request to auth-module's
+     * POST /admin/delegations endpoint.
+     */
+    public function createProxyDelegation(array $payload, string $token, ?string $sessionId = null): array
+    {
+        try {
+            $response = Http::withHeaders([
+                'Accept' => 'application/json',
+                'Authorization' => 'Bearer ' . $token,
+                'X-Session-ID' => $sessionId ?: '',
+            ])->post("{$this->baseUrl}/admin/delegations", $payload);
+
+            if ($response->successful()) {
+                return ['ok' => true, 'data' => $response->json()];
+            }
+
+            return [
+                'ok' => false,
+                'status' => $response->status(),
+                'message' => $response->status() === 404 || $response->status() === 405
+                    ? 'Proxy delegation endpoint is not yet available on Auth Service. Use per-task reassignment or role fallback instead.'
+                    : ($response->json('message') ?? 'Failed to create proxy delegation.'),
+                'errors' => $response->json('errors') ?? [],
+            ];
+        } catch (\Exception $e) {
+            Log::error('RoleProxyService::createProxyDelegation connection error', ['message' => $e->getMessage()]);
+            return [
+                'ok' => false,
+                'status' => 502,
+                'message' => 'Could not reach Auth Service to create proxy delegation.',
+            ];
         }
     }
 
@@ -152,20 +239,28 @@ class RoleProxyService
      */
     public function describeRole(int $roleId): array
     {
-        try {
-            $response = Http::withHeaders([
-                'Accept' => 'application/json',
-                'X-Internal-Secret' => env('INTERNAL_SERVICE_SECRET'),
-            ])->get("{$this->baseUrl}/internal/roles/{$roleId}/describe");
+        $fetcher = function () use ($roleId): array {
+            try {
+                $response = Http::withHeaders([
+                    'Accept' => 'application/json',
+                    'X-Internal-Secret' => env('INTERNAL_SERVICE_SECRET'),
+                ])->get("{$this->baseUrl}/internal/roles/{$roleId}/describe");
 
-            if ($response->successful()) {
-                return $response->json();
+                if ($response->successful()) {
+                    return $response->json();
+                }
+
+                return ['exists' => false, 'deleted' => true, 'current_name' => null, 'was_renamed' => false, 'name_history' => []];
+            } catch (\Exception $e) {
+                Log::error('RoleProxyService::describeRole connection error', ['message' => $e->getMessage()]);
+                return ['exists' => false, 'deleted' => true, 'current_name' => null, 'was_renamed' => false, 'name_history' => []];
             }
+        };
 
-            return ['exists' => false, 'deleted' => true, 'current_name' => null, 'was_renamed' => false, 'name_history' => []];
-        } catch (\Exception $e) {
-            Log::error('RoleProxyService::describeRole connection error', ['message' => $e->getMessage()]);
-            return ['exists' => false, 'deleted' => true, 'current_name' => null, 'was_renamed' => false, 'name_history' => []];
+        if (!app()->runningUnitTests()) {
+            return Cache::remember("role_proxy:describe:{$roleId}", 30, $fetcher);
         }
+
+        return $fetcher();
     }
 }

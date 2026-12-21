@@ -19,9 +19,14 @@ class ContractAmendment extends Model
         'bp_name',
         'category',
         'item_code',
+        'product_snapshot',
         'description',
         'serial_number',
         'sbu_number',
+        'sbsi_branch',
+        'equipment_name',
+        'brand',
+        'model',
         'region',
         'start_date',
         'end_date',
@@ -36,6 +41,7 @@ class ContractAmendment extends Model
     ];
 
     protected $casts = [
+        'product_snapshot' => 'array',
         'bp_name' => EncryptedCast::class,
         'description' => EncryptedCast::class,
         'start_date' => 'date',

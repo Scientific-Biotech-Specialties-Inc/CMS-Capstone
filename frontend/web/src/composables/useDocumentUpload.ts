@@ -36,7 +36,11 @@ export function useDocumentUpload() {
    * `onUpdate`, mirroring the uploading -> scanning -> success/error stages
    * used by DocumentUpload.vue.
    */
-  async function uploadFile(doc: UploadedDoc, onUpdate: (patch: Partial<UploadedDoc>) => void): Promise<void> {
+  async function uploadFile(
+    doc: UploadedDoc,
+    onUpdate: (patch: Partial<UploadedDoc>) => void,
+    options?: { editorHtml?: string; replacesDocumentId?: string | null },
+  ): Promise<void> {
     if (!doc.file) return
 
     onUpdate({ uploadStatus: 'uploading' })
@@ -48,6 +52,12 @@ export function useDocumentUpload() {
     try {
       const formData = new FormData()
       formData.append('file', doc.file)
+      if (options?.editorHtml) {
+        formData.append('editor_html', options.editorHtml)
+      }
+      if (options?.replacesDocumentId) {
+        formData.append('replaces_document_id', options.replacesDocumentId)
+      }
 
       const res = await fetch(`${import.meta.env.VITE_CONTRACT_API_URL}/documents/upload`, {
         method: 'POST',
@@ -66,9 +76,15 @@ export function useDocumentUpload() {
           id: data.data.document_id,
           uploadStatus: 'success',
           scanWarning: data.scan_warning,
+          replacesDocumentId: data.data.replaces_document_id ?? options?.replacesDocumentId ?? null,
+          hasEditorHtml: Boolean(data.data.has_editor_html ?? options?.editorHtml),
         })
       } else {
-        const msg = data.errors?.file?.[0] || data.message || 'Upload failed.'
+        const msg =
+          data.errors?.replaces_document_id?.[0] ||
+          data.errors?.file?.[0] ||
+          data.message ||
+          'Upload failed.'
         onUpdate({ uploadStatus: 'error', errorMessage: msg })
       }
     } catch {

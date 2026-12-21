@@ -1,6 +1,6 @@
 export interface OcrExtractedData {
   business_partner: string;
-  category: 'Service Agreement' | 'Partnership Agreement' | 'Supply Contract' | 'Equipment Lease' | 'Equipment Maintenance' | '';
+  category: string;
   item_code: string;
   description: string;
   serial_number: string;
@@ -8,5 +8,6 @@ export interface OcrExtractedData {
   region: 'Luzon' | 'Visayas' | 'Mindanao' | 'Unknown' | '';
   start_date: string;
   end_date: string;
+  contract_value?: number | null;
   confidence_score: number;
 }

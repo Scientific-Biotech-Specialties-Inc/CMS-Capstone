@@ -8,7 +8,7 @@ import {
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import ConfirmationDialog from '@/components/shared/ConfirmationDialog.vue'
-import { requestStatusBadge, fmtReqDate } from '@/types/contractRequest'
+import { requestStatusBadge, fmtReqDate, requestContractRouteId } from '@/types/contractRequest'
 import type { ContractRequest } from '@/types/contractRequest'
 import { safeHref } from '@/utils/sanitize'
 
@@ -145,7 +145,7 @@ function confirmFollowUp() {
             <!-- Edit + follow up actions (pending only) -->
             <div v-if="request.status === 'Pending'" class="flex items-center gap-2">
               <Button variant="outline"
-                @click="router.push(`/sales/contract-requests/${request.id}`); $emit('update:open', false)"
+                @click="router.push(`/sales/contracts/${requestContractRouteId(request)}`); $emit('update:open', false)"
                 class="h-8 px-3.5 text-xs font-semibold border-brand-navy/25 text-brand-navy hover:bg-brand-navy/5 hover:border-brand-navy/40 gap-1.5">
                 <FilePenLine class="w-3.5 h-3.5" /> Edit Request
               </Button>

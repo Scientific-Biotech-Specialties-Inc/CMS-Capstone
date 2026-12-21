@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Models\BusinessPartner;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Schema;
 
 class IntegrationCustomerController extends Controller
 {
@@ -18,7 +19,11 @@ class IntegrationCustomerController extends Controller
     {
         $query = BusinessPartner::query()
             ->where('status', 'Active')
-            ->whereHas('associations.contract');
+            ->when(
+                Schema::hasTable('contracts'),
+                fn ($q) => $q->whereHas('associations.contract'),
+                fn ($q) => $q->whereHas('associations')
+            );
 
         $perPage = min((int) $request->input('per_page', 15), 100);
         $customers = $query->paginate($perPage);

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { BRAND_HEX } from '@/constants/theme'
 import { computed } from 'vue'
-import { VisSingleContainer, VisDonut, VisXYContainer, VisGroupedBar, VisAxis } from '@unovis/vue'
+import { Donut } from '@unovis/ts'
+import { VisSingleContainer, VisDonut, VisXYContainer, VisGroupedBar, VisAxis, VisTooltip, VisCrosshair } from '@unovis/vue'
 
 type Role = 'Admin' | 'Manager' | 'Sales'
 type Status = 'Active' | 'Inactive'
@@ -81,13 +82,31 @@ const yTickValues = computed(() => {
 
 const xPartner = (_: RegionalPartnerData, i: number) => i
 const xTickFormat = (i: number) => partnerData.value[Math.round(i)]?.region ?? ''
+
+const userDonutTriggers = {
+  [Donut.selectors.segment]: (raw: any) => {
+    const d: UserStatusItem = raw?.data ?? raw
+    const pct = totalUsers.value > 0 ? Math.round((d.value / totalUsers.value) * 100) : 0
+    return `<div class="bg-white border border-black/10 rounded-lg shadow-lg px-3 py-2 text-xs">
+      <p class="font-semibold text-black">${d.label}</p>
+      <p class="text-black/55 mt-0.5 tabular-nums">${d.value} users (${pct}%)</p>
+    </div>`
+  },
+}
+
+const partnerTooltip = (d: RegionalPartnerData) =>
+  `<div class="bg-white border border-black/10 rounded-lg shadow-lg px-3 py-2 text-xs">
+    <p class="font-semibold text-black">${d.region}</p>
+    <p class="text-brand-navy mt-0.5 tabular-nums">Partners: ${d.partners}</p>
+    <p class="text-brand-blue tabular-nums">Suppliers: ${d.suppliers}</p>
+  </div>`
 </script>
 
 <template>
   <div class="grid grid-cols-1 xl:grid-cols-5 gap-6">
 
     <!-- User Roles Donut Chart (2/5) -->
-    <div class="xl:col-span-2 bg-white rounded-lg border border-black/8 shadow-sm overflow-hidden flex flex-col justify-between">
+    <div class="xl:col-span-2 bg-white rounded-lg border border-black/8 shadow-sm overflow-visible flex flex-col justify-between">
       <div>
         <div class="px-6 pt-5 pb-4 border-b border-black/5">
           <h3 class="text-sm font-semibold text-black">User Roles</h3>
@@ -95,9 +114,10 @@ const xTickFormat = (i: number) => partnerData.value[Math.round(i)]?.region ?? '
         </div>
         <div class="px-6 py-6 flex flex-col items-center gap-5">
           <!-- Donut -->
-          <div class="relative w-45 h-45 shrink-0">
+          <div class="relative w-45 h-45 shrink-0 chart-hover-slices">
             <VisSingleContainer :data="userData" :height="180" :width="180">
               <VisDonut :value="userValue" :color="userColor" :arc-width="38" />
+              <VisTooltip :triggers="userDonutTriggers" />
             </VisSingleContainer>
             <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
               <p class="text-2xl font-bold text-black tabular-nums leading-none">{{ totalUsers }}</p>
@@ -125,7 +145,7 @@ const xTickFormat = (i: number) => partnerData.value[Math.round(i)]?.region ?? '
     </div>
 
     <!-- Business Partners by Region Grouped Bar Chart (3/5) -->
-    <div class="xl:col-span-3 bg-white rounded-lg border border-black/8 shadow-sm overflow-hidden flex flex-col justify-between">
+    <div class="xl:col-span-3 bg-white rounded-lg border border-black/8 shadow-sm overflow-visible flex flex-col justify-between">
       <div>
         <div class="px-6 pt-5 pb-4 border-b border-black/5 flex items-center justify-between gap-4">
           <div>
@@ -143,7 +163,7 @@ const xTickFormat = (i: number) => partnerData.value[Math.round(i)]?.region ?? '
             </div>
           </div>
         </div>
-        <div class="px-6 py-8 overflow-x-auto">
+        <div class="px-6 py-8 overflow-x-auto chart-hover-bars">
           <VisXYContainer
             :data="partnerData"
             :height="200"
@@ -158,6 +178,8 @@ const xTickFormat = (i: number) => partnerData.value[Math.round(i)]?.region ?? '
             <VisGroupedBar :x="xPartner" :y="yPartner" :color="colorsPartner" :bar-padding="0.25" :group-padding="0.25" :rounded-corners="3" />
             <VisAxis type="x" :tick-format="xTickFormat" :tickValues="partnerData.map((_, i) => i)" />
             <VisAxis type="y" :tickValues="yTickValues" :tickFormat="(v: number) => String(Math.round(v))" />
+            <VisTooltip :horizontal-shift="16" />
+            <VisCrosshair :template="partnerTooltip" :color="BRAND_HEX.blue" />
           </VisXYContainer>
         </div>
       </div>
@@ -165,3 +187,15 @@ const xTickFormat = (i: number) => partnerData.value[Math.round(i)]?.region ?? '
 
   </div>
 </template>
+
+<style scoped>
+.chart-hover-slices :deep(path),
+.chart-hover-bars :deep(rect) {
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+.chart-hover-slices :deep(path:hover),
+.chart-hover-bars :deep(rect:hover) {
+  opacity: 0.82;
+}
+</style>

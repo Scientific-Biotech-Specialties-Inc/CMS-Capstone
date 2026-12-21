@@ -44,12 +44,33 @@ class Document extends BaseDocument
         'uploaded_at',
         'scan_status',
         'scan_result',
+        'file_status',
+        'doc_category',
+        'signature_method',
+        'replaces_document_id',
+        'signature_evidence',
+        'content_sha256',
+        'digital_signature',
+        'signature_algorithm',
+        'digital_signature_meta',
+        'editor_html',
     ];
 
     protected $casts = [
         'file_path' => EncryptedCast::class,
         'uploaded_at' => 'datetime',
+        'signature_evidence' => 'array',
+        'digital_signature_meta' => 'array',
     ];
+
+    public function hasFileOnDisk(?string $disk = null): bool
+    {
+        if (!$this->file_path) {
+            return false;
+        }
+        $resolved = $disk ?? config('filesystems.default', 'local');
+        return \Illuminate\Support\Facades\Storage::disk($resolved)->exists($this->file_path);
+    }
 
     public function contract()
     {

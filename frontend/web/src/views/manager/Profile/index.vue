@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { reactive, onMounted } from 'vue'
+import { reactive, onMounted, ref } from 'vue'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
 import { useEmailPreferences } from '@/composables/useEmailPreferences'
+import { fetchAuthMinPasswordLength, submitAuthPasswordChange } from '@/composables/useAuthPasswordChange'
 import ProfileHero      from '@/views/admin/Profile/ProfileHero.vue'
 import PersonalInfoCard from '@/views/admin/Profile/PersonalInfoCard.vue'
 import SecurityCard     from '@/views/admin/Profile/SecurityCard.vue'
@@ -11,6 +12,8 @@ import PreferencesCard  from '@/views/admin/Profile/PreferencesCard.vue'
 const { error: showError, success: showSuccess } = useToast()
 const { state } = useAuth()
 const { preferences: apiPrefs, fetchPreferences, savePreferences } = useEmailPreferences()
+const minPasswordLength = ref(12)
+const isSavingPassword = ref(false)
 
 const profile = reactive({
   firstName:  '',
@@ -50,7 +53,8 @@ function loadProfile() {
 
 onMounted(async () => {
   loadProfile()
-  await fetchPreferences()
+  const [_, len] = await Promise.all([fetchPreferences(), fetchAuthMinPasswordLength()])
+  minPasswordLength.value = len
   preferences.emailNotifications = apiPrefs.value.emailNotificationsEnabled
   preferences.contractExpiry = apiPrefs.value.contractExpiryAlerts
   preferences.systemAlerts = apiPrefs.value.systemAlertsEnabled ?? true
@@ -115,33 +119,19 @@ async function handleProfileSave(data: Partial<typeof profile>) {
 async function handlePasswordChange(data: { current: string, next: string }) {
   if (!state.user) return
 
+  isSavingPassword.value = true
   try {
-    const res = await fetch(`${import.meta.env.VITE_AUTH_API_URL}/me/password`, {
-      method: 'POST',
-      headers: {
-        'Accept': 'application/json',
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${state.token || ''}`,
-        'X-Session-ID': localStorage.getItem('session_id') || '',
-      },
-      body: JSON.stringify({
-        current_password: data.current,
-        new_password: data.next,
-      })
-    })
-
-    const result = await res.json()
+    const res = await submitAuthPasswordChange(state.token, data)
     if (res.ok) {
-      showSuccess('Password updated', 'Your security credentials have been updated successfully.')
+      showSuccess('Password updated', res.message)
     } else {
-      const errMsg = result.errors 
-        ? Object.values(result.errors).flat().join(' ') 
-        : (result.message || 'Could not update your password.')
-      showError('Password update failed', errMsg)
+      showError('Password update failed', res.message)
     }
   } catch (err) {
     console.error(err)
     showError('Network Error', 'Could not connect to the authentication service.')
+  } finally {
+    isSavingPassword.value = false
   }
 }
 
@@ -176,7 +166,7 @@ async function handlePreferencesSave(data: typeof preferences) {
       <PreferencesCard  :preferences="preferences" :role="profile.role" @save="handlePreferencesSave" />
     </div>
 
-    <SecurityCard @save="handlePasswordChange" />
+    <SecurityCard :min-length="minPasswordLength" :is-saving="isSavingPassword" @save="handlePasswordChange" />
 
   </div>
 </template>

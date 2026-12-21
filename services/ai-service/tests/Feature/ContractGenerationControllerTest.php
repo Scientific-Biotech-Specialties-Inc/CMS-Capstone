@@ -79,7 +79,63 @@ final class ContractGenerationControllerTest extends TestCase
                 'region',
                 'start_date',
                 'end_date',
+                'contract_value',
             ]);
+    }
+
+    public function test_rejects_non_positive_contract_value(): void
+    {
+        $this->fakeAuth();
+
+        foreach ([0, -100] as $invalidValue) {
+            $response = $this->withHeader('Authorization', 'Bearer valid-token')
+                ->postJson('/api/contracts/generate', [
+                    'business_partner' => 'Acme Technologies',
+                    'category'         => 'Service Agreement',
+                    'item_code'        => 'ITM-0041',
+                    'description'      => 'Core Network Maintenance',
+                    'serial_number'    => 'SN-2026-0041',
+                    'sbu_number'       => 'SBU-001',
+                    'region'           => 'Luzon',
+                    'start_date'       => '2026-01-01',
+                    'end_date'         => '2026-12-31',
+                    'contract_value'   => $invalidValue,
+                ]);
+
+            $response->assertStatus(422)
+                ->assertJsonValidationErrors(['contract_value']);
+        }
+    }
+
+    public function test_generates_non_monetary_mou_contract_when_no_monetary_value_is_true(): void
+    {
+        $this->fakeAuth();
+
+        $geminiMock = Mockery::mock(GeminiClient::class);
+        $geminiMock->shouldReceive('generateJson')->once()->andReturn(null);
+        $this->app->instance(GeminiClient::class, $geminiMock);
+
+        $response = $this->withHeader('Authorization', 'Bearer valid-token')
+            ->postJson('/api/contracts/generate', [
+                'business_partner'  => 'Partner Hospital',
+                'category'          => 'Partnership Agreement',
+                'item_code'         => 'MOU-001',
+                'description'       => 'Memorandum of Understanding for joint diagnostics pilot',
+                'serial_number'     => 'MOU-2026-001',
+                'sbu_number'        => 'SBU-001',
+                'region'            => 'Luzon',
+                'start_date'        => '2026-01-01',
+                'end_date'          => '2026-12-31',
+                'no_monetary_value' => true,
+            ]);
+
+        $response->assertStatus(200)
+            ->assertJsonPath('data.metadata.no_monetary_value', true)
+            ->assertJsonPath('data.metadata.contract_value', null);
+
+        $html = $response->json('data.html_content');
+        $this->assertStringContainsString('No fixed monetary value (MOU / Rate Card basis', $html);
+        $this->assertStringNotContainsString('PHP 0.00', $html);
     }
 
     public function test_generates_contract_using_fallback_when_gemini_returns_null(): void
@@ -103,6 +159,7 @@ final class ContractGenerationControllerTest extends TestCase
             'region'           => 'Luzon',
             'start_date'       => '2026-01-01',
             'end_date'         => '2026-12-31',
+            'contract_value'   => 250000,
         ];
 
         $response = $this->withHeader('Authorization', 'Bearer valid-token')
@@ -149,6 +206,7 @@ final class ContractGenerationControllerTest extends TestCase
                 'region'           => 'Visayas',
                 'start_date'       => '2026-02-01',
                 'end_date'         => '2027-02-01',
+                'contract_value'   => 500000,
             ];
 
             $response = $this->withHeader('Authorization', 'Bearer valid-token')
@@ -162,6 +220,75 @@ final class ContractGenerationControllerTest extends TestCase
             $this->assertStringContainsString($expectedClause, $html);
             $this->assertStringContainsString('crms-page-break', $html);
             $this->assertStringContainsString('crms-quill-table', $html);
+            $this->assertStringContainsString('data-signature-block="true"', $html);
         }
+    }
+
+    public function test_injects_active_playbook_clauses_cross_references_exemplars_and_signature_names(): void
+    {
+        $this->fakeAuth();
+
+        DB::table('playbook_clauses')->insert([
+            'clause_code'   => 'CUSTOM-99',
+            'title'         => 'Cold-Chain Calibration Protocol',
+            'category'      => 'Regulatory Compliance',
+            'standard_text' => 'All temperature-sensitive reagents must ship with calibrated data loggers.',
+            'is_active'     => true,
+            'created_at'    => now(),
+            'updated_at'    => now(),
+        ]);
+
+        $docClientMock = Mockery::mock(\App\Services\ContractDocumentClient::class);
+        $docClientMock->shouldReceive('fetchCategoryExemplars')
+            ->once()
+            ->with('Supply Contract')
+            ->andReturn([
+                'count'                 => 3,
+                'typical_duration_days' => 365,
+                'common_regions'        => ['Luzon'],
+                'exemplars'             => [[
+                    'contract_code' => 'CNT-2026-001',
+                    'region'        => 'Luzon',
+                    'sbu_number'    => 'SBU-01',
+                    'description'   => 'Hospital Diagnostic Reagents',
+                ]],
+            ]);
+        $this->app->instance(\App\Services\ContractDocumentClient::class, $docClientMock);
+
+        $geminiMock = Mockery::mock(GeminiClient::class);
+        $geminiMock->shouldReceive('generateJson')->once()->andReturn(null);
+        $this->app->instance(GeminiClient::class, $geminiMock);
+
+        $response = $this->withHeader('Authorization', 'Bearer valid-token')
+            ->postJson('/api/contracts/generate', [
+                'business_partner'             => 'Mindanao Hospital Center',
+                'category'                     => 'Supply Contract',
+                'item_code'                    => 'RG-200',
+                'description'                  => 'Automated Hematology Reagents',
+                'serial_number'                => 'SN-REG-99',
+                'sbu_number'                   => 'SBU-02',
+                'region'                       => 'Mindanao',
+                'start_date'                   => '2026-03-01',
+                'end_date'                     => '2027-03-01',
+                'contract_value'               => 1250000,
+                'contract_amount'              => 'PHP 1,250,000.00',
+                'payment_terms'                => 'Net 30 days via check',
+                'first_party_signatory_name'   => 'Dr. Elena Santos',
+                'first_party_signatory_title'  => 'President & CEO',
+                'second_party_signatory_name'  => 'Atty. Marco Reyes',
+                'second_party_signatory_title' => 'Medical Director',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.context_used.playbook_clauses_count', 1)
+            ->assertJsonPath('data.context_used.exemplars_referenced', 3);
+
+        $html = $response->json('data.html_content');
+        $this->assertStringContainsString('SCIENTIFIC BIOTECH SPECIALTIES, INC. (SBSI)', $html);
+        $this->assertStringContainsString('PHP 1,250,000.00', $html);
+        $this->assertStringContainsString('Cold-Chain Calibration Protocol', $html);
+        $this->assertStringContainsString('3 approved Supply Contract precedent(s)', $html);
+        $this->assertStringContainsString('crms-signature-space', $html);
+        $this->assertStringContainsString('Dr. Elena Santos', $html);
+        $this->assertStringContainsString('Atty. Marco Reyes', $html);
     }
 }

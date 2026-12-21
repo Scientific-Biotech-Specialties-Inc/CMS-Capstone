@@ -62,7 +62,37 @@ class InternalMetricsEndpointsTest extends TestCase
         $response->assertJsonStructure([
             'total_contracts', 'by_status', 'by_category', 'by_region',
             'expiring_soon_30d', 'expired', 'renewal_pipeline_by_month',
-            'avg_approval_time_hours', 'high_risk_approvals_pending', 'high_risk_approvals_escalated',
+            'avg_approval_time_hours', 'rejection_rate_pct', 'stuck_tasks_by_role',
+            'high_risk_approvals_pending', 'high_risk_approvals_escalated',
         ]);
+    }
+
+    public function test_returns_sanitized_category_exemplars_for_approved_contracts(): void
+    {
+        $cat = ContractCategory::firstOrCreate(['category_name' => 'Supply Contract']);
+        $approved = ContractApprovalStatus::firstOrCreate(['status_name' => 'Approved']);
+        $regionId = \Illuminate\Support\Facades\DB::table('contract_regions')->first()->region_id;
+
+        Contract::create([
+            'category_id' => $cat->category_id,
+            'approval_status_id' => $approved->approval_status_id,
+            'bp_name' => 'Confidential Partner',
+            'item_code' => 'ITM-SUP-1',
+            'description' => 'Lab Analyzer Supply',
+            'serial_number' => 'SN-SUP-1',
+            'sbu_number' => 'SBU-2',
+            'region_id' => $regionId,
+            'start_date' => '2026-01-01',
+            'end_date' => '2027-01-01',
+            'created_by' => 1,
+        ]);
+
+        $res = $this->withHeaders($this->secretHeader())
+            ->getJson('/api/internal/contracts/category-exemplars?category=Supply+Contract')
+            ->assertOk()
+            ->assertJsonPath('data.count', 1)
+            ->assertJsonPath('data.exemplars.0.description', 'Lab Analyzer Supply');
+
+        $this->assertStringNotContainsString('Confidential Partner', $res->getContent());
     }
 }

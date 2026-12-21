@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { reactive, ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, X, Building2, Truck } from 'lucide-vue-next'
+import { ArrowLeft, X, Building2, Truck, CheckCircle2 } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
 import { useVendorSuggestions } from '@/composables/useVendorSuggestions'
-import type { VendorSuggestionReviewForm } from '@/types/vendorSuggestion'
+import { handleTinInput, onTinKeydown } from '@/lib/validation'
+import type { SavedSuggestedVendor, VendorSuggestionReviewForm } from '@/types/vendorSuggestion'
+
+const SAVED_VENDORS_STORAGE_KEY = 'cms_saved_vendor_suggestions'
 
 // Feature 3, Page 2: tab bar, one tab per selected candidate. Each tab owns
 // its own editable form state (pre-filled from the candidate's AI-suggested
@@ -21,6 +24,9 @@ const { role } = useAuth()
 const { batch, fetchBatch, decideCandidate } = useVendorSuggestions()
 
 function roleBase(): string {
+  if (route.path.startsWith('/manager')) return '/manager'
+  if (route.path.startsWith('/sales')) return '/sales'
+  if (route.path.startsWith('/admin')) return '/admin'
   if (role.value === 'Manager') return '/manager'
   if (['Sales', 'Employee', 'Finance'].includes(role.value ?? '')) return '/sales'
   return '/admin'
@@ -33,8 +39,10 @@ const forms = reactive<Record<number, VendorSuggestionReviewForm>>({})
 const openTabIds = ref<number[]>([...candidateIds])
 const activeTabId = ref<number | null>(candidateIds[0] ?? null)
 const savingTabId = ref<number | null>(null)
+const savedVendors = ref<SavedSuggestedVendor[]>([])
 
 onMounted(async () => {
+  if (!Number.isFinite(batchId) || batchId <= 0) return
   await fetchBatch(batchId)
   if (!batch.value) return
 
@@ -48,6 +56,7 @@ onMounted(async () => {
       name:          candidate.name,
       industry:      candidate.industry ?? '',
       region:        candidate.region ?? '',
+      classTier:     'Class C',
       contactPerson: '',
       email:         candidate.contactEmail ?? '',
       phone:         candidate.contactNumber ?? '',
@@ -60,6 +69,12 @@ onMounted(async () => {
 
 const activeForm = computed(() => activeTabId.value !== null ? forms[activeTabId.value] : null)
 
+function persistSavedVendors() {
+  try {
+    sessionStorage.setItem(SAVED_VENDORS_STORAGE_KEY, JSON.stringify(savedVendors.value))
+  } catch { /* ignore storage quota errors */ }
+}
+
 function closeTab(id: number) {
   openTabIds.value = openTabIds.value.filter(t => t !== id)
   delete forms[id]
@@ -67,16 +82,21 @@ function closeTab(id: number) {
     activeTabId.value = openTabIds.value[0] ?? null
   }
   if (openTabIds.value.length === 0) {
-    router.push(`${roleBase()}/partners`)
+    if (savedVendors.value.length > 0) {
+      persistSavedVendors()
+      router.push(`${roleBase()}/vendor-suggestions/saved`)
+    } else {
+      router.push(`${roleBase()}/partners`)
+    }
   }
 }
 
-const emailValid = computed(() => !activeForm.value?.email || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(activeForm.value.email))
+const emailValid = computed(() => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(activeForm.value?.email?.trim() ?? ''))
 const isFormValid = computed(() => {
   const f = activeForm.value
   if (!f) return false
-  if (!f.name.trim() || !f.industry || !f.region) return false
-  if (f.vendorType === 'partner' && !f.email.trim()) return false
+  if (!f.name.trim() || !f.industry || !f.region || !f.email.trim() || !f.address.trim()) return false
+  if (f.vendorType === 'partner' && !f.classTier) return false
   if (f.vendorType === 'supplier' && !f.tinNumber.trim()) return false
   return emailValid.value
 })
@@ -95,6 +115,7 @@ async function saveActiveTab() {
       email:          f.email,
       phone:          f.phone,
       address:        f.address,
+      class_tier:     f.classTier,
       tin_number:     f.tinNumber,
       bp_code:        f.bpCode,
     })
@@ -103,6 +124,24 @@ async function saveActiveTab() {
       error('Failed to save', result.message ?? 'Something went wrong.')
       return
     }
+
+    savedVendors.value.push({
+      candidateId:   f.candidateId,
+      vendorId:      result.vendorId,
+      vendorType:    f.vendorType,
+      name:          f.name.trim(),
+      industry:      f.industry.trim(),
+      region:        f.region,
+      classTier:     f.vendorType === 'partner' ? f.classTier : undefined,
+      contactPerson: f.contactPerson.trim(),
+      email:         f.email.trim(),
+      phone:         f.phone.trim(),
+      address:       f.address.trim(),
+      tinNumber:     f.vendorType === 'supplier' ? f.tinNumber.trim() : undefined,
+      bpCode:        f.vendorType === 'partner' ? f.bpCode.trim() : undefined,
+      savedAt:       new Date().toISOString(),
+    })
+    persistSavedVendors()
 
     success('Vendor added', `${f.name} has been saved as a ${f.vendorType === 'supplier' ? 'supplier' : 'business partner'}.`)
     closeTab(f.candidateId)
@@ -120,8 +159,17 @@ async function saveActiveTab() {
         class="flex items-center justify-center w-9 h-9 rounded-lg border border-black/10 bg-white hover:bg-black/4 text-black/50 hover:text-black transition shrink-0">
         <ArrowLeft class="w-4 h-4" />
       </button>
-      <div>
-        <h1 class="text-xl font-semibold text-black">Review Suggested Vendors</h1>
+      <div class="flex-1">
+        <div class="flex flex-wrap items-center gap-2">
+          <h1 class="text-xl font-semibold text-black">Review Suggested Vendors</h1>
+          <span
+            v-if="savedVendors.length > 0"
+            class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#ECFDF5] text-[#10B981] border border-[#6EE7B7]"
+          >
+            <CheckCircle2 class="w-3.5 h-3.5" />
+            {{ savedVendors.length }} Saved
+          </span>
+        </div>
         <p class="text-sm text-black/40 mt-0.5">Edit and confirm each candidate's details before saving.</p>
       </div>
     </div>
@@ -208,17 +256,29 @@ async function saveActiveTab() {
         </div>
         <div class="flex flex-col gap-1.5 mb-4">
           <label class="text-xs font-semibold text-black/55 uppercase tracking-wide">
-            Email <span v-if="activeForm.vendorType === 'partner'" class="text-red-500">*</span>
+            Email <span class="text-red-500">*</span>
           </label>
-          <input v-model="activeForm.email" type="email"
+          <input v-model="activeForm.email" type="email" placeholder="contact@company.com"
             class="w-full h-9 rounded-md border bg-white px-3 text-sm focus:outline-none focus:ring-2 transition"
             :class="!emailValid ? 'border-red-400 focus:border-red-400 focus:ring-red-400/15' : 'border-black/12 focus:border-brand-blue focus:ring-brand-blue/15'" />
-          <p v-if="!emailValid" class="text-xs text-red-500">Enter a valid email address.</p>
+          <p v-if="!activeForm.email.trim()" class="text-xs text-red-500">Email is required.</p>
+          <p v-else-if="!emailValid" class="text-xs text-red-500">Enter a valid email address.</p>
         </div>
         <div class="flex flex-col gap-1.5">
-          <label class="text-xs font-semibold text-black/55 uppercase tracking-wide">Address</label>
-          <input v-model="activeForm.address" type="text" maxlength="200"
+          <label class="text-xs font-semibold text-black/55 uppercase tracking-wide">Address <span class="text-red-500">*</span></label>
+          <input v-model="activeForm.address" type="text" maxlength="255" placeholder="Street, City"
             class="w-full h-9 rounded-md border border-black/12 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:border-brand-blue focus:ring-brand-blue/15 transition" />
+        </div>
+        <div v-if="activeForm.vendorType === 'partner'" class="flex flex-col gap-1.5 mt-4 max-w-xs">
+          <label class="text-xs font-semibold text-black/55 uppercase tracking-wide">Class Tier <span class="text-red-500">*</span></label>
+          <Select v-model="activeForm.classTier">
+            <SelectTrigger class="h-9 rounded-md text-sm border-black/12"><SelectValue placeholder="Select class tier" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="Class A">Class A</SelectItem>
+              <SelectItem value="Class B">Class B</SelectItem>
+              <SelectItem value="Class C">Class C</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
       </div>
 
@@ -227,7 +287,8 @@ async function saveActiveTab() {
         <h2 class="text-xs font-semibold text-black/40 uppercase tracking-widest mb-4">Additional Information</h2>
         <div class="flex flex-col gap-1.5 max-w-xs">
           <label class="text-xs font-semibold text-black/55 uppercase tracking-wide">TIN Number <span class="text-red-500">*</span></label>
-          <input v-model="activeForm.tinNumber" type="text" placeholder="000-000-000-000" maxlength="100"
+          <input :value="activeForm.tinNumber" @keydown="onTinKeydown" @input="handleTinInput($event, v => { if (activeForm) activeForm.tinNumber = v })"
+            type="text" inputmode="numeric" placeholder="000-000-000-000" maxlength="18"
             class="w-full h-9 rounded-md border border-black/12 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:border-brand-blue focus:ring-brand-blue/15 transition" />
         </div>
       </div>

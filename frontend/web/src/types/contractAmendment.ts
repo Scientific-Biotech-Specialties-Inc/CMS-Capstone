@@ -4,6 +4,7 @@ export type AmendmentStatus = 'Pending' | 'Approved' | 'Rejected'
 
 export interface ContractAmendment {
   id:              string
+  amendmentDbId?:  number
   contractId:      string
   businessPartner: string
   category:        string
@@ -17,6 +18,7 @@ export interface ContractAmendment {
   reason:          string
   status:          AmendmentStatus
   requestDate:     string
+  createdAt?:      string | null
   version:         number
   createdBy:       string
   approvedBy?:     string

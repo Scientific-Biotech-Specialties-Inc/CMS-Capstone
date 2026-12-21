@@ -104,12 +104,13 @@ class DescriptiveAggregationServiceTest extends TestCase
             'http://vendor-management:8000/api/internal/metrics/vendors'     => Http::response([], 500),
             'http://notification:8000/api/internal/metrics/notifications'    => Http::response([], 500),
             'http://ai-service:8000/api/internal/metrics/ai'                 => Http::response([], 500),
+            'http://serms-service:8000/api/internal/expenses/by-contract'    => Http::response([], 500),
         ]);
 
         $service = app(DescriptiveAggregationService::class);
         $written = $service->runAll();
 
-        $this->assertSame(['contracts' => 0, 'vendors' => 0, 'notifications' => 0, 'ai' => 0], $written);
+        $this->assertSame(['contracts' => 0, 'vendors' => 0, 'notifications' => 0, 'ai' => 0, 'serms' => 0], $written);
         $this->assertDatabaseCount('aggregated_metrics', 0);
     }
 }

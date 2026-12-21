@@ -73,6 +73,15 @@ class AnalyticsControllerTest extends TestCase
         $response->assertJsonPath('data.0.ai_narrative', 'Test narrative.');
     }
 
+    public function test_ceo_can_access_analytics(): void
+    {
+        $this->fakeAuth('CEO');
+
+        $this->withHeaders(['Authorization' => 'Bearer token'])
+            ->getJson('/api/analytics/summary')
+            ->assertOk();
+    }
+
     public function test_unauthenticated_request_is_rejected(): void
     {
         $response = $this->getJson('/api/analytics/summary');

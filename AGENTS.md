@@ -4,18 +4,18 @@
 
 **Always consult these canonical references before writing any code:**
 
-- **Canonical ONE UI Design System** — `DESIGN.md` (Mandatory shared specification for all 4 subsystems: CMS/CRMS, SERMS, PRS, and TS). **This is the single source of truth for every frontend decision** — colors, typography, spacing, elevation, component anatomy, states, loading patterns, toast copy, badges, and layout. When anything else disagrees with `DESIGN.md`, `DESIGN.md` wins.
+- **Canonical ONE UI Design System** — `docs/DESIGN.md` (Mandatory shared specification for all 4 subsystems: CMS/CRMS, SERMS, PRS, and TS). **This is the single source of truth for every frontend decision** — colors, typography, spacing, elevation, component anatomy, states, loading patterns, toast copy, badges, and layout. When anything else disagrees with `docs/DESIGN.md`, `docs/DESIGN.md` wins.
 - **Vue expert skill** — `frontend/web/skills/vue-expert/SKILL.md` (and its `references/` folder) — Vue 3 / TypeScript architecture and code conventions.
-- **Backend tasks** — `LARAVEL-SKILL.md` (Laravel conventions) and `DATABASE_TABLES.md` (schema and cross-service references).
+- **Backend tasks** — `LARAVEL-SKILL.md` (Laravel conventions) and `docs/DATABASE_TABLES.md` (schema and cross-service references).
 
 These override any default behavior. Read them at the start of every task.
 
-> `context/frontend-skills/frontend-rule.md` is **legacy/secondary**. It is not required reading and is fully superseded by `DESIGN.md` for design tokens, typography, spacing, and components. Use it only for its general "avoid AI-slop UI" guidance.
+> `context/frontend-skills/frontend-rule.md` is **legacy/secondary**. It is not required reading and is fully superseded by `docs/DESIGN.md` for design tokens, typography, spacing, and components. Use it only for its general "avoid AI-slop UI" guidance.
 
 ## Stack Pinning
 
 - **Frontend (`frontend/web`)**: Vue 3 + Vite + TypeScript + **Tailwind CSS v4** (`@tailwindcss/vite`, configured in `src/style.css` via `@theme` / CSS variables) + **reka-ui / shadcn-vue** primitives + `lucide-vue-next` icons.
-- **Do not downgrade to Tailwind CSS 3.4.** The 3.4 pin in `DESIGN.md` applies only to the external `web-interface` project (Auth module), **not** to `frontend/web`.
+- **Do not downgrade to Tailwind CSS 3.4.** The 3.4 pin in `docs/DESIGN.md` applies only to the external `web-interface` project (Auth module), **not** to `frontend/web`.
 - **State** lives in composables (`src/composables/use*.ts`, e.g. `useContractStore`, `useAmendmentStore`, `useAuth`). Pinia is **not** installed — do not introduce it.
 
 ## Runtime Facts (don't re-derive these every session)
@@ -28,9 +28,9 @@ These override any default behavior. Read them at the start of every task.
 - **ClamAV** only runs under the `scanning` profile; otherwise uploads fail-open with a `scan_warning`.
 - **Seeders** are the only source of demo data (`services/<service>/database/seeders/`).
 
-## Canonical ONE UI Design System (`DESIGN.md`) Directives
+## Canonical ONE UI Design System (`docs/DESIGN.md`) Directives
 
-All AI agents and developers must strictly follow the specifications in `DESIGN.md`:
+All AI agents and developers must strictly follow the specifications in `docs/DESIGN.md`:
 
 1. **Brand Color Palette**:
    - Primary: `#252578` (Brand Navy)

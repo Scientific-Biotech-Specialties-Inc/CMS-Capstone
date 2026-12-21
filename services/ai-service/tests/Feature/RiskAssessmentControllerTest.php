@@ -171,4 +171,24 @@ final class RiskAssessmentControllerTest extends TestCase
         $response = $this->getJson('/api/contracts/55/risk-assessment/summary');
         $response->assertStatus(401);
     }
+
+    public function test_pipeline_reports_missing_storage_file_clearly(): void
+    {
+        Http::fake([
+            '*/internal/contracts/77/documents' => Http::response([
+                'data' => [[
+                    'document_id' => 'doc-miss',
+                    'file_name' => 'missing.pdf',
+                    'file_type' => 'pdf',
+                    'file_available' => false,
+                ]],
+            ], 200),
+        ]);
+
+        $res = app(\App\Services\RiskAssessment\RiskAssessmentPipeline::class)->run(77);
+
+        $this->assertNotNull($res);
+        $this->assertSame('failed', $res->status);
+        $this->assertStringContainsString('missing from storage', $res->findings['reason'] ?? '');
+    }
 }

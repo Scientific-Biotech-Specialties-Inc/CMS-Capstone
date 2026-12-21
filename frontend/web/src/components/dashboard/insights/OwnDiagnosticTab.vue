@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, watch } from 'vue'
 import { ShieldCheck, Loader2 } from 'lucide-vue-next'
-import { VisSingleContainer, VisDonut } from '@unovis/vue'
+import { Donut } from '@unovis/ts'
+import { VisSingleContainer, VisDonut, VisTooltip } from '@unovis/vue'
 import { useOwnRiskInsights } from '@/composables/useOwnRiskInsights'
 import { severityLabel } from '@/types/riskAssessment'
 import type { Contract } from '@/types/contract'
@@ -44,6 +45,18 @@ const donutData = computed(() => {
 
 const value = (d: { value: number }) => d.value
 const color = (d: { color: string }) => d.color
+const totalDonut = computed(() => donutData.value.reduce((sum, item) => sum + item.value, 0))
+
+const donutTriggers = {
+  [Donut.selectors.segment]: (raw: any) => {
+    const d = raw?.data ?? raw
+    const pct = totalDonut.value > 0 ? Math.round((d.value / totalDonut.value) * 100) : 0
+    return `<div class="bg-white border border-black/10 rounded-lg shadow-lg px-3 py-2 text-xs">
+      <p class="font-semibold text-black">${d.label}</p>
+      <p class="text-black/55 mt-0.5 tabular-nums">${d.value} contracts (${pct}%)</p>
+    </div>`
+  },
+}
 </script>
 
 <template>
@@ -63,9 +76,12 @@ const color = (d: { color: string }) => d.color
         <p class="text-xs">No contracts to assess yet.</p>
       </div>
       <template v-else>
-        <VisSingleContainer :data="donutData" :height="200">
-          <VisDonut :value="value" :color="color" :arc-width="24" />
-        </VisSingleContainer>
+        <div class="chart-hover-slices">
+          <VisSingleContainer :data="donutData" :height="200">
+            <VisDonut :value="value" :color="color" :arc-width="24" />
+            <VisTooltip :triggers="donutTriggers" />
+          </VisSingleContainer>
+        </div>
         <div class="flex flex-wrap gap-3 mt-4">
           <div v-for="d in donutData" :key="d.label" class="flex items-center gap-1.5">
             <div class="w-2.5 h-2.5 rounded-sm" :style="{ backgroundColor: d.color }"></div>
@@ -77,3 +93,13 @@ const color = (d: { color: string }) => d.color
 
   </div>
 </template>
+
+<style scoped>
+.chart-hover-slices :deep(path) {
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+.chart-hover-slices :deep(path:hover) {
+  opacity: 0.82;
+}
+</style>

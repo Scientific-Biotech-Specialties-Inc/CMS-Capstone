@@ -37,15 +37,18 @@ function fieldCls(field: string, invalid: boolean) {
     : 'border-black/12 focus:border-brand-blue focus:ring-brand-blue/15'
 }
 
-const categories = [
-  'Service Agreement',
-  'Partnership Agreement',
-  'Supply Contract',
-  'Equipment Lease',
-  'Equipment Maintenance',
-]
+import { useContractTypes } from '@/composables/useContractTypes'
 
-import { ref, computed } from 'vue'
+const { contractTypes, fetchContractTypes } = useContractTypes()
+onMounted(() => { void fetchContractTypes() })
+const categories = computed(() => {
+  const current = props.editForm.category || props.request.category
+  return current && !contractTypes.value.includes(current)
+    ? [current, ...contractTypes.value]
+    : contractTypes.value
+})
+
+import { ref, computed, onMounted } from 'vue'
 import { initialBusinessPartners, initialSuppliersData } from '@/views/admin/Partners/mockPartners'
 import { onClickOutside } from '@vueuse/core'
 

@@ -13,6 +13,9 @@ class PlaybookClause extends Model
         'standard_text',
         'category',
         'is_active',
+        'last_edit_remark',
+        'updated_by',
+        'updated_by_name',
     ];
 
     protected $casts = [

@@ -96,10 +96,19 @@ class RiskAssessmentPipeline
 
         $fullText       = '';
         $usedDocumentId = null;
+        $missingCount   = 0;
 
         foreach ($documents as $doc) {
+            if (($doc['file_available'] ?? true) === false) {
+                $missingCount++;
+                $usedDocumentId ??= $doc['document_id'];
+                continue;
+            }
+
             $bytes = $this->documentClient->fetchFileBytes($doc['document_id']);
             if ($bytes === null) {
+                $missingCount++;
+                $usedDocumentId ??= $doc['document_id'];
                 continue;
             }
 
@@ -113,6 +122,14 @@ class RiskAssessmentPipeline
         }
 
         if ($fullText === '') {
+            if ($missingCount === count($documents)) {
+                return $this->markFailed(
+                    $contractId,
+                    $usedDocumentId,
+                    'Contract document file is missing from storage — please re-upload the PDF and run again.'
+                );
+            }
+
             return $this->markFailed(
                 $contractId,
                 $usedDocumentId,

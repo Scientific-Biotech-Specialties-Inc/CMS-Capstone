@@ -77,18 +77,16 @@ function confirmSubmit() {
   <Dialog :open="open" @update:open="$emit('update:open', $event)">
     <DialogContent class="max-w-lg" @pointer-down-outside="$emit('update:open', false)">
 
-      <div class="px-6 pt-6 pb-5 border-b border-black/6">
-        <div class="flex items-center gap-3">
-          <div class="w-9 h-9 rounded-lg bg-brand-blue/8 flex items-center justify-center shrink-0">
-            <Pencil class="w-4 h-4 text-brand-blue" />
-          </div>
-          <DialogHeader>
-            <DialogTitle>Edit user</DialogTitle>
-            <DialogDescription>
-              Updating details for <span class="font-semibold text-black/70">{{ [form.firstName, form.lastName].filter(Boolean).join(' ') || 'this user' }}</span>.
-            </DialogDescription>
-          </DialogHeader>
+      <div class="px-6 pt-6 pb-6 border-b border-black/6 text-center">
+        <div class="mx-auto mb-4 w-12 h-12 rounded-2xl bg-brand-blue/8 flex items-center justify-center shrink-0">
+          <Pencil class="w-6 h-6 text-brand-blue" />
         </div>
+        <DialogHeader class="text-center">
+          <DialogTitle class="text-center">Edit user</DialogTitle>
+          <DialogDescription class="text-center">
+            Updating details for <span class="font-semibold text-black/70">{{ [form.firstName, form.lastName].filter(Boolean).join(' ') || 'this user' }}</span>.
+          </DialogDescription>
+        </DialogHeader>
       </div>
 
       <form @submit.prevent="submit" class="px-6 py-5 space-y-4">

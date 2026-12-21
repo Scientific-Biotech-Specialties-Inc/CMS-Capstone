@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { reactive, ref, computed } from 'vue'
-import { ShieldCheck, Eye, EyeOff } from 'lucide-vue-next'
+import { ShieldCheck, Eye, EyeOff, Loader2 } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
+
+const props = withDefaults(defineProps<{
+  minLength?: number
+  isSaving?: boolean
+}>(), {
+  minLength: 12,
+  isSaving: false,
+})
 
 const emit = defineEmits<{ save: [data: { current: string, next: string }] }>()
 
@@ -12,10 +20,11 @@ const showNext    = ref(false)
 const showConfirm = ref(false)
 
 const pwRules = computed(() => ({
-  minLength:  form.next.length >= 8,
+  minLength:  form.next.length >= props.minLength,
   hasUpper:   /[A-Z]/.test(form.next),
+  hasLower:   /[a-z]/.test(form.next),
   hasNumber:  /\d/.test(form.next),
-  hasSpecial: /[!@#$%^&*()\-_=+\[\]{};:'",.<>?/\\|`~]/.test(form.next),
+  hasSpecial: /[^A-Za-z0-9]/.test(form.next),
 }))
 const passwordValid    = computed(() => Object.values(pwRules.value).every(Boolean))
 const passwordMismatch = computed(() => form.confirm.length > 0 && form.next !== form.confirm)
@@ -45,7 +54,7 @@ function save() {
       </div>
       <div>
         <h3 class="text-sm font-semibold text-black">Security</h3>
-        <p class="text-xs text-black/40">Change your password. You'll be asked to log in again after saving.</p>
+        <p class="text-xs text-black/40">Update your password ({{ props.minLength }}+ characters with uppercase, lowercase, number, and symbol).</p>
       </div>
     </div>
 
@@ -83,7 +92,7 @@ function save() {
             <span v-for="(ok, rule) in pwRules" :key="rule"
               class="flex items-center gap-1 text-[10px]" :class="ok ? 'text-emerald-600' : 'text-black/35'">
               <span class="w-1.5 h-1.5 rounded-full shrink-0" :class="ok ? 'bg-emerald-500' : 'bg-black/20'" />
-              {{ rule === 'minLength' ? '8+ chars' : rule === 'hasUpper' ? 'Uppercase' : rule === 'hasNumber' ? 'One number' : 'Special char' }}
+              {{ rule === 'minLength' ? `${props.minLength}+ chars` : rule === 'hasUpper' ? 'Uppercase' : rule === 'hasLower' ? 'Lowercase' : rule === 'hasNumber' ? 'One number' : 'Special char' }}
             </span>
           </div>
         </div>
@@ -106,8 +115,9 @@ function save() {
       </div>
 
       <div class="mt-4">
-        <Button type="submit" class="h-9 px-5 text-sm bg-red-600 hover:bg-red-700 text-white">
-          Update password
+        <Button type="submit" :disabled="props.isSaving" class="h-9 px-5 text-sm bg-red-600 hover:bg-red-700 text-white">
+          <Loader2 v-if="props.isSaving" class="w-4 h-4 mr-2 animate-spin" />
+          {{ props.isSaving ? 'Updating...' : 'Update password' }}
         </Button>
       </div>
     </form>

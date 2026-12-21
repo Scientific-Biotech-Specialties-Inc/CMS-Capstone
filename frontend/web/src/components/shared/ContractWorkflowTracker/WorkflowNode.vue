@@ -147,7 +147,7 @@ const isLong = computed(() => subTextLines.value.join(' ').length > 90)
   <li v-else-if="isVertical && nested" class="list-none">
     <span class="sr-only">{{ statusMeta.label }}</span>
     <div class="flex items-center justify-between gap-2">
-      <span class="flex min-w-0 items-center gap-1 text-xs font-semibold" :class="pillMeta.title">
+      <span class="flex min-w-0 items-center gap-1 text-xs font-semibold" :class="node.status === 'active' ? 'text-black' : pillMeta.title">
         <span class="truncate">{{ node.title }}</span>
         <span v-if="node.roleDeleted" class="inline-flex shrink-0" title="This role has been deleted">
           <AlertTriangle class="w-3 h-3 text-amber-500 shrink-0" />
