@@ -16,6 +16,7 @@ export interface GenerateContractParams {
   sbsiBranch?: string
   prsActivityId?: number | ''
   contractValue?: string | number | null
+  noMonetaryValue?: boolean
   contractAmount?: string
   paymentTerms?: string
   placeOfExecution?: string
@@ -30,6 +31,7 @@ export interface GeneratedContractData {
   summary: string
   html_content: string
   contract_value?: number | null
+  no_monetary_value?: boolean
   source?: 'gemini' | 'template_engine' | 'client_fallback'
 }
 
@@ -54,12 +56,15 @@ export function useContractGenerator() {
 
     const place = params.placeOfExecution?.trim() || params.sbsiBranch?.trim() || `${params.region || 'Metro Manila'}, Philippines`
 
-    const parsedValue = parsePositiveAmount(params.contractValue ?? params.contractAmount)
-    if (parsedValue === null) {
-      error.value = 'A positive numeric Contract Value (PHP) is required before generating a contract.'
+    const isNonMonetary = Boolean(params.noMonetaryValue)
+    const parsedValue = isNonMonetary ? null : parsePositiveAmount(params.contractValue ?? params.contractAmount)
+    if (!isNonMonetary && parsedValue === null) {
+      error.value = 'A positive numeric Contract Value (PHP) is required before generating a contract, or check "No fixed monetary value".'
       isGenerating.value = false
       throw new Error(error.value)
     }
+
+    const nonMonetaryLabel = 'No fixed monetary value (MOU / Rate Card basis — no monetary consideration specified)'
 
     const payload = {
       business_partner: params.businessPartner,
@@ -72,8 +77,9 @@ export function useContractGenerator() {
       start_date: params.startDate,
       end_date: params.endDate,
       prs_activity_id: params.prsActivityId ? Number(params.prsActivityId) : null,
-      contract_value: parsedValue,
-      contract_amount: formatPhp(parsedValue),
+      no_monetary_value: isNonMonetary,
+      contract_value: isNonMonetary ? null : parsedValue,
+      contract_amount: isNonMonetary ? nonMonetaryLabel : formatPhp(parsedValue!),
       payment_terms: params.paymentTerms?.trim() || null,
       place_of_execution: place,
       first_party_signatory_name: params.firstPartySignatoryName?.trim() || null,
@@ -101,7 +107,8 @@ export function useContractGenerator() {
           title: json.data.title || `${params.category} - ${params.businessPartner}`,
           summary: json.data.summary || '',
           html_content: json.data.html_content || '',
-          contract_value: parsedValue,
+          contract_value: isNonMonetary ? null : parsedValue,
+          no_monetary_value: isNonMonetary,
           source: json.source || 'gemini',
         }
         isGenerating.value = false
@@ -120,7 +127,7 @@ export function useContractGenerator() {
       console.warn('Network issue reaching AI service, using client fallback generator:', err)
     }
 
-    const fallback = generateClientFallback(params, place, parsedValue)
+    const fallback = generateClientFallback(params, place, parsedValue, isNonMonetary)
     result.value = fallback
     isGenerating.value = false
     return fallback
@@ -147,10 +154,17 @@ export function useContractGenerator() {
     return { title: t, name: clean, p1: 'CLIENT', p2: 'CONTRACTOR' }
   }
 
-  function generateClientFallback(params: GenerateContractParams, place: string, numericValue: number): GeneratedContractData {
+  function generateClientFallback(params: GenerateContractParams, place: string, numericValue: number | null, isNonMonetary = false): GeneratedContractData {
     const bp = resolveLabels(params.category)
-    const payTerms = params.paymentTerms?.trim() || 'Net 30 days from verified invoice receipt'
-    const amount = formatPhp(numericValue)
+    const payTerms = params.paymentTerms?.trim() || (isNonMonetary
+      ? 'Not applicable — governed by future purchase orders or rate-card schedules'
+      : 'Net 30 days from verified invoice receipt')
+    const amount = isNonMonetary
+      ? 'No fixed monetary value (MOU / Rate Card basis — no monetary consideration specified)'
+      : formatPhp(numericValue ?? 0)
+    const paymentClause = isNonMonetary
+      ? `<li><strong>Consideration &amp; Non-Monetary Basis:</strong> This Agreement carries no fixed monetary value (MOU / Rate Card basis — no monetary consideration specified). Future billable engagements require separate signed schedules (${payTerms}).</li>`
+      : `<li><strong>Payment &amp; Warranty:</strong> Invoices are payable within 30 days (${payTerms}) and cannot be unilaterally altered without written consent. All equipment/reagents carry FDA Philippines registration and 12-month defect repair/replacement warranty.</li>`
     const sig1Name = params.firstPartySignatoryName?.trim() || 'Authorized SBSI Representative'
     const sig1Title = params.firstPartySignatoryTitle?.trim() || 'Authorized Corporate Signatory'
     const sig2Name = params.secondPartySignatoryName?.trim() || 'Authorized Partner Representative'
@@ -179,7 +193,7 @@ export function useContractGenerator() {
 
 <h2><strong>2. PLAYBOOK SLA, WARRANTY, LIABILITY &amp; DATA PRIVACY</strong></h2>
 <ol>
-  <li><strong>Payment &amp; Warranty:</strong> Invoices are payable within 30 days (${payTerms}) and cannot be unilaterally altered without written consent. All equipment/reagents carry FDA Philippines registration and 12-month defect repair/replacement warranty.</li>
+  ${paymentClause}
   <li><strong>SLA &amp; Liability Cap:</strong> Support requests are acknowledged within 24 hours with escalation/credit remedies. Aggregate liability is capped at 12 months fees except gross negligence, willful misconduct, or confidentiality breach, with mutual indemnification.</li>
   <li><strong>Data Privacy &amp; IP (RA 10173):</strong> Both Parties safeguard data per RA 10173 (72-hour breach notice, bounded retention) and retain ownership of background IP.</li>
 </ol>
@@ -221,6 +235,8 @@ export function useContractGenerator() {
       title: `${bp.title} - ${params.businessPartner}`,
       summary: `Playbook-aligned ${bp.name} between Scientific Biotech Specialties, Inc. (SBSI) and ${params.businessPartner}.`,
       html_content: html,
+      contract_value: isNonMonetary ? null : numericValue,
+      no_monetary_value: isNonMonetary,
       source: 'client_fallback',
     }
   }

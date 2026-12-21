@@ -232,7 +232,10 @@ async function runContractGeneration(force = false) {
       setCombinedHtml(result.html_content)
       docTitle.value = result.title || docTitle.value
       generationSource.value = result.source || 'gemini'
-      if (result.contract_value && result.contract_value > 0) {
+      if (result.no_monetary_value) {
+        draft.form.contractValue = ''
+        draft.form.noMonetaryValue = true
+      } else if (result.contract_value && result.contract_value > 0) {
         draft.form.contractValue = String(result.contract_value)
         draft.form.noMonetaryValue = false
       }
@@ -939,8 +942,27 @@ onMounted(() => {
         <input v-model="draft.form.secondPartySignatoryTitle" type="text" placeholder="Authorized Representative" class="h-8 rounded border border-slate-200 bg-white px-2 text-xs font-normal" />
       </label>
       <label class="text-[11px] font-semibold text-slate-700 flex flex-col gap-1">
-        Contract Value (PHP) <span class="text-red-500">*</span>
-        <input v-model="draft.form.contractValue" type="number" min="0.01" step="0.01" placeholder="e.g. 500000" class="h-8 rounded border border-slate-200 bg-white px-2 text-xs font-normal" />
+        <span class="flex items-center justify-between gap-1">
+          <span>Contract Value (PHP) <span v-if="!draft.form.noMonetaryValue" class="text-red-500">*</span></span>
+          <span class="inline-flex items-center gap-1 text-[10px] font-normal text-slate-500">
+            <input
+              v-model="draft.form.noMonetaryValue"
+              type="checkbox"
+              class="h-3 w-3 rounded border-slate-300"
+              @change="draft.form.noMonetaryValue && (draft.form.contractValue = '')"
+            />
+            MOU
+          </span>
+        </span>
+        <input
+          v-model="draft.form.contractValue"
+          :disabled="draft.form.noMonetaryValue"
+          type="number"
+          min="0.01"
+          step="0.01"
+          :placeholder="draft.form.noMonetaryValue ? 'No fixed value' : 'e.g. 500000'"
+          class="h-8 rounded border border-slate-200 bg-white px-2 text-xs font-normal disabled:bg-slate-100 disabled:text-slate-400"
+        />
       </label>
       <label class="text-[11px] font-semibold text-slate-700 flex flex-col gap-1">
         Payment Terms
