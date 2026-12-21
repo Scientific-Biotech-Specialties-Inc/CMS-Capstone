@@ -1,22 +1,29 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, watch } from 'vue'
 import { AlertTriangle, Coins, Flame, Receipt, Search, TrendingUp } from 'lucide-vue-next'
 import { useAnalytics } from '@/composables/useAnalytics'
 import { onDomainSync } from '@/composables/useRealtimeSync'
+import { useUrlNumberParam, useUrlStringParam } from '@/composables/useUrlQueryState'
 import SortOrderToggle from '@/components/shared/SortOrderToggle.vue'
+import TablePagination from '@/components/shared/TablePagination.vue'
 import {
   EXECUTION_STATUS_HIERARCHY,
   MARGIN_STATUS_HIERARCHY,
-  sortByCreatedAt,
+  sortContractMargins,
   type SortDirection,
 } from '@/utils/contractSort'
 import type { ContractMarginItem } from '@/types/analytics'
 
+const ITEMS_PER_PAGE = 10
+
 const { contractMargins, loadingContractMargins, error, fetchContractMargins } = useAnalytics()
-const searchQuery = ref('')
-const marginStatusFilter = ref('')
-const executionStatusFilter = ref('')
-const sortDir = ref<SortDirection>('desc')
+const searchQuery = useUrlStringParam('cm_q', '')
+const approvalStatusFilter = useUrlStringParam('cm_approval', '', ['', 'Approved', 'Pending'] as const)
+const valueFilter = useUrlStringParam('cm_value', '', ['', 'with_value', 'no_value'] as const)
+const marginStatusFilter = useUrlStringParam('cm_margin', '')
+const executionStatusFilter = useUrlStringParam('cm_stage', '')
+const sortDir = useUrlStringParam<SortDirection>('cm_sort', 'desc', ['desc', 'asc'] as const)
+const currentPage = useUrlNumberParam('cm_page', 1, 1)
 
 onMounted(() => {
   fetchContractMargins()
@@ -26,9 +33,21 @@ onDomainSync(['contracts', 'execution', 'approvals'], () => {
   void fetchContractMargins()
 })
 
+watch([searchQuery, approvalStatusFilter, valueFilter, marginStatusFilter, executionStatusFilter, sortDir], () => {
+  if (currentPage.value !== 1) currentPage.value = 1
+})
+
 function formatCurrency(val: number | null): string {
   if (val === null) return '—'
   return new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', maximumFractionDigits: 2 }).format(val)
+}
+
+function getApprovalBadge(status: string | null | undefined): { label: string; classes: string } {
+  const normalized = (status ?? 'Approved').trim()
+  if (normalized.toLowerCase() === 'pending') {
+    return { label: 'Pending', classes: 'bg-amber-50 text-amber-700 border-amber-200' }
+  }
+  return { label: 'Approved', classes: 'bg-emerald-50 text-emerald-700 border-emerald-200' }
 }
 
 function getMarginBadge(item: ContractMarginItem): { label: string; classes: string } {
@@ -47,25 +66,46 @@ function getMarginBadge(item: ContractMarginItem): { label: string; classes: str
 const filteredContracts = computed<ContractMarginItem[]>(() => {
   const list = contractMargins.value?.contracts ?? []
   const q = searchQuery.value.trim().toLowerCase()
+  const af = approvalStatusFilter.value
+  const vf = valueFilter.value
   const ms = marginStatusFilter.value
   const es = executionStatusFilter.value
 
   const matches = list.filter(c => {
+    const hasValue = c.totalContractValue !== null && c.totalContractValue > 0
+    const approval = (c.approvalStatus ?? 'Approved').trim()
     const byQuery = !q
       || (c.contractCode ?? '').toLowerCase().includes(q)
       || (c.clientName ?? '').toLowerCase().includes(q)
       || (c.category ?? '').toLowerCase().includes(q)
+    const byApproval = !af || approval.toLowerCase() === af.toLowerCase()
+    const byValue = !vf || (vf === 'with_value' ? hasValue : !hasValue)
     const byMargin = !ms || getMarginBadge(c).label === ms
     const byExecution = !es || c.workflowStatus === es
-    return byQuery && byMargin && byExecution
+    return byQuery && byApproval && byValue && byMargin && byExecution
   })
 
-  return sortByCreatedAt(
-    matches,
-    sortDir.value,
-    c => c.createdAt ?? c.startDate,
-    c => c.contractId,
-  )
+  return sortContractMargins(matches, sortDir.value)
+})
+
+const totalPages = computed(() => Math.max(1, Math.ceil(filteredContracts.value.length / ITEMS_PER_PAGE)))
+const effectivePage = computed(() => Math.min(Math.max(1, currentPage.value), totalPages.value))
+
+watch(totalPages, (maxPage) => {
+  if (currentPage.value > maxPage) currentPage.value = maxPage
+})
+
+const paginatedContracts = computed<ContractMarginItem[]>(() => {
+  const start = (effectivePage.value - 1) * ITEMS_PER_PAGE
+  return filteredContracts.value.slice(start, start + ITEMS_PER_PAGE)
+})
+
+const rangeLabel = computed(() => {
+  const total = filteredContracts.value.length
+  if (total === 0) return 'Showing 0 contracts'
+  const start = (effectivePage.value - 1) * ITEMS_PER_PAGE + 1
+  const end = Math.min(effectivePage.value * ITEMS_PER_PAGE, total)
+  return `Showing ${start}–${end} of ${total} contract${total === 1 ? '' : 's'}`
 })
 </script>
 
@@ -135,9 +175,27 @@ const filteredContracts = computed<ContractMarginItem[]>(() => {
         <div class="p-6 border-b border-black/8 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
           <div>
             <h2 class="text-base font-semibold text-black">Contract Burn Rate &amp; True Net Margin</h2>
-            <p class="text-xs text-black/50 mt-0.5">Comparing Total Contract Value against SERMS travel, spare parts, and field service expenses.</p>
+            <p class="text-xs text-black/50 mt-0.5">Approved contracts appear first, followed by Pending contracts. Top KPI totals count Approved contracts only.</p>
           </div>
-          <div class="flex flex-wrap items-center gap-2.5">
+          <div class="flex flex-wrap items-center gap-2">
+            <select
+              v-model="approvalStatusFilter"
+              aria-label="Filter by approval status"
+              class="h-8 rounded-lg border border-black/12 bg-white px-2.5 text-xs text-black/75 focus:border-brand-blue focus:outline-none"
+            >
+              <option value="">All Approval Statuses</option>
+              <option value="Approved">Approved</option>
+              <option value="Pending">Pending</option>
+            </select>
+            <select
+              v-model="valueFilter"
+              aria-label="Filter by contract value"
+              class="h-8 rounded-lg border border-black/12 bg-white px-2.5 text-xs text-black/75 focus:border-brand-blue focus:outline-none"
+            >
+              <option value="">All Values</option>
+              <option value="with_value">With Value</option>
+              <option value="no_value">No Value Set</option>
+            </select>
             <select
               v-model="marginStatusFilter"
               aria-label="Filter by margin status"
@@ -181,15 +239,23 @@ const filteredContracts = computed<ContractMarginItem[]>(() => {
               </tr>
             </thead>
             <tbody class="divide-y divide-black/6 text-sm">
-              <tr v-if="filteredContracts.length === 0">
+              <tr v-if="paginatedContracts.length === 0">
                 <td colspan="7" class="py-8 text-center text-xs text-black/45">
-                  No active contracts found matching your filter.
+                  No contracts found matching your filter.
                 </td>
               </tr>
-              <tr v-for="row in filteredContracts" :key="row.contractId" class="hover:bg-black/2 transition-colors">
+              <tr v-for="row in paginatedContracts" :key="row.contractId" class="hover:bg-black/2 transition-colors">
                 <td class="py-3.5 px-6">
-                  <p class="font-semibold text-black text-xs">{{ row.contractCode || `#${row.contractId}` }}</p>
-                  <p class="text-xs text-black/45">
+                  <div class="flex items-center gap-2">
+                    <p class="font-semibold text-black text-xs">{{ row.contractCode || `#${row.contractId}` }}</p>
+                    <span
+                      class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border"
+                      :class="getApprovalBadge(row.approvalStatus).classes"
+                    >
+                      {{ getApprovalBadge(row.approvalStatus).label }}
+                    </span>
+                  </div>
+                  <p class="text-xs text-black/45 mt-0.5">
                     {{ row.category || 'Uncategorized' }}
                     <span v-if="row.workflowStatus" class="text-black/35"> · {{ row.workflowStatus }}</span>
                   </p>
@@ -221,6 +287,18 @@ const filteredContracts = computed<ContractMarginItem[]>(() => {
               </tr>
             </tbody>
           </table>
+        </div>
+
+        <div class="px-6 py-4 border-t border-black/8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <p class="text-xs text-black/50">{{ rangeLabel }}</p>
+          <TablePagination
+            v-if="filteredContracts.length > ITEMS_PER_PAGE"
+            :current-page="effectivePage"
+            :total-items="filteredContracts.length"
+            :items-per-page="ITEMS_PER_PAGE"
+            :current-page-items-count="paginatedContracts.length"
+            @update:current-page="currentPage = $event"
+          />
         </div>
       </div>
     </template>

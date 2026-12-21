@@ -81,6 +81,7 @@ export interface ContractMarginItem {
   burnRatePct: number | null
   trueNetMargin: number | null
   marginPct: number | null
+  approvalStatus?: string | null
   workflowStatus?: string | null
   createdAt?: string | null
   startDate: string | null

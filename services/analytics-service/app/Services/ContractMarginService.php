@@ -20,31 +20,37 @@ class ContractMarginService
      */
     public function compute(): array
     {
-        $contractsPayload = $this->client->activeContracts();
+        $contractsPayload = $this->client->activeContracts(true);
         $contracts = $contractsPayload['data'] ?? [];
 
         $sermsPayload = $this->client->sermsExpensesByContract();
         $sermsConnected = $sermsPayload !== null;
         $expensesByContract = $this->indexSermsExpenses($sermsPayload['data'] ?? []);
 
+        $approvedCount = 0;
         $totalValue = 0.0;
         $totalExpenses = 0.0;
         $rows = [];
 
         foreach ($contracts as $contract) {
             $contractId = (int) ($contract['contract_id'] ?? 0);
-            $contractValue = isset($contract['contract_value']) && $contract['contract_value'] !== null
-                ? (float) $contract['contract_value']
-                : null;
+            $approvalStatus = trim((string) ($contract['approval_status'] ?? $contract['status'] ?? 'Approved'));
+            if ($approvalStatus === '') {
+                $approvalStatus = 'Approved';
+            }
+            $isApproved = strcasecmp($approvalStatus, 'Approved') === 0;
+
+            $contractValue = $this->sanitizePositiveOrNull($contract['contract_value'] ?? null);
 
             $expenseEntry = $expensesByContract[$contractId] ?? null;
-            $actualExpenses = (float) ($expenseEntry['total_expenses'] ?? 0.0);
-            $breakdown = $expenseEntry['breakdown'] ?? [
-                'travel'        => 0.0,
-                'spare_parts'   => 0.0,
-                'field_service' => 0.0,
-                'other'         => 0.0,
+            $rawBreakdown = is_array($expenseEntry['breakdown'] ?? null) ? $expenseEntry['breakdown'] : [];
+            $breakdown = [
+                'travel'        => $this->sanitizeNonNegativeFloat($rawBreakdown['travel'] ?? 0.0),
+                'spare_parts'   => $this->sanitizeNonNegativeFloat($rawBreakdown['spare_parts'] ?? 0.0),
+                'field_service' => $this->sanitizeNonNegativeFloat($rawBreakdown['field_service'] ?? 0.0),
+                'other'         => $this->sanitizeNonNegativeFloat($rawBreakdown['other'] ?? 0.0),
             ];
+            $actualExpenses = $this->sanitizeNonNegativeFloat($expenseEntry['total_expenses'] ?? 0.0);
 
             $burnRatePct = ($contractValue !== null && $contractValue > 0)
                 ? round(($actualExpenses / $contractValue) * 100, 2)
@@ -58,16 +64,21 @@ class ContractMarginService
                 ? round((($contractValue - $actualExpenses) / $contractValue) * 100, 2)
                 : null;
 
-            if ($contractValue !== null) {
-                $totalValue += $contractValue;
+            // Top KPI summary cards strictly aggregate Approved contracts only.
+            if ($isApproved) {
+                $approvedCount++;
+                if ($contractValue !== null) {
+                    $totalValue += $contractValue;
+                }
+                $totalExpenses += $actualExpenses;
             }
-            $totalExpenses += $actualExpenses;
 
             $rows[] = [
                 'contract_id'          => $contractId,
                 'contract_code'        => $contract['contract_code'] ?? null,
                 'client_name'          => $contract['client_name'] ?? null,
                 'category'             => $contract['category'] ?? null,
+                'approval_status'      => $approvalStatus,
                 'workflow_status'      => $contract['workflow_status'] ?? null,
                 'created_at'           => $contract['created_at'] ?? null,
                 'total_contract_value' => $contractValue,
@@ -84,13 +95,31 @@ class ContractMarginService
         return [
             'serms_connected' => $sermsConnected,
             'summary' => [
-                'contracts_count'      => count($rows),
+                'contracts_count'      => $approvedCount,
                 'total_contract_value' => round($totalValue, 2),
                 'total_expenses'       => round($totalExpenses, 2),
                 'total_net_margin'     => round($totalValue - $totalExpenses, 2),
             ],
             'contracts' => $rows,
         ];
+    }
+
+    private function sanitizeNonNegativeFloat(mixed $value): float
+    {
+        if (!is_numeric($value)) {
+            return 0.0;
+        }
+        $float = (float) $value;
+        return (is_finite($float) && $float > 0) ? round($float, 2) : 0.0;
+    }
+
+    private function sanitizePositiveOrNull(mixed $value): ?float
+    {
+        if ($value === null || !is_numeric($value)) {
+            return null;
+        }
+        $float = (float) $value;
+        return (is_finite($float) && $float > 0) ? round($float, 2) : null;
     }
 
     /**

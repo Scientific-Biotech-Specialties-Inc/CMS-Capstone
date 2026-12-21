@@ -77,5 +77,10 @@ class ActiveContractsEndpointTest extends TestCase
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.client_name', 'Acme Biotech Corp')
             ->assertJsonPath('data.0.contract_value', 250000);
+
+        // Passing include_pending=1 returns both Approved and Pending non-expired contracts.
+        $withPending = $this->withHeaders($this->secretHeader())->getJson('/api/internal/contracts/active?include_pending=1');
+        $withPending->assertOk()
+            ->assertJsonCount(2, 'data');
     }
 }
