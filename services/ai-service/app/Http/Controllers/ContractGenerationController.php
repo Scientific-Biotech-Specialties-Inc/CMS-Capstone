@@ -38,7 +38,8 @@ class ContractGenerationController extends Controller
             'start_date'                  => 'required|date',
             'end_date'                    => 'required|date|after:start_date',
             'prs_activity_id'             => 'nullable|integer|min:1',
-            'contract_value'              => 'required|numeric|gt:0|max:999999999999.99',
+            'no_monetary_value'           => 'nullable|boolean',
+            'contract_value'              => 'required_unless:no_monetary_value,true|nullable|numeric|gt:0|max:999999999999.99',
             'contract_amount'             => 'nullable|string|max:120',
             'payment_terms'               => 'nullable|string|max:120',
             'place_of_execution'          => 'nullable|string|max:150',
@@ -71,11 +72,21 @@ class ContractGenerationController extends Controller
         $secondSigName = trim((string) ($data['second_party_signatory_name'] ?? '')) ?: 'Authorized Partner Representative';
         $secondSigTitle = trim((string) ($data['second_party_signatory_title'] ?? '')) ?: 'Authorized Representative';
         $placeOfExec = trim((string) ($data['place_of_execution'] ?? '')) ?: 'Metro Manila, Philippines';
-        $paymentTerms = trim((string) ($data['payment_terms'] ?? '')) ?: 'Net 30 days from verified invoice receipt';
-        $numericValue = (float) $data['contract_value'];
-        $contractAmount = 'PHP ' . number_format($numericValue, 2);
-        $data['contract_value'] = round($numericValue, 2);
-        $data['contract_amount'] = $contractAmount;
+        $isNonMonetary = filter_var($data['no_monetary_value'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $data['no_monetary_value'] = $isNonMonetary;
+
+        if ($isNonMonetary) {
+            $contractAmount = 'No fixed monetary value (MOU / Rate Card basis — no monetary consideration specified)';
+            $paymentTerms = trim((string) ($data['payment_terms'] ?? '')) ?: 'Not applicable — governed by future purchase orders or rate-card schedules';
+            $data['contract_value'] = null;
+            $data['contract_amount'] = $contractAmount;
+        } else {
+            $paymentTerms = trim((string) ($data['payment_terms'] ?? '')) ?: 'Net 30 days from verified invoice receipt';
+            $numericValue = (float) $data['contract_value'];
+            $contractAmount = 'PHP ' . number_format($numericValue, 2);
+            $data['contract_value'] = round($numericValue, 2);
+            $data['contract_amount'] = $contractAmount;
+        }
 
         $systemInstruction = "You are senior corporate legal counsel for Scientific Biotech Specialties, Inc. (SBSI), "
             . "a Philippine diagnostics, laboratory equipment, and healthcare solutions enterprise.\n"
@@ -109,6 +120,7 @@ class ContractGenerationController extends Controller
             . "- Place of Execution: {$placeOfExec}\n"
             . "- SBSI Signatory Name & Title: {$firstSigName} ({$firstSigTitle})\n"
             . "- Partner Signatory Name & Title: {$secondSigName} ({$secondSigTitle})\n"
+            . ($isNonMonetary ? "- Non-Monetary Notice: This agreement carries NO fixed monetary consideration (e.g., MOU or Rate Card). Explicitly state that no fixed monetary value is committed in the pricing/consideration clause and parameter table, and do NOT invent a PHP amount or Net-30 billing obligation.\n" : '')
             . (!empty($data['prs_activity_id']) ? "- Associated PRS Activity ID: {$data['prs_activity_id']}\n" : '');
 
         $responseSchema = [
@@ -347,13 +359,18 @@ class ContractGenerationController extends Controller
         $region = htmlspecialchars($data['region']);
         $startDate = htmlspecialchars($data['start_date']);
         $endDate = htmlspecialchars($data['end_date']);
-        $paymentTerms = htmlspecialchars(trim((string) ($data['payment_terms'] ?? '')) ?: 'Net 30 days from verified invoice receipt');
-        $contractAmount = htmlspecialchars(trim((string) ($data['contract_amount'] ?? '')) ?: 'Per approved Purchase Order / Schedule A');
+        $isNonMonetary = filter_var($data['no_monetary_value'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $paymentTerms = htmlspecialchars(trim((string) ($data['payment_terms'] ?? '')) ?: ($isNonMonetary
+            ? 'Not applicable — governed by future purchase orders or rate-card schedules'
+            : 'Net 30 days from verified invoice receipt'));
+        $contractAmount = htmlspecialchars(trim((string) ($data['contract_amount'] ?? '')) ?: ($isNonMonetary
+            ? 'No fixed monetary value (MOU / Rate Card basis — no monetary consideration specified)'
+            : 'Per approved Purchase Order / Schedule A'));
         $placeOfExec = htmlspecialchars(trim((string) ($data['place_of_execution'] ?? '')) ?: 'Metro Manila, Philippines');
 
         $exemplarNote = $this->buildExemplarParagraph($exemplarContext, $blueprint['name']);
         $specTable = $this->buildSpecTable($blueprint['key'], $desc, $itemCode, $serialNo, $sbuNo, $region, $startDate, $endDate, $contractAmount, $paymentTerms);
-        $page2Html = $this->buildPlaybookAlignedPage2($blueprint, $partner, $itemCode, $region, $paymentTerms, $playbookClauses);
+        $page2Html = $this->buildPlaybookAlignedPage2($blueprint, $partner, $itemCode, $region, $paymentTerms, $playbookClauses, $isNonMonetary);
         $page3Html = $this->buildPlaybookAlignedPage3($blueprint, $partner, $placeOfExec, $signatureBlockHtml);
 
         $firstPartyRole = match ($blueprint['key']) {
@@ -481,7 +498,8 @@ HTML;
         string $itemCode,
         string $region,
         string $paymentTerms,
-        array $playbookClauses
+        array $playbookClauses,
+        bool $isNonMonetary = false
     ): string {
         $extraClauses = '';
         $coveredPrefixes = ['PAY-01', 'TERM-01', 'LIAB-01', 'IND-01', 'WAR-01', 'REG-01', 'SLA-01', 'DATA-01', 'IP-01', 'RENEW-01', 'EXCL-01', 'FORCE-01', 'DISP-01'];
@@ -494,6 +512,10 @@ HTML;
             $extraClauses = '<ul>' . implode('', $items) . '</ul>';
         }
 
+        $paymentParagraph = $isNonMonetary
+            ? "<p><strong>Consideration &amp; Non-Monetary Basis:</strong> This Agreement carries no fixed monetary value (MOU / Rate Card basis — no monetary consideration specified). Any future billable engagements, pricing, or purchase orders shall be executed separately in writing and mutually signed by both Parties ({$paymentTerms}).</p>"
+            : "<p><strong>Payment Terms:</strong> Payment is due within thirty (30) days of verified invoice receipt ({$paymentTerms}). Any late-payment interest shall not exceed statutory caps, and payment terms may not be altered unilaterally without prior written consent signed by both Parties.</p>";
+
         return <<<HTML
 <h2><strong>{$bp['sections']['p2_s1']}</strong></h2>
 <ol>
@@ -502,7 +524,7 @@ HTML;
 </ol>
 
 <h2><strong>{$bp['sections']['p2_s2']}</strong></h2>
-<p><strong>Payment Terms:</strong> Payment is due within thirty (30) days of verified invoice receipt ({$paymentTerms}). Any late-payment interest shall not exceed statutory caps, and payment terms may not be altered unilaterally without prior written consent signed by both Parties.</p>
+{$paymentParagraph}
 
 <h2><strong>{$bp['sections']['p2_s3']}</strong></h2>
 <ol>
