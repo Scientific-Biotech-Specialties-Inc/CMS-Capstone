@@ -69,6 +69,7 @@ export interface Draft {
   form:   DraftForm
   docs:   UploadedDoc[]
   role:   'sales' | 'manager' | 'admin' | ''
+  ownerUserId?: number | string | null
   generatedDoc?: GeneratedDocument | null
   headerFooter?: HeaderFooterConfig | null
   targetContractId?: string
@@ -80,7 +81,7 @@ export interface Draft {
   replacesDocumentName?: string | null
 }
 
-function emptyForm(): DraftForm {
+export function emptyCreateContractForm(): DraftForm {
   return {
     businessPartner: '',
     category: '',
@@ -97,6 +98,9 @@ function emptyForm(): DraftForm {
     startDate: '',
     endDate: '',
     prsActivityId: '',
+    productId: undefined,
+    prsInstitutionId: undefined,
+    prsBranchId: undefined,
     contractValue: '',
     noMonetaryValue: false,
     contractAmount: '',
@@ -107,6 +111,10 @@ function emptyForm(): DraftForm {
     secondPartySignatoryName: '',
     secondPartySignatoryTitle: '',
   }
+}
+
+function emptyForm(): DraftForm {
+  return emptyCreateContractForm()
 }
 
 function defaultHeaderFooter(): HeaderFooterConfig {
@@ -128,6 +136,7 @@ const draft = reactive<Draft>({
   form: emptyForm(),
   docs: [],
   role: '',
+  ownerUserId: null,
   generatedDoc: null,
   targetContractId: undefined,
   targetContractDbId: undefined,
@@ -163,6 +172,7 @@ function persistToSession() {
       form: draft.form,
       docs: serializableDocs,
       role: draft.role,
+      ownerUserId: draft.ownerUserId ?? null,
       generatedDoc: draft.generatedDoc,
       headerFooter: draft.headerFooter,
       targetContractId: draft.targetContractId,
@@ -187,6 +197,7 @@ function hydrateFromSession() {
     draft.form = { ...emptyForm(), ...(saved.form || {}) }
     draft.docs = Array.isArray(saved.docs) ? saved.docs : []
     draft.role = saved.role || ''
+    draft.ownerUserId = saved.ownerUserId ?? null
     draft.generatedDoc = saved.generatedDoc ?? null
     draft.headerFooter = saved.headerFooter ? { ...defaultHeaderFooter(), ...saved.headerFooter } : defaultHeaderFooter()
     draft.targetContractId = saved.targetContractId
@@ -205,6 +216,7 @@ function hydrateFromSession() {
 hydrateFromSession()
 
 export interface SaveDraftTarget {
+  ownerUserId?: number | string | null
   targetContractId?: string
   targetContractDbId?: number
   returnPath?: string
@@ -212,6 +224,31 @@ export interface SaveDraftTarget {
   amendmentMode?: boolean
   replacesDocumentId?: string | null
   replacesDocumentName?: string | null
+}
+
+/**
+ * Clears the persisted Create Contract draft singleton and sessionStorage entry.
+ * Safe to invoke from auth logout/user-switch handlers outside component setup.
+ */
+export function clearPersistedCreateContractDraft() {
+  draft.active = false
+  draft.docs   = []
+  draft.role   = ''
+  draft.ownerUserId = null
+  draft.generatedDoc = null
+  draft.targetContractId = undefined
+  draft.targetContractDbId = undefined
+  draft.returnPath = undefined
+  draft.returnEditMode = false
+  draft.amendmentMode = false
+  draft.replacesDocumentId = null
+  draft.replacesDocumentName = null
+  draft.form = emptyForm()
+  try {
+    sessionStorage.removeItem(DRAFT_STORAGE_KEY)
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 export function useCreateContractDraft() {
@@ -234,6 +271,9 @@ export function useCreateContractDraft() {
     draft.form = { ...form, equipmentItems: clonedItems }
     draft.docs   = [...docs]
     draft.role   = role
+    if (target && 'ownerUserId' in target) {
+      draft.ownerUserId = target.ownerUserId ?? null
+    }
     draft.targetContractId = target?.targetContractId
     draft.targetContractDbId = target?.targetContractDbId
     draft.returnPath = target?.returnPath
@@ -245,9 +285,19 @@ export function useCreateContractDraft() {
     persistToSession()
   }
 
-  function restoreDraft() {
+  function restoreDraft(expectedUserId?: number | string | null) {
     if (!draft.active) hydrateFromSession()
     if (!draft.active) return null
+    if (
+      expectedUserId !== undefined &&
+      expectedUserId !== null &&
+      draft.ownerUserId !== undefined &&
+      draft.ownerUserId !== null &&
+      String(draft.ownerUserId) !== String(expectedUserId)
+    ) {
+      clearPersistedCreateContractDraft()
+      return null
+    }
     const clonedItems: EquipmentItem[] = draft.form.equipmentItems && draft.form.equipmentItems.length > 0
       ? draft.form.equipmentItems.map((item, idx) => {
           const base: EquipmentItem = {
@@ -312,23 +362,7 @@ export function useCreateContractDraft() {
   }
 
   function clearDraft() {
-    draft.active = false
-    draft.docs   = []
-    draft.role   = ''
-    draft.generatedDoc = null
-    draft.targetContractId = undefined
-    draft.targetContractDbId = undefined
-    draft.returnPath = undefined
-    draft.returnEditMode = false
-    draft.amendmentMode = false
-    draft.replacesDocumentId = null
-    draft.replacesDocumentName = null
-    draft.form = emptyForm()
-    try {
-      sessionStorage.removeItem(DRAFT_STORAGE_KEY)
-    } catch {
-      // Ignore storage errors
-    }
+    clearPersistedCreateContractDraft()
   }
 
   return { draft, saveDraft, restoreDraft, setGeneratedDoc, attachDoc, clearDraft }
