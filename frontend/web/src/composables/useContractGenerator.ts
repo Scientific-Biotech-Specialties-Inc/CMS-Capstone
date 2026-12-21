@@ -15,6 +15,7 @@ export interface GenerateContractParams {
   endDate: string
   sbsiBranch?: string
   prsActivityId?: number | ''
+  contractValue?: string | number | null
   contractAmount?: string
   paymentTerms?: string
   placeOfExecution?: string
@@ -28,7 +29,18 @@ export interface GeneratedContractData {
   title: string
   summary: string
   html_content: string
+  contract_value?: number | null
   source?: 'gemini' | 'template_engine' | 'client_fallback'
+}
+
+function parsePositiveAmount(val: string | number | null | undefined): number | null {
+  if (val === null || val === undefined || val === '') return null
+  const num = typeof val === 'number' ? val : Number(String(val).replace(/[,\s₱]|PHP/gi, ''))
+  return Number.isFinite(num) && num > 0 ? Math.round(num * 100) / 100 : null
+}
+
+function formatPhp(num: number): string {
+  return `PHP ${num.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
 
 export function useContractGenerator() {
@@ -42,6 +54,13 @@ export function useContractGenerator() {
 
     const place = params.placeOfExecution?.trim() || params.sbsiBranch?.trim() || `${params.region || 'Metro Manila'}, Philippines`
 
+    const parsedValue = parsePositiveAmount(params.contractValue ?? params.contractAmount)
+    if (parsedValue === null) {
+      error.value = 'A positive numeric Contract Value (PHP) is required before generating a contract.'
+      isGenerating.value = false
+      throw new Error(error.value)
+    }
+
     const payload = {
       business_partner: params.businessPartner,
       category: params.category,
@@ -53,7 +72,8 @@ export function useContractGenerator() {
       start_date: params.startDate,
       end_date: params.endDate,
       prs_activity_id: params.prsActivityId ? Number(params.prsActivityId) : null,
-      contract_amount: params.contractAmount?.trim() || null,
+      contract_value: parsedValue,
+      contract_amount: formatPhp(parsedValue),
       payment_terms: params.paymentTerms?.trim() || null,
       place_of_execution: place,
       first_party_signatory_name: params.firstPartySignatoryName?.trim() || null,
@@ -81,18 +101,26 @@ export function useContractGenerator() {
           title: json.data.title || `${params.category} - ${params.businessPartner}`,
           summary: json.data.summary || '',
           html_content: json.data.html_content || '',
+          contract_value: parsedValue,
           source: json.source || 'gemini',
         }
         isGenerating.value = false
         return result.value
       }
 
+      if (res.status === 422 && json?.message) {
+        error.value = json.message
+        isGenerating.value = false
+        throw new Error(json.message)
+      }
+
       console.warn('Backend contract generation returned error, using client fallback:', json.message)
     } catch (err) {
+      if (error.value) throw err
       console.warn('Network issue reaching AI service, using client fallback generator:', err)
     }
 
-    const fallback = generateClientFallback(params, place)
+    const fallback = generateClientFallback(params, place, parsedValue)
     result.value = fallback
     isGenerating.value = false
     return fallback
@@ -119,10 +147,10 @@ export function useContractGenerator() {
     return { title: t, name: clean, p1: 'CLIENT', p2: 'CONTRACTOR' }
   }
 
-  function generateClientFallback(params: GenerateContractParams, place: string): GeneratedContractData {
+  function generateClientFallback(params: GenerateContractParams, place: string, numericValue: number): GeneratedContractData {
     const bp = resolveLabels(params.category)
     const payTerms = params.paymentTerms?.trim() || 'Net 30 days from verified invoice receipt'
-    const amount = params.contractAmount?.trim() || 'Per approved Schedule of Rates / Purchase Order'
+    const amount = formatPhp(numericValue)
     const sig1Name = params.firstPartySignatoryName?.trim() || 'Authorized SBSI Representative'
     const sig1Title = params.firstPartySignatoryTitle?.trim() || 'Authorized Corporate Signatory'
     const sig2Name = params.secondPartySignatoryName?.trim() || 'Authorized Partner Representative'

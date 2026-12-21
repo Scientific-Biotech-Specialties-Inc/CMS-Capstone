@@ -116,6 +116,11 @@ function handleOcrSuccess(data: OcrExtractedData, file: File) {
       equipmentTouched.value[0].description = true
     }
   }
+  if (data.contract_value && Number(data.contract_value) > 0) {
+    form.contractValue = String(data.contract_value)
+    form.noMonetaryValue = false
+    touched.contractValue = true
+  }
   attachOcrFile(file)
 }
 const loading      = ref(false)
@@ -147,6 +152,8 @@ interface FormState {
   region:          ContractRegion | ''
   startDate:       string
   endDate:         string
+  contractValue:   string
+  noMonetaryValue: boolean
   prsActivityId:   number | ''
   productId?: number
   prsInstitutionId?: number
@@ -168,6 +175,8 @@ const form = reactive<FormState>({
   region:          '',
   startDate:       '',
   endDate:         '',
+  contractValue:   '',
+  noMonetaryValue: false,
   prsActivityId:   '',
 })
 
@@ -186,6 +195,8 @@ const touched = reactive<Record<keyof FormState, boolean>>({
   region:          false,
   startDate:       false,
   endDate:         false,
+  contractValue:   false,
+  noMonetaryValue: false,
   prsActivityId:   false,
   productId:       false,
   prsInstitutionId: false,
@@ -196,11 +207,26 @@ const serverErrors = reactive({
   serialNo: '',
   itemCode: '',
   sbuNumber: '',
+  contractValue: '',
 })
 
 watch(() => form.serialNo, () => { serverErrors.serialNo = '' })
 watch(() => form.itemCode, () => { serverErrors.itemCode = '' })
 watch(() => form.sbuNumber, () => { serverErrors.sbuNumber = '' })
+watch(() => form.contractValue, () => { serverErrors.contractValue = '' })
+watch(() => form.noMonetaryValue, (checked) => {
+  if (checked) {
+    form.contractValue = ''
+    serverErrors.contractValue = ''
+  }
+})
+
+const parsedContractValue = computed<number | null>(() => {
+  const raw = String(form.contractValue ?? '').replace(/[,\s₱]|PHP/gi, '')
+  if (!raw) return null
+  const num = Number(raw)
+  return Number.isFinite(num) ? num : NaN
+})
 
 const isVerifiedPartner = computed(() => {
   const name = String(form.businessPartner || '').trim().toLowerCase()
@@ -251,6 +277,13 @@ const errors = computed(() => ({
     : touched.endDate && form.startDate && form.endDate <= form.startDate
     ? 'End date must be after start date.'
     : '',
+  contractValue: form.noMonetaryValue
+    ? ''
+    : touched.contractValue && parsedContractValue.value === null
+    ? 'Contract value is required (or mark as no fixed monetary value).'
+    : touched.contractValue && (parsedContractValue.value === null || Number.isNaN(parsedContractValue.value) || parsedContractValue.value <= 0)
+    ? 'Enter a valid amount greater than 0.'
+    : serverErrors.contractValue || '',
 }))
 
 // Sourced from contract-management's contract_categories lookup table
@@ -380,7 +413,8 @@ function isValid() {
     form.region &&
     form.startDate && form.startDate >= minDate && form.startDate <= maxDate &&
     form.endDate && form.endDate <= maxDate &&
-    form.endDate > form.startDate
+    form.endDate > form.startDate &&
+    (form.noMonetaryValue || (parsedContractValue.value !== null && Number.isFinite(parsedContractValue.value) && parsedContractValue.value > 0))
   )
 }
 
@@ -401,6 +435,11 @@ function handleGenerateContract() {
   touchAll()
   if (!isValid()) {
     error('Missing Required Information', 'Please complete all required fields with valid values before generating a contract.')
+    return
+  }
+  if (form.noMonetaryValue || parsedContractValue.value === null || !Number.isFinite(parsedContractValue.value) || parsedContractValue.value <= 0) {
+    touched.contractValue = true
+    error('Contract Value Required', 'Enter a positive numeric Contract Value (PHP) before generating a contract.')
     return
   }
   showGenerateConfirm.value = true
@@ -465,6 +504,7 @@ async function confirmSubmit() {
       region:        form.region,
       start_date:    form.startDate,
       end_date:      form.endDate,
+      contract_value: form.noMonetaryValue ? null : parsedContractValue.value,
       document_ids:  validDocIds,
       draft_document_id: draftId,
       prs_activity_id: form.prsActivityId ? Number(form.prsActivityId) : null,
@@ -494,6 +534,9 @@ async function confirmSubmit() {
       }
       if (data?.errors?.sbu_number) {
         serverErrors.sbuNumber = Array.isArray(data.errors.sbu_number) ? data.errors.sbu_number[0] : String(data.errors.sbu_number)
+      }
+      if (data?.errors?.contract_value) {
+        serverErrors.contractValue = Array.isArray(data.errors.contract_value) ? data.errors.contract_value[0] : String(data.errors.contract_value)
       }
       error('Failed to create contract', getApiErrorMessage(data))
       return
@@ -753,6 +796,43 @@ onClickOutside(suggestionsContainer, () => {
               @blur="touched.category = true"
             />
             <p v-if="errors.category" class="text-xs text-red-500">{{ errors.category }}</p>
+          </div>
+
+          <!-- Contract Value (PHP) -->
+          <div class="flex flex-col gap-1.5 md:col-span-2">
+            <div class="flex items-center justify-between gap-2">
+              <label class="text-xs font-semibold text-black/55">
+                Contract Value (PHP) <span v-if="!form.noMonetaryValue" class="text-red-500">*</span>
+              </label>
+              <label class="inline-flex items-center gap-1.5 text-xs text-black/55 cursor-pointer select-none">
+                <input
+                  v-model="form.noMonetaryValue"
+                  type="checkbox"
+                  class="rounded border-black/20 text-brand-navy focus:ring-brand-blue"
+                />
+                No fixed monetary value (e.g., MOU / Rate Card)
+              </label>
+            </div>
+            <div class="relative">
+              <span class="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-black/40 select-none">₱</span>
+              <input
+                v-model="form.contractValue"
+                @blur="touched.contractValue = true"
+                :disabled="form.noMonetaryValue"
+                type="number"
+                min="0.01"
+                step="0.01"
+                placeholder="e.g. 500000.00"
+                class="h-9 w-full rounded-lg border pl-7 pr-3 text-sm placeholder:text-black/25 focus:outline-none focus:ring-2 transition tabular-nums disabled:bg-black/4 disabled:text-black/35 disabled:cursor-not-allowed"
+                :class="errors.contractValue
+                  ? 'border-red-400 focus:border-red-400 focus:ring-red-200/50'
+                  : 'border-black/12 focus:border-brand-blue focus:ring-brand-blue/15'"
+              />
+            </div>
+            <p v-if="errors.contractValue" class="text-xs text-red-500">{{ errors.contractValue }}</p>
+            <p v-else-if="form.noMonetaryValue" class="text-[11px] text-black/45">
+              Saved without a fixed PHP value (shown as “No Value Set” in Contract Margins). A positive value is still required to use Generate Contract.
+            </p>
           </div>
 
         </div>

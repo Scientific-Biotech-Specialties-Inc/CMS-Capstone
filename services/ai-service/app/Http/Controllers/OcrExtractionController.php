@@ -109,7 +109,8 @@ class OcrExtractionController extends Controller
 For fields that are not mentioned or found in the text, return an empty string (\"\").
 For dates (start_date, end_date), return them in YYYY-MM-DD format if possible.
 For the category, match one of the system contract categories (e.g., 'Service Agreement', 'Partnership Agreement', 'Supply Contract', 'Equipment Lease', 'Equipment Maintenance', 'Field Service'). If it does not match exactly, select the closest category.
-For the region, match one of: 'Luzon', 'Visayas', 'Mindanao'. If not mentioned, return an empty string (\"\").";
+For the region, match one of: 'Luzon', 'Visayas', 'Mindanao'. If not mentioned, return an empty string (\"\").
+For contract_value, extract the total monetary contract value as a plain numeric amount in PHP without currency symbols or commas (e.g., 500000.00). If no monetary amount is mentioned, return 0.";
 
             $userPrompt = "Here is the contract text:\n\n" . $text;
             
@@ -159,6 +160,10 @@ For the region, match one of: 'Luzon', 'Visayas', 'Mindanao'. If not mentioned, 
                         'type' => 'STRING',
                         'description' => 'The end date of the contract in YYYY-MM-DD format. Return "" if not found.'
                     ],
+                    'contract_value' => [
+                        'type' => 'NUMBER',
+                        'description' => 'The total monetary contract value in PHP as a plain number without currency symbols or commas. Return 0 if not mentioned.'
+                    ],
                     'confidence_score' => [
                         'type' => 'NUMBER',
                         'description' => 'A confidence score from 0.0 to 100.0 representing how confident you are in the extracted values overall.'
@@ -167,7 +172,7 @@ For the region, match one of: 'Luzon', 'Visayas', 'Mindanao'. If not mentioned, 
                 'required' => [
                     'business_partner', 'category', 'item_code', 'description', 
                     'serial_number', 'sbu_number', 'region', 'start_date', 'end_date', 
-                    'confidence_score'
+                    'contract_value', 'confidence_score'
                 ]
             ];
 
@@ -179,6 +184,14 @@ For the region, match one of: 'Luzon', 'Visayas', 'Mindanao'. If not mentioned, 
                 return response()->json([
                     'message' => 'Gemini AI failed to extract structured fields from the text.'
                 ], 500);
+            }
+
+            // Normalize extracted contract_value so missing/non-positive values become null
+            if (array_key_exists('contract_value', $structuredResult)) {
+                $rawVal = $structuredResult['contract_value'];
+                $structuredResult['contract_value'] = (is_numeric($rawVal) && (float) $rawVal > 0)
+                    ? round((float) $rawVal, 2)
+                    : null;
             }
 
             // Save details to the database

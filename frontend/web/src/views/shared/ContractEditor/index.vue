@@ -232,14 +232,23 @@ async function runContractGeneration(force = false) {
       setCombinedHtml(result.html_content)
       docTitle.value = result.title || docTitle.value
       generationSource.value = result.source || 'gemini'
+      if (result.contract_value && result.contract_value > 0) {
+        draft.form.contractValue = String(result.contract_value)
+        draft.form.noMonetaryValue = false
+      }
       setGeneratedDoc({
         title: docTitle.value,
         html: result.html_content,
       })
       success('Contract Generated', 'AI successfully composed your agreement draft across pages.')
     }
-  } catch (err) {
-    toastError('Generation Note', 'Applied standard corporate legal template.')
+  } catch (err: any) {
+    if (err?.message && /contract value/i.test(err.message)) {
+      showSignatoryBar.value = true
+      toastError('Contract Value Required', err.message)
+    } else {
+      toastError('Generation Note', 'Applied standard corporate legal template.')
+    }
   } finally {
     isPreparing.value = false
   }
@@ -912,7 +921,7 @@ onMounted(() => {
       </div>
     </header>
 
-    <div v-if="showSignatoryBar" class="border-b border-black/8 bg-slate-50 px-4 py-3 grid grid-cols-2 lg:grid-cols-6 gap-2.5 items-end print:hidden">
+    <div v-if="showSignatoryBar" class="border-b border-black/8 bg-slate-50 px-4 py-3 grid grid-cols-2 lg:grid-cols-7 gap-2.5 items-end print:hidden">
       <label class="text-[11px] font-semibold text-slate-700 flex flex-col gap-1">
         SBSI Signatory Name
         <input v-model="draft.form.firstPartySignatoryName" type="text" placeholder="e.g. Dr. Elena Santos" class="h-8 rounded border border-slate-200 bg-white px-2 text-xs font-normal" />
@@ -930,8 +939,12 @@ onMounted(() => {
         <input v-model="draft.form.secondPartySignatoryTitle" type="text" placeholder="Authorized Representative" class="h-8 rounded border border-slate-200 bg-white px-2 text-xs font-normal" />
       </label>
       <label class="text-[11px] font-semibold text-slate-700 flex flex-col gap-1">
-        Contract Value / Terms
-        <input v-model="draft.form.contractAmount" type="text" placeholder="e.g. PHP 500,000 (Net 30)" class="h-8 rounded border border-slate-200 bg-white px-2 text-xs font-normal" />
+        Contract Value (PHP) <span class="text-red-500">*</span>
+        <input v-model="draft.form.contractValue" type="number" min="0.01" step="0.01" placeholder="e.g. 500000" class="h-8 rounded border border-slate-200 bg-white px-2 text-xs font-normal" />
+      </label>
+      <label class="text-[11px] font-semibold text-slate-700 flex flex-col gap-1">
+        Payment Terms
+        <input v-model="draft.form.paymentTerms" type="text" placeholder="e.g. Net 30 days" class="h-8 rounded border border-slate-200 bg-white px-2 text-xs font-normal" />
       </label>
       <Button size="sm" :disabled="isGenerating" class="h-8 bg-brand-navy text-white text-xs" @click="runContractGeneration(true)">
         Apply &amp; Regenerate
